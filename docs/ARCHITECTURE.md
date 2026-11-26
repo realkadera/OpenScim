@@ -377,6 +377,21 @@ The encounter never holds the engine. It is handed context objects:
 - the command and run-start contexts: `world`, `spawnNpc`, `despawnNpc`
   (and `tick`, `playerPos` for commands, `placePlayer` at the run's start).
 
+Encounter and combat rules provide three generic engine options:
+- `plan.minHit`: In NPC attack plans, sets an integer damage floor on successful
+  attacks. Where an encounter defines attack plans (passed to `rollNpcAttack`),
+  setting `minHit` guarantees rolled damage is at least this floor up to `maxHit`.
+  When unset, defaults to 0 (damage rolls uniformly between 0 and `maxHit`).
+- `combat.retaliation.startsOutOfCombat`: When `true` on an NPC's combat
+  definition, an opening incoming hit delays its next action tick via standard
+  retaliation even if an aggressive target was pre-selected, provided the NPC
+  has not yet attacked or taken hits. When unset or `false`, pre-targeted NPCs
+  do not delay their next action upon being hit.
+- `inputs.targetTile`: The current walk or interaction destination tile `[x, y]`
+  before NPC turns. An encounter opts in by returning `targetTile: true` in
+  `getEngineRules()`, exposing `context.inputs.targetTile` as read-only.
+  When unset or omitted, `inputs.targetTile` is omitted.
+
 `world` is the `WorldState`: `tick`, `actors` (a Map by id; the player is
 `"player"`), `pendingHits`, `areaEffects`, `groundItems`, `occupancy`, and the
 lookups `getPlayer()` (player), `getNpc(id)` (NPC by id), `getNpcs()` (all NPCs).
