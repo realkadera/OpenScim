@@ -110,6 +110,10 @@ export const sandboxCatalogExclusions = {
   16305: "the Mad Angel's specials are her nave's (the ball of light bounced off its floor, the cleaves, the smite): she is fought in her own nave",
   8061: "Vorkath never leaves her place and has no walk, and her breaths, acid and spawn are her crater's: she is fought in her own crater",
   8063: "the zombified spawn never attacks: it walks up to the player and explodes",
+  2215: "General Graardor fights with ranged and melee attacks, bodyguards, and God Wars dungeon mechanics: he is fought in his own stronghold",
+  2216: "Sergeant Strongstack is a bodyguard of General Graardor: fought in Graardor's stronghold",
+  2217: "Sergeant Steelwill is a bodyguard of General Graardor: fought in Graardor's stronghold",
+  2218: "Sergeant Grimspike is a bodyguard of General Graardor: fought in Graardor's stronghold",
 };
 
 export const sandboxNpcCatalog = curatedNpcCatalog;

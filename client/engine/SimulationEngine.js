@@ -1770,6 +1770,8 @@ var SimulationEngine = class {
       equipmentSlotClicks: equipmentSlotClicks,
       // Only on a tick with one, so that the inputs of every other tick stay as they were.
       ...(itemUses.length ? { itemUses: itemUses } : {}),
+      // The current walk/interaction destination, available before NPC turns (opt-in via encounterRules.targetTile).
+      ...(encounterRules?.targetTile ? { targetTile } : {}),
     };
     const npcMovements = new Map();
     const setProtectionPrayer = (prayer) => this.setProtectionPrayer(prayer);
