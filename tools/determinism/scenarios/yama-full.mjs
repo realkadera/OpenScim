@@ -207,4 +207,41 @@ export const scenarios = [
       target(api, yama);
     },
   },
+
+  // Under the Contract of Forfeit Breath, every hazard taken, and run energy never at 0: phase 1 and 2 with
+  // 7-tick slots and the hazards of a phase ahead, the Judge every 3 ticks with two fireballs, then phase 3.
+  {
+    name: "yama-full/forfeit-breath",
+    kind: "yama_full_forfeit_breath",
+    seed: 7,
+    ticks: 700,
+    mechanics: { infiniteHealth: true, infiniteStamina: true },
+    ...mage,
+    inventory: [...mage.inventory, sanfewSerum],
+    script(tick, api) {
+      if (tick === 1) use(api, mage.inventory.length);
+      if (tick === 2) challenge(api);
+      const now = phase(api);
+      if (now.startsWith("judge")) return judgeVisit(api);
+      wield(api, item.tumekensShadow);
+      target(api, boss(api));
+    },
+  },
+
+  // The same contract with run energy kept: it drains from the tick after the challenge's line, and the run fails
+  // as it reaches 0. Challenged as a click on the throne is: the option, under the contract's own kind.
+  {
+    name: "yama-full/forfeit-breath-drain",
+    kind: "yama_full_forfeit_breath",
+    seed: 7,
+    ticks: 400,
+    mechanics: { infiniteHealth: true },
+    ...mage,
+    script(tick, api) {
+      if (tick === 1) command(api, { encounter: "yama_full_forfeit_breath", type: "npc-option", actorId: "yama-throne", option: "Challenge" });
+      if (!phase(api).startsWith("p")) return;
+      wield(api, item.tumekensShadow);
+      target(api, boss(api));
+    },
+  },
 ];
