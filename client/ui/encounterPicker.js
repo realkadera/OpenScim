@@ -29,7 +29,7 @@ import React from "react";
 import { encounterDefinitions } from "../engine/encounterKinds.js";
 import { encounterCatalog, encounterCategories } from "../encounters/catalog.js";
 import { drawPortrait, holdPortraits } from "./portraits.js";
-import { buildEncounterEntries, groupEncounters, groupVariants, searchEncounters } from "./encounterCatalog.js";
+import { buildEncounterEntries, groupEncounters, groupVariants, searchEncounters, variantSummary } from "./encounterCatalog.js";
 
 const { createElement: h, useEffect, useLayoutEffect, useMemo, useRef, useState } = React;
 
@@ -303,7 +303,7 @@ export function EncounterPicker({
       },
       h(Art, { entry, portraitTools }),
       h("span", { className: "ep-tile-name" }, entry.title),
-      entry.variants.length > 1 && h("span", { className: "ep-tile-sub" }, entry.variants.length + " " + entry.variantLabel.toLowerCase() + "s"),
+      variantSummary(entry) && h("span", { className: "ep-tile-sub" }, variantSummary(entry)),
       statusTag(entry.status),
     );
 

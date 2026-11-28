@@ -138,6 +138,17 @@ export function groupEncounters(entries, categories) {
     .filter((section) => section.entries.length > 0);
 }
 
+// What a tile says under its name ("2 versions", "5 contracts"), or null
+// with nothing to choose. A contract menu's entry without a contract (Yama's
+// "No Contract", the only one without a `group`) is the plain fight, not a
+// contract: it is not counted.
+export function variantSummary(entry) {
+  const label = (entry.variantLabel ?? "Mode").toLowerCase();
+  const counted = label === "contract" ? entry.variants.filter((variant) => variant.group) : entry.variants;
+  if (label === "contract" ? counted.length === 0 : counted.length < 2) return null;
+  return counted.length + " " + label + (counted.length === 1 ? "" : "s");
+}
+
 // Variants that follow each other with the same `group`, together.
 export function groupVariants(variants) {
   const groups = [];

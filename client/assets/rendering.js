@@ -58670,7 +58670,8 @@ var KV = [
       zoom: 220,
     },
     presentation: {
-      title: "Yama",
+      // Phase 3 alone; the whole fight is "Yama" (client/encounters/yama/presentation.js).
+      title: "Yama P3",
       heroArt: `${jV}/yama.png`,
       thumb: `${jV}/yama-head.png`,
       thumbFit: "contain",

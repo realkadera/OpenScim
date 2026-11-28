@@ -3,7 +3,7 @@
 // and descriptors shaped like the registry's.
 import assert from "node:assert/strict";
 import { encounterCatalog, encounterCategories } from "../client/encounters/catalog.js";
-import { buildEncounterEntries, groupEncounters, groupVariants, matchScore, searchEncounters } from "../client/ui/encounterCatalog.js";
+import { buildEncounterEntries, groupEncounters, groupVariants, matchScore, searchEncounters, variantSummary } from "../client/ui/encounterCatalog.js";
 
 // Every line of the catalog is listed in a section that exists.
 const categoryIds = new Set(encounterCategories.map(({ id }) => id));
@@ -97,4 +97,16 @@ assert.deepEqual(
   groupVariants(byKind.yama_p3.variants).map(({ group, variants }) => [group, variants.map((variant) => variant.id)]),
   [[null, ["none"]], ["Purifying", ["glyphic_attenuation", "bloodied_blows"]]],
 );
-console.log("Encounter picker list passed");
+
+// What a tile says under its name. A contract menu's plain fight (no group) is not a contract.
+{
+  const noContract = { id: "no_contract", name: "No Contract" };
+  const sigil = (id) => ({ id, group: "Sigil" });
+  assert.equal(variantSummary({ variantLabel: "Contract", variants: [noContract, sigil("a")] }), "1 contract");
+  assert.equal(variantSummary({ variantLabel: "Contract", variants: [noContract, ...["a", "b", "c", "d", "e"].map(sigil)] }), "5 contracts");
+  assert.equal(variantSummary({ variantLabel: "Contract", variants: [noContract] }), null);
+  assert.equal(variantSummary({ variantLabel: "Version", variants: [{ id: "normal" }, { id: "awakened" }] }), "2 versions");
+  assert.equal(variantSummary({ variantLabel: "Delve", variants: [{ id: "one" }] }), null);
+  assert.equal(variantSummary({ variants: [{ id: "a" }, { id: "b" }] }), "2 modes");
+}
+console.log("encounter picker passed");
