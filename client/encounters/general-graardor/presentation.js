@@ -100,6 +100,8 @@ export const generalGraardorPresentation = (BaseScene) => ({
     setupContext:
       "Standard starts at the west Big door by default. Altar-Door starts on the southern red Shoot->altar tile with General Graardor aligned on the central lane. 6:0 starts on the southeast start marker with normal room spawns. Choose the matching Altar-Door or 6:0 preset in Tile Markers. Door and altar red-X interactions stall General Graardor while you are underneath him. Defeating General Graardor completes the fight.",
     wikiUrl: "https://oldschool.runescape.wiki/w/General_Graardor/Strategies",
+    // The encounter picker's picture of him, drawn from his model (CACHE: NPC 2215); framing inferred, as Vorkath's.
+    portrait: { npcTypeId: graardorNpcTypeId, framing: { yaw: -30, pitch: -12, focusHeight: 0.78, span: 0.5 } },
   },
 });
 
