@@ -77,7 +77,10 @@ function glyphOf(text) {
   scratch.fillText(text, LEFT, ABOVE);
   const alpha = scratch.getImageData(0, 0, width, height).data;
   const mask = new Uint8Array(width * height);
-  for (let i = 0; i < mask.length; i++) mask[i] = alpha[i * 4 + 3] >= 128 ? 1 : 0;
+  // A pixel of the font is drawn whole (alpha 234 to 255); the browser's smoothing adds about 30% on each side
+  // of a stroke, and where two strokes are one pixel apart (W, M, w, m) the two add up to about 50%. Cut at 75%,
+  // only the font's own pixels are on: at 50% those gaps came out some filled and some not.
+  for (let i = 0; i < mask.length; i++) mask[i] = alpha[i * 4 + 3] >= 192 ? 1 : 0;
   glyph = { advance, width, height, mask };
   glyphs.set(text, glyph);
   return glyph;
