@@ -7743,6 +7743,23 @@ var VERIFIED_WEAPONS = {
     projectile: "none",
     special: ["checked by the owner, 2026-11-23"],
   },
+  // Checked in the simulator by the project's owner, 2026-11-29: the sceptre as its (a) version, Invocate (client/
+  // data/specialAttackDefinitions.js), and the Sanguinesti staff's attacks and heal.
+  27665: {
+    ...Sce("Accursed sceptre"),
+    special: [bce, gce],
+  },
+  24425: {
+    ...Sce("Eldritch nightmare staff"),
+    special: ["checked by the owner, 2026-11-29"],
+  },
+  22323: {
+    name: "Sanguinesti staff",
+    animation: ["checked by the owner, 2026-11-29"],
+    sound: ["checked by the owner, 2026-11-29"],
+    projectile: ["checked by the owner, 2026-11-29"],
+    special: "none",
+  },
   27275: {
     name: "Tumeken's shadow",
     animation: [SOUND_AUDIT],
@@ -7767,10 +7784,8 @@ function Mce(h2) {
 var CHINCHOMPA_SOUNDS_UNMODELLED = "Throw and explosion sounds not modeled.";
 var CHINCHOMPA_GRAPHICS_UNVERIFIED = "Projectile graphic unverified.";
 var WEAPON_VERIFICATION_LIMITATIONS = {
-  27665: ["The sceptre starts charged. Casts do not consume revenant ether."],
   29000: ["Special attack unavailable."],
   24424: ["Special attack unavailable."],
-  24425: ["Special attack unavailable."],
   27610: [
     "Charges not tracked; always charged.",
     "Ricochet target choice approximated.",
