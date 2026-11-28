@@ -20,7 +20,9 @@ import {
   setLobbyChatDraft,
   setLobbyChatSource,
   subscribeLobbyChat,
+  PUBLIC_CHAT_LOBBY_ONLY,
 } from "../client/net/lobbyChat.js";
+import { clan } from "../client/net/clanStore.js";
 import { createClock, fixtureBody } from "./net-fakes.mjs";
 
 // A socket that answers as the server would: welcome, joined, and every chat
@@ -166,8 +168,9 @@ assert.deepEqual(sendLobbyChat(), { ok: false, reason: "chat_off" });
   assert.equal(getLobbyChatSource(), null);
 }
 
-// Keys pressed outside the input line: any printable character, a keybind's too.
+// Keys pressed outside the input line, in the lobby: any printable character, a keybind's too.
 {
+  setLobbyChatSource({ session: { subscribe: () => () => {}, getSnapshot: () => ({}) }, chat: { subscribe: () => () => {} } });
   const keybinds = { gamePanel: { inventory: "F3" }, camera: { orbitTiltUp: "w", freeformUp: " " }, ui: { closeOverlay: "Escape" }, plugins: { zukSetTimerReset: "Shift+Z", replayUndo: "Ctrl+Y" } };
   const key = (k, extra = {}) => chatKeyStartsTyping({ key: k, ...extra }, keybinds);
   assert.equal(key("h"), true);
@@ -184,6 +187,8 @@ assert.deepEqual(sendLobbyChat(), { ok: false, reason: "chat_off" });
   assert.equal(key("h", { ctrlKey: true }), false);
   assert.equal(key("h", { isComposing: true }), false);
   assert.equal(chatKeyStartsTyping({ key: "h" }, undefined), true);
+  setLobbyChatSource(null);
+  assert.equal(chatKeyStartsTyping({ key: "h" }), false, "outside the lobby a letter keeps its hotkey");
 }
 
 assert.equal(clampDraft("a😀b", 2), "a😀");
@@ -213,7 +218,7 @@ assert.equal(clampDraft(5, 2), "");
   assert.equal(chatboxTabLines(lines, "all"), lines, "all: the lines themselves");
   assert.deepEqual(keys("game"), ["1", "2", "net:2"], "game: every line that is not a player's, in the order they came");
   assert.deepEqual(keys("public"), ["net:1"]);
-  for (const view of ["private", "channel", "clan", "trade"]) assert.deepEqual(keys(view), []);
+  for (const view of ["private", "channel", "trade"]) assert.deepEqual(keys(view), []);
   assert.equal(chatboxTabLines(lines, "nope"), lines);
   let told = 0;
   const off = subscribeLobbyChat(() => told++);
@@ -225,6 +230,85 @@ assert.equal(clampDraft(5, 2), "");
   assert.equal(setLobbyChatTab("loud"), false);
   assert.equal(setLobbyChatTab("all"), true);
   off();
+}
+
+// --- the clan's chat, in the lobby and out of it -----------------------------------------
+{
+  const clanEvents = new Set(), clanWatchers = new Set();
+  const clanSent = [];
+  let clanState = { state: "open", inClan: true, chatEnabled: true, stopReason: null };
+  const session = {
+    onRoomEvent: (fn) => (clanEvents.add(fn), () => clanEvents.delete(fn)),
+    subscribe: (fn) => (clanWatchers.add(fn), () => clanWatchers.delete(fn)),
+    getSnapshot: () => clanState,
+    sendClanChat: (raw) => (clanSent.push(raw), raw === "slow" ? { ok: false, reason: "rate_limited" } : { ok: true }),
+  };
+  const message = (msg) => clanEvents.forEach((fn) => fn({ type: "message", msg }));
+  const detach = clan.attach(session);
+  let told = 0;
+  const off = subscribeLobbyChat(() => told++);
+  message({ t: "clan_joined", name: "OpenScim", you: 7, members: [{ id: 7, name: "Guest-Bob" }, { id: 3, name: "Ann" }] });
+  assert.ok(told > 0, "the clan's changes reach the chatbox");
+
+  // Outside the lobby: the clan's input line, under our member name.
+  assert.equal(getLobbyChatSource(), null);
+  let snap = getLobbyChatSnapshot();
+  assert.equal(snap.name, "Guest-Bob");
+  assert.equal(snap.available, true);
+  assert.equal(chatKeyStartsTyping({ key: "h" }), false);
+
+  message({ t: "clan_chat", id: 3, name: "Ann", text: "hi all", tick: 1 });
+  snap = getLobbyChatSnapshot();
+  assert.deepEqual(snap.lines.map((e) => [e.kind, e.channel, e.speaker, e.segments[0].text]), [["clan", "OpenScim", "Ann", "hi all"]]);
+  assert.ok(snap.lines[0].key.startsWith("clan:"));
+
+  // "//" sends to the clan, without them.
+  setLobbyChatDraft("//hi");
+  assert.equal(sendLobbyChat().ok, true);
+  assert.deepEqual(clanSent, ["hi"]);
+  assert.equal(getLobbyChatSnapshot().draft, "");
+  // A refusal of the clan's: a game line, the draft kept.
+  setLobbyChatDraft("//slow");
+  assert.equal(sendLobbyChat().reason, "rate_limited");
+  assert.equal(getLobbyChatSnapshot().draft, "//slow");
+  const refused = getLobbyChatSnapshot().lines.at(-1);
+  assert.equal(refused.kind, "game");
+  assert.equal(refused.segments[0].text, "You're sending messages too quickly.");
+  // A public line outside the lobby: not sent, our notice.
+  setLobbyChatDraft("hello");
+  assert.equal(sendLobbyChat().reason, "not_in_lobby");
+  assert.equal(clanSent.length, 2);
+  assert.equal(getLobbyChatSnapshot().lines.at(-1).segments[0].text, PUBLIC_CHAT_LOBBY_ONLY);
+  assert.equal(getLobbyChatSnapshot().draft, "hello");
+  setLobbyChatDraft("");
+
+  // The stones: clan only on Clan; Game without it; All every line.
+  const lines = getLobbyChatSnapshot().lines;
+  assert.deepEqual(chatboxTabLines(lines, "clan").map((e) => e.kind), ["clan"]);
+  assert.deepEqual(chatboxTabLines(lines, "game").map((e) => e.kind), ["game", "game"]);
+  assert.equal(chatboxTabLines(lines, "all"), lines);
+
+  // In the lobby: the lobby's lines and the clan's, by time.
+  const { presence, clock } = await joinedPresence();
+  setLobbyChatSource(presence);
+  presence.chat.handle({ type: "message", msg: { t: "chat", id: 9, name: "Other", text: "Public one", tick: 2 } });
+  await clock.advance(1);
+  message({ t: "clan_chat", id: 3, name: "Ann", text: "after", tick: 3 });
+  const merged = getLobbyChatSnapshot().lines;
+  assert.deepEqual(merged.map((e) => e.kind).sort(), ["clan", "clan", "game", "public"]);
+  assert.ok(merged.every((e, i) => i === 0 || merged[i - 1].at <= e.at), "in time order");
+  assert.equal(merged.some((e) => e.key.startsWith("notice:")), false, "our notices are the lobby's out of it only");
+  assert.equal(getLobbyChatSnapshot().name, "Player-0420", "the lobby's input line in the lobby");
+  setLobbyChatDraft("//from the lobby");
+  assert.equal(sendLobbyChat().ok, true);
+  assert.equal(clanSent.at(-1), "from the lobby");
+  setLobbyChatSource(null);
+  presence.stop();
+
+  // Detached (signed out): nothing again.
+  off();
+  detach();
+  assert.equal(getLobbyChatSnapshot().name, null);
 }
 
 console.log("lobbyChat passed");

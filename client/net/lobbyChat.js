@@ -13,7 +13,9 @@
 //     draft      what is typed and not sent yet; kept while the line is away
 //     lines      the chatbox entries, oldest first, in the shape of the
 //                chatbox's own (Grid.js ChatLogProjection): { key, kind,
-//                speaker?, segments: [{ text }] }; the keys start with "net:"
+//                speaker?, segments: [{ text }] }; the keys start with "net:",
+//                the clan's with "clan:" ({ kind: "clan", channel, speaker }),
+//                our notices outside the lobby with "notice:"
 //   setLobbyChatDraft(text)                at most maxChars characters are kept
 //   sendLobbyChat()                        Enter: the draft through session.sendChat;
 //                                          a refusal of ours becomes a game line
@@ -24,11 +26,19 @@
 //                                          as the overlay draws it, or null
 //   createChatboxMerge(now?)               the chatbox's lines and ours, in time order
 //
+// The clan's chat (clanStore.js) is in the chatbox on every page, the
+// lobby's or not: its lines merged in by time ({ kind: "clan", channel }),
+// its refusals as game lines, and a line typed with "//" in front sent to
+// it. Outside the lobby the input line is the clan's: our member name, and
+// available while the clan's chat is on.
+//
 // Names and texts are the server's, untrusted plain text: they go into
 // segments as text, which the chatbox renders as React text and the
 // overlay as textContent, never as markup.
 import { chatLength } from "./chatText.js";
 import { overheadChatText } from "./chatEffects.js";
+import { CHAT_LOG_MAX } from "./chatStore.js";
+import { getClanSnapshot, sendClanChat, subscribeClan } from "./clanStore.js";
 
 let source = null;
 let unsubscribe = [];
@@ -43,6 +53,16 @@ const notify = () => {
   snapshot = null;
   for (const listener of [...listeners]) listener();
 };
+subscribeClan(notify);
+// Our own game lines outside the lobby (the lobby's go to its chat store).
+let notices = [];
+let noticeSeq = 0;
+function addNotice(text) {
+  notices = [...notices, Object.freeze({ key: `notice:${++noticeSeq}`, kind: "game", segments: Object.freeze([Object.freeze({ text })]), at: Date.now() })].slice(-CHAT_LOG_MAX);
+  notify();
+}
+// Ours, not the game's: a public line typed outside the lobby.
+export const PUBLIC_CHAT_LOBBY_ONLY = "Public chat works only in the lobby. Start a line with // to talk to your clan.";
 
 export function setLobbyChatSource(next) {
   next = next ?? null;
@@ -69,7 +89,8 @@ const EMPTY = Object.freeze({ available: false, name: null, maxChars: 0, draft: 
 // The stone whose lines the chatbox shows, left to right as the game has them.
 // OBS (the game's client): one list of messages in the order they came; a tab
 // shows those of its types. Here: "game" every line that is not a player's,
-// "public" the public lines, "all" both; the others have no lines yet.
+// "public" the public lines, "clan" the clan's, "all" every line; the
+// others have no lines yet.
 export const CHAT_VIEW_TABS = Object.freeze(["all", "game", "public", "private", "channel", "clan", "trade"]);
 let tab = "all";
 export function setLobbyChatTab(next) {
@@ -83,28 +104,42 @@ export function setLobbyChatTab(next) {
 // The merged lines of the chatbox (the fight's and ours) that a tab shows.
 export function chatboxTabLines(lines, view) {
   if (view === "all" || !CHAT_VIEW_TABS.includes(view)) return lines;
-  if (view === "game") return lines.filter((entry) => entry.kind !== "public");
-  if (view === "public") return lines.filter((entry) => entry.kind === "public");
+  if (view === "game") return lines.filter((entry) => entry.kind !== "public" && entry.kind !== "clan");
+  if (view === "public" || view === "clan") return lines.filter((entry) => entry.kind === view);
   return [];
 }
 // "Clear history" on the Public stone.
 export const clearLobbyChatHistory = (kind = "public") => source?.chat?.clearHistory?.(kind) === true;
 
-function entryOf(line) {
+function entryOf(line, channel) {
   let entry = entries.get(line);
   if (!entry) {
-    entry =
-      line.kind === "public"
-        ? Object.freeze({ key: `net:${line.seq}`, kind: "public", speaker: line.name, segments: Object.freeze([Object.freeze({ text: line.display.text })]), at: line.at })
-        : Object.freeze({ key: `net:${line.seq}`, kind: "game", segments: Object.freeze([Object.freeze({ text: line.text })]), at: line.at });
+    const segments = Object.freeze([Object.freeze({ text: line.kind === "system" || line.kind === "game" ? line.text : line.display.text })]);
+    if (line.kind === "clan") entry = Object.freeze({ key: `clan:${line.seq}`, kind: "clan", channel, speaker: line.name, segments, at: line.at });
+    else if (channel !== undefined) entry = Object.freeze({ key: `clan:${line.seq}`, kind: "game", segments, at: line.at });
+    else if (line.kind === "public") entry = Object.freeze({ key: `net:${line.seq}`, kind: "public", speaker: line.name, segments, at: line.at });
+    else entry = Object.freeze({ key: `net:${line.seq}`, kind: "game", segments, at: line.at });
     entries.set(line, entry);
   }
   return entry;
 }
 
+// Lists each oldest first, merged by when their lines came.
+function byTime(...lists) {
+  lists = lists.filter((list) => list.length);
+  if (lists.length < 2) return lists[0] ?? [];
+  return lists.flat().sort((a, b) => a.at - b.at); // stable: equal times keep their list's order
+}
+
 export function getLobbyChatSnapshot() {
   if (snapshot) return snapshot;
-  if (!source) return (snapshot = tab === "all" ? EMPTY : Object.freeze({ ...EMPTY, tab }));
+  const clan = getClanSnapshot();
+  const clanLines = clan.lines.map((line) => entryOf(line, clan.name ?? ""));
+  if (!source) {
+    const name = clan.members.find((member) => member.id === clan.you)?.name ?? null;
+    if (name === null && !clanLines.length && !notices.length) return (snapshot = tab === "all" ? EMPTY : Object.freeze({ ...EMPTY, tab }));
+    return (snapshot = Object.freeze({ ...EMPTY, available: name !== null && clan.available, name, draft, lines: Object.freeze(byTime(clanLines, notices)), tab }));
+  }
   const session = source.session?.getSnapshot?.() ?? null;
   const lines = source.chat?.getSnapshot?.().lines ?? [];
   const available = !!session && session.chatEnabled === true && !!session.you && session.state !== "stopped";
@@ -113,7 +148,7 @@ export function getLobbyChatSnapshot() {
     name: session?.you?.name ?? null,
     maxChars: session?.limits?.chat_max_chars ?? 0,
     draft,
-    lines: Object.freeze(lines.map(entryOf)),
+    lines: Object.freeze(byTime(lines.map((line) => entryOf(line)), clanLines)),
     // The Public stone's mode: "on" | "friends" | "off" | "hide".
     filter: source.chat?.getSnapshot?.().filter ?? "on",
     tab,
@@ -152,9 +187,21 @@ export function setLobbyChatDraft(text) {
 // sent and says nothing (the game ignores Enter on an empty input line);
 // any other refusal shows as a game line of the chatbox. The draft is
 // cleared once sent and kept when refused, to be sent again.
+// WIKI (Clan chat): a line that starts with "//" goes to the clan; it is
+// sent without them, through sendClanChat, which shows its own refusals.
+// Outside the lobby any other line stays typed, with a game line of ours.
 export function sendLobbyChat() {
-  if (!source || !getLobbyChatSnapshot().available) return { ok: false, reason: "chat_off" };
+  if (!getLobbyChatSnapshot().available) return { ok: false, reason: "chat_off" };
   if (draft.trim() === "") return { ok: false, reason: "empty" };
+  if (/^\/\//.test(draft)) {
+    const result = sendClanChat(draft.slice(2));
+    if (result?.ok) setLobbyChatDraft("");
+    return result;
+  }
+  if (!source) {
+    addNotice(PUBLIC_CHAT_LOBBY_ONLY);
+    return { ok: false, reason: "not_in_lobby" };
+  }
   let result;
   try {
     result = source.session.sendChat(draft);
@@ -171,8 +218,11 @@ export function sendLobbyChat() {
 // line. As in the game, where every letter typed goes to the chat: a letter a
 // keybind also uses (W, A, S, D of the camera, a plugin's X) types too while
 // the lobby's chat is there (the maintainer's, 2026-11-27; it kept its
-// binding before, and the first letter of a line was lost).
+// binding before, and the first letter of a line was lost). Outside the
+// lobby no key starts a line, so a fight's hotkeys keep their letters:
+// Enter opens the input line there.
 export function chatKeyStartsTyping(event) {
+  if (!source) return false;
   if (!event || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return false;
   const key = event.key;
   return typeof key === "string" && [...key].length === 1 && !/\s/u.test(key) && !/\p{C}/u.test(key);
