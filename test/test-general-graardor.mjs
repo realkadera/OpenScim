@@ -177,7 +177,7 @@ try {
   assert.equal(initialCheck.blowpipeDartId, 11230, "Toxic blowpipe loaded with dragon darts");
   assert.deepEqual(initialCheck.playerStart, [54, 42], "Altar-Door mode starts on the southern red Shoot->altar tile");
   assert.deepEqual(initialCheck.restartedPlayerStart, [54, 42], "Restart returns to Shoot->altar rather than the north altar tile");
-  assert.equal(initialCheck.doorReplacementCount, 3, "All 3 Big door tiles (47, 41..43) replaced with interactive 40419");
+  assert.equal(initialCheck.doorReplacementCount, 1, "Big door tile (47, 42) replaced with interactive 40419");
   assert.ok(
     initialCheck.altarGroundZ !== null &&
       initialCheck.altarGroundZ >= -0.5 &&
