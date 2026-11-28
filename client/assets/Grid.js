@@ -18196,6 +18196,7 @@ var pIe = {
   isAlive: "player-combat",
   markOfDarknessActive: "player-combat",
   markOfDarknessTicksRemaining: "player-combat",
+  prayerRegenerationTicksRemaining: "player-combat",
   playerHP: "player-combat",
   maxHP: "player-combat",
   poisonVarp: "player-combat",
@@ -40029,6 +40030,7 @@ var INFOBOX_ITEM_IDS = {
   saturatedHeart: 27641,
   antipoison: 2446,
   surgePotion: 30875,
+  prayerRegeneration: 30125,
 };
 var STAT_CONFIG = {
   attack: {
@@ -40197,6 +40199,21 @@ function selectInfoboxes(ez, eA) {
       sampledAtTick: ez.currentTick,
       tooltipTitle: "Antipoison",
       tooltipDetail: "Poison immunity (" + eX + " remaining)",
+    });
+  }
+  // The prayer regeneration potion: WIKI (Prayer regeneration potion), a dose restores 1 Prayer point every 12
+  // ticks for 8 minutes (client/engine/consumables.js).
+  const prayerRegenerationTicks = ez.prayerRegenerationTicksRemaining;
+  if (prayerRegenerationTicks > 0) {
+    const regenerationTime = dY(prayerRegenerationTicks);
+    eC.push({
+      id: "prayer-regeneration",
+      itemId: INFOBOX_ITEM_IDS.prayerRegeneration,
+      text: regenerationTime,
+      ticksRemaining: prayerRegenerationTicks,
+      sampledAtTick: ez.currentTick,
+      tooltipTitle: "Prayer regeneration",
+      tooltipDetail: "+1 Prayer every 12 ticks (" + regenerationTime + " remaining)",
     });
   }
   const surgePotionCooldownTicks2 = ez.combatTimers.surgePotionCooldownTicks;

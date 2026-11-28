@@ -761,6 +761,11 @@ function buildEngineState(worldState, engine) {
     isAlive: player.alive,
     markOfDarknessActive: player.combatTimers.markOfDarknessActiveTicks > 0,
     markOfDarknessTicksRemaining: player.combatTimers.markOfDarknessActiveTicks,
+    // The prayer regeneration potion's time left (consumables.js), for its infobox; only while it runs, so a
+    // state without one is as before.
+    ...((regeneration) => (regeneration ? { prayerRegenerationTicksRemaining: regeneration.ticksRemaining } : {}))(
+      player.activeEffects?.find((effect) => effect.type === "prayer_regeneration"),
+    ),
     vengeanceActive: player.combatTimers.vengeanceActive === true,
     activePrayer: player.activePrayer,
     offensivePrayer: player.offensivePrayer,
