@@ -39364,7 +39364,7 @@ function useEncounterManager({
     const { x: iq, y: ir } = i0;
     let is = false;
     cacheManagerRef.current
-      .loadMapLocs(iq, ir, i1)
+      .loadMapLocs(iq, ir, i1, hY?.floorLevel)
       .then((it) => {
         if (!is) {
           hD({

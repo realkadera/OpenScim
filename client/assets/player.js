@@ -1319,10 +1319,12 @@ var CacheManager = class {
     initializing = false;
     e.end("CacheManager.initializeCacheSystem");
   }
-  async loadMapLocs(P, Q, R) {
+  async loadMapLocs(P, Q, R, floorLevel) {
     if (!this.mapLoader) {
       return null;
     }
+    // The encounter's floor plane (descriptor floorLevel), as the renderer shifts it.
+    const floorConfig = { terrainMapSquare: { x: P, y: Q }, mapSquareOffsets: R, floorLevel };
     const T = R ?? [
       {
         dx: 0,
@@ -1337,7 +1339,7 @@ var CacheManager = class {
         return {
           squareX: Z,
           squareY: a0,
-          terrain: await this.mapLoader?.loadMapSquare(Z, a0),
+          terrain: await this.mapLoader?.loadMapSquare(Z, a0, undefined, floorConfig),
         };
       }),
     );
@@ -1363,7 +1365,7 @@ var CacheManager = class {
               return [];
             }
             const a7 = i(a6, (a8, a9) => W.get(a8 + "," + a9));
-            return ((await this.loadLocationsWithTypes(a4, a5, this.getXteaKey(a4, a5))) ?? []).map(
+            return ((await this.loadLocationsWithTypes(a4, a5, this.getXteaKey(a4, a5), floorConfig)) ?? []).map(
               (a8) => ({
                 ...a8,
                 location: {
@@ -1688,14 +1690,14 @@ var CacheManager = class {
   getStructTypeLoader() {
     return this.structTypeLoader;
   }
-  async loadLocationsWithTypes(P, Q, R) {
+  async loadLocationsWithTypes(P, Q, R, floorConfig) {
     if (!this.mapLoader || !this.locTypeLoader) {
       f.warn("Cache", "MapLoader or LocTypeLoader not available");
       return null;
     }
     const T = this.mapLoader.tf(P, Q);
     f.trace("Cache", "Loc archive ID for " + P + "_" + Q + ": " + T);
-    const U = await this.mapLoader.loadLocations(P, Q, R);
+    const U = await this.mapLoader.loadLocations(P, Q, R, floorConfig);
     if (!U) {
       f.warn(
         "Cache",

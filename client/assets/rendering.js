@@ -9312,7 +9312,8 @@ function Ym(e, a) {
   }
 }
 // An encounter may declare which level of its map squares is its floor
-// (`floorLevel` on its descriptor, carried into the render config by he()),
+// (`floorLevel` on its descriptor, carried into the render config by he();
+// the cache manager builds the same for the arena and its locations),
 // shifting that plane down to ground level (plane 0) so the renderer draws it
 // normally. Only the encounter's own map squares shift.
 function getMapSquareFloorLevel(mapX, mapY, renderConfig) {
@@ -9328,7 +9329,6 @@ var Xm = class e {
     ce(this, "newTerrainFormat", undefined);
     ce(this, "namedIndex", undefined);
     ce(this, "mapSquareCache", new Map());
-    ce(this, "activeRenderConfig", undefined);
     this.mapIndex = e;
     this.newTerrainFormat = a >= 209;
     this.namedIndex = e.table.named;
@@ -9369,7 +9369,7 @@ var Xm = class e {
       return -1;
     }
   }
-  async loadMapSquare(e, a, t, renderConfig = this.activeRenderConfig) {
+  async loadMapSquare(e, a, t, renderConfig) {
     const floorLevel = getMapSquareFloorLevel(e, a, renderConfig);
     const n = `${e},${a},${floorLevel}`;
     const s = this.mapSquareCache.get(n);
@@ -9530,7 +9530,7 @@ var Xm = class e {
       }
     }
   }
-  async loadLocations(e, a, t, renderConfig = this.activeRenderConfig) {
+  async loadLocations(e, a, t, renderConfig) {
     sg.start(`MapLoader.loadLocations(${e},${a})`);
     const n = this.tf(e, a);
     if (n === -1) {
@@ -46395,10 +46395,6 @@ var SceneCompositor = class e {
       locations: s,
       locTypeInfoLoader: r,
     };
-    // Every encounter sets it, so one without a floorLevel does not keep the last one's.
-    if (e) {
-      e.activeRenderConfig = this.encounterRenderConfig;
-    }
     try {
       const n = await this.DD(e, a, t, s, r);
       if (this._disposed) {
@@ -48329,7 +48325,7 @@ var SceneCompositor = class e {
         return {
           mapX: n,
           mapY: s,
-          mapData: await e.loadMapSquare(n, s),
+          mapData: await e.loadMapSquare(n, s, undefined, this.encounterRenderConfig),
         };
       }),
     );
