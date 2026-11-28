@@ -8,16 +8,10 @@
 // death without needing to finish off the minions.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { browserOptions } from "../tools/browser.mjs";
 
-const origin = "http://127.0.0.1:8791";
-const browser = await chromium.launch({
-  executablePath:
-    process.env.CHROME_PATH ||
-    (process.platform === "darwin"
-      ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-      : "C:/Program Files/Google/Chrome/Application/chrome.exe"),
-  args: ["--enable-unsafe-swiftshader"],
-});
+const origin = process.env.TEST_ORIGIN;
+const browser = await chromium.launch(browserOptions);
 
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
