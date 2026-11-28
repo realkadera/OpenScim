@@ -1,5 +1,6 @@
-// One tab's connection to the lobby's WebSocket (GET /api/ws, protocol 1):
-// it connects, says hello, joins the lobby, keeps the connection alive and
+// One tab's connection to the site's WebSocket (GET /api/ws, protocol 1):
+// it connects, says hello, joins the clan after every welcome, joins the
+// lobby's room while the lobby is wanted, keeps the connection alive and
 // reconnects when it drops, as the close code allows. Everything it touches
 // outside itself is handed in, so the tests run it on a scripted socket and
 // fake timers.
@@ -13,10 +14,17 @@
 //     build,                     hello.build: a git SHA or "dev"
 //     random,                    optional, () => [0, 1), for the jitter
 //     metaUrl, meUrl,            optional, "/api/meta" and "/api/auth/me"
+//     lobby,                     optional, true: the lobby's room is wanted
+//                                from the start (else joinLobby() first)
 //   });
 //   session.start(); session.stop();
+//   session.joinLobby()          the lobby's room is wanted: joined now when
+//                                open, else after the next welcome
+//   session.leaveLobby()         not wanted: leave is sent when joined, the
+//                                state goes back to open, the socket stays
 //   session.getSnapshot()        frozen, the same object until it changes:
 //     state            "idle" | "connecting" | "open" | "joined" | "waiting" | "stopped"
+//     inClan           clan_joined came on this connection
 //     you              { id, name } from the last welcome, or null
 //     room             { id, kind, instance } while joined, or null
 //     limits           the welcome's limits (DEFAULT_LIMITS before one)
@@ -31,7 +39,9 @@
 //                      and chat_rejected{chat_off} change it since
 //   session.subscribe(fn)        fn() after every snapshot change; returns unsubscribe
 //   session.onRoomEvent(fn)      fn({ type: "message", msg }) for every valid
-//                                message of the server (protocol.js shapes), and
+//                                message of the server (protocol.js shapes;
+//                                a chat_rejected of a clan line comes as
+//                                { type: "message", msg, clan: true }), and
 //                                fn({ type: "room_lost", reason }) when the room
 //                                we saw is gone; returns unsubscribe
 //   session.setAppearance(appearance, equipment, combat?)
@@ -52,11 +62,18 @@
 //                                rate of messages would not take it). The
 //                                server is the authority: what it refuses
 //                                comes back as chat_rejected.
+//   session.sendClanChat(raw)    one clan chat line, the same way: sent while
+//                                in the clan ("not_joined" before clan_joined),
+//                                with the same chat on, the same interval
+//                                (one line of either kind a chat_interval_ms)
+//                                and the same results.
 //
 // The states: connecting (checking /api/meta and /api/auth/me, then the
-// socket, hello and the wait for welcome), open (welcome came; the stored
-// look and presence go out, then join), joined (joined came), waiting (closed;
-// a retry is set), stopped (stop(), or nothing to retry for).
+// socket, hello and the wait for welcome), open (welcome came; clan_join goes
+// out, and while the lobby is wanted the stored look and presence, then
+// join; open is also where it rests outside the lobby), joined (in the
+// lobby's room), waiting (closed; a retry is set), stopped (stop(), or
+// nothing to retry for).
 import {
   DEFAULT_LIMITS,
   buildHello,
@@ -65,6 +82,9 @@ import {
   buildPresence,
   buildAppearance,
   buildChat,
+  buildClanChat,
+  buildClanJoin,
+  buildLeave,
   NOTICE_CHAT_OFF,
   NOTICE_CHAT_ON,
   closeCodes,
@@ -123,6 +143,7 @@ export function createNetSession({
   random = seededRandom(),
   metaUrl = "/api/meta",
   meUrl = "/api/auth/me",
+  lobby = true,
 } = {}) {
   for (const [name, value] of Object.entries({ WebSocketImpl, fetchImpl, now, setTimeout: setTimer, clearTimeout: clearTimer, random }))
     if (typeof value !== "function") throw new TypeError(`createNetSession: ${name} is not a function`);
@@ -161,6 +182,7 @@ export function createNetSession({
     retryInMs: null,
     connectAttempts: 0,
     chatEnabled: false,
+    inClan: false,
   });
   const listeners = new Set();
   const roomListeners = new Set();
@@ -194,6 +216,9 @@ export function createNetSession({
   let roomClosures = 0; // room_closed errors since a welcome or STABLE_ROOM_MS joined
   let ridCounter = 0;
   let joinRid = null;
+  let joinPending = false; // a join sent, its joined or refusal not come yet
+  let lobbyWanted = lobby === true;
+  let clanRetries = 0; // clan_full refusals since a welcome, for the backoff
   let wantedAppearance = null, wantedPresence = null; // built messages, latest wins
   // Per connection:
   let sentAppearance = null, sentPresence = null; // the JSON last sent
@@ -207,6 +232,9 @@ export function createNetSession({
   // The rid of the last line sent, and chatAllowedAt before it: a line the
   // server refuses spends no interval, so its refusal gives that time back.
   let chatRid = null, chatAllowedBefore = -Infinity;
+  // The kind of each line sent lately ("public" | "clan"), by rid: which
+  // chat a chat_rejected is about.
+  const ridKinds = new Map();
 
   // --- sending. Half the server's rate, so a burst of ours never meets its limit.
   const bucketSize = () => Math.max(1, Math.floor(snapshot.limits.msg_burst / 2));
@@ -265,7 +293,22 @@ export function createNetSession({
   const sendJoin = () => {
     ridCounter = (ridCounter % 0xffffffff) + 1;
     joinRid = ridCounter;
+    joinPending = true;
     if (!send(buildJoin({ rid: joinRid }))) arm("rejoin", Math.max(1, tokenIn()), sendJoin);
+  };
+  // The look and the tile go before join, so the others see us whole.
+  const enterLobby = () => {
+    flush({ beforeJoin: true });
+    sendJoin();
+  };
+  const sendClanJoin = () => {
+    if (!send(buildClanJoin())) arm("clanjoin", Math.max(1, tokenIn()), sendClanJoin);
+  };
+  // Leave always goes, as the ping does: it takes its token even when there is none.
+  const sendLeave = () => {
+    refill();
+    tokens -= 1;
+    sendFrame(buildLeave());
   };
 
   const sendPing = () => {
@@ -289,7 +332,7 @@ export function createNetSession({
     generation++;
     disarmAll();
     closeSocket(1000, "bye");
-    update({ state: "stopped", stopReason, room: null, retryInMs: null });
+    update({ state: "stopped", stopReason, room: null, retryInMs: null, inClan: false });
     roomLost(stopReason);
   };
 
@@ -353,7 +396,7 @@ export function createNetSession({
     socket = ws;
     sentAppearance = sentPresence = null;
     appearanceAt = presenceAt = -Infinity;
-    shuttingDown = welcomed = false;
+    shuttingDown = welcomed = joinPending = false;
     joinRid = null;
     update({ connectAttempts: snapshot.connectAttempts + 1, limits: DEFAULT_LIMITS });
     tokens = bucketSize();
@@ -399,7 +442,7 @@ export function createNetSession({
     // The 1001 after a shutdown notice, and any close after one, is a restart.
     const retry = shuttingDown ? "soon" : retryPolicy(code);
     welcomed = false;
-    update({ lastClose: Object.freeze({ code, reason: reason || describeClose(code), retry }), room: null });
+    update({ lastClose: Object.freeze({ code, reason: reason || describeClose(code), retry }), room: null, inClan: false });
     if (retry === "never") return halt(closeCodes[code]?.name ?? "closed");
     if (retry === "slow") roomLost("closed");
     else if (wasInRoom && !timers.has("grace")) arm("grace", ROOM_GRACE_MS, () => roomLost("grace over"));
@@ -417,6 +460,7 @@ export function createNetSession({
         if (welcomed) return;
         welcomed = true;
         roomClosures = 0;
+        clanRetries = 0;
         disarm("welcome");
         const before = snapshot.you;
         update({ state: "open", you: Object.freeze({ ...msg.you }), limits: Object.freeze({ ...DEFAULT_LIMITS, ...msg.limits }), chatEnabled: msg.features.chat === true });
@@ -425,27 +469,43 @@ export function createNetSession({
         if (before && before.id !== msg.you.id) roomLost("new id");
         emit({ type: "message", msg });
         arm("ping", PING_INTERVAL_MS, sendPing);
-        // The look and the tile go before join, so the others see us whole.
-        flush({ beforeJoin: true });
-        sendJoin();
+        sendClanJoin();
+        if (lobbyWanted) enterLobby();
         return;
       }
       case "joined":
+        joinPending = false;
+        disarm("rejoin");
+        // Left the lobby while the join was on its way: out again at once.
+        if (!lobbyWanted) {
+          if (snapshot.state === "open") sendLeave();
+          return;
+        }
         failures = 0;
         disarm("grace");
-        disarm("rejoin");
         arm("stable", STABLE_ROOM_MS, () => (roomClosures = 0));
         update({ state: "joined", room: Object.freeze({ ...msg.room }) });
         emit({ type: "message", msg });
         flush();
         return;
+      case "clan_joined":
+        failures = 0;
+        clanRetries = 0;
+        disarm("clanjoin");
+        update({ inClan: true });
+        break;
       case "pong":
         disarm("pong");
         break;
       case "error":
         update({ lastError: Object.freeze({ ...msg }) });
+        // A full clan: clan_join again later, ever more slowly.
+        if (msg.code === "clan_full") arm("clanjoin", backoff(clanRetries++), sendClanJoin);
         // A join that was refused (lobby_full, rate_limited): ask again later.
-        if (joinRid !== null && msg.rid === joinRid && snapshot.state === "open") arm("rejoin", backoff(), sendJoin);
+        else if (joinRid !== null && msg.rid === joinRid && snapshot.state === "open") {
+          joinPending = false;
+          if (lobbyWanted) arm("rejoin", backoff(), sendJoin);
+        }
         // The room closed under us (fixture error.room-closed): we are in no
         // room, the others are gone, and join is sent again after a short wait,
         // the look and the tile first, as after a welcome.
@@ -456,15 +516,17 @@ export function createNetSession({
           update({ state: "open", room: null });
           roomLost("room_closed");
           emit({ type: "message", msg });
-          arm("rejoin", backoff(roomClosures++), () => {
-            sentAppearance = sentPresence = null;
-            flush({ beforeJoin: true });
-            sendJoin();
-          });
+          if (lobbyWanted)
+            arm("rejoin", backoff(roomClosures++), () => {
+              sentAppearance = sentPresence = null;
+              enterLobby();
+            });
           return;
         }
         break;
-      case "chat_rejected":
+      case "chat_rejected": {
+        const clan = msg.rid !== undefined && ridKinds.get(msg.rid) === "clan";
+        if (msg.rid !== undefined) ridKinds.delete(msg.rid);
         if (msg.reason === "chat_off") update({ chatEnabled: false });
         if (chatRid !== null && msg.rid === chatRid) {
           chatAllowedAt = chatAllowedBefore;
@@ -472,7 +534,12 @@ export function createNetSession({
         }
         // Per user or per address: either way, nothing before retry_in_ms.
         if (msg.reason === "rate_limited") chatAllowedAt = Math.max(chatAllowedAt, now() + msg.retry_in_ms);
+        if (clan) {
+          emit({ type: "message", msg, clan: true });
+          return;
+        }
         break;
+      }
       case "notice":
         if (msg.kind === NOTICE_CHAT_OFF) update({ chatEnabled: false });
         if (msg.kind === NOTICE_CHAT_ON) update({ chatEnabled: true });
@@ -484,6 +551,25 @@ export function createNetSession({
         break;
     }
     emit({ type: "message", msg });
+  };
+
+  // One chat line of either kind; both share chat on, the interval and the rids.
+  const sendLine = (kind, raw) => {
+    if (kind === "clan" ? !snapshot.inClan : snapshot.state !== "joined") return { ok: false, reason: "not_joined" };
+    if (!snapshot.chatEnabled) return { ok: false, reason: "chat_off" };
+    const prepared = prepareOutgoing(raw, snapshot.limits);
+    if (!prepared.ok) return prepared;
+    const wait = Math.ceil(chatAllowedAt - now());
+    if (wait > 0) return { ok: false, reason: "rate_limited", retryInMs: wait };
+    ridCounter = (ridCounter % 0xffffffff) + 1;
+    const rid = ridCounter;
+    if (!send(kind === "clan" ? buildClanChat(prepared.text, rid) : buildChat(prepared.text, rid))) return { ok: false, reason: "not_sent" };
+    ridKinds.set(rid, kind);
+    // inferred: a refusal comes within seconds, so the oldest rids are long answered.
+    if (ridKinds.size > 64) ridKinds.delete(ridKinds.keys().next().value);
+    [chatRid, chatAllowedBefore] = [rid, chatAllowedAt];
+    chatAllowedAt = now() + snapshot.limits.chat_interval_ms;
+    return { ok: true, text: prepared.text, rid };
   };
 
   return {
@@ -516,19 +602,21 @@ export function createNetSession({
       flush();
       return true;
     },
-    sendChat(raw) {
-      if (snapshot.state !== "joined") return { ok: false, reason: "not_joined" };
-      if (!snapshot.chatEnabled) return { ok: false, reason: "chat_off" };
-      const prepared = prepareOutgoing(raw, snapshot.limits);
-      if (!prepared.ok) return prepared;
-      const wait = Math.ceil(chatAllowedAt - now());
-      if (wait > 0) return { ok: false, reason: "rate_limited", retryInMs: wait };
-      ridCounter = (ridCounter % 0xffffffff) + 1;
-      const rid = ridCounter;
-      if (!send(buildChat(prepared.text, rid))) return { ok: false, reason: "not_sent" };
-      [chatRid, chatAllowedBefore] = [rid, chatAllowedAt];
-      chatAllowedAt = now() + snapshot.limits.chat_interval_ms;
-      return { ok: true, text: prepared.text, rid };
+    sendChat: (raw) => sendLine("public", raw),
+    sendClanChat: (raw) => sendLine("clan", raw),
+    joinLobby() {
+      lobbyWanted = true;
+      if (welcomed && snapshot.state === "open" && !joinPending && !timers.has("rejoin")) enterLobby();
+    },
+    leaveLobby() {
+      lobbyWanted = false;
+      disarm("rejoin");
+      if (snapshot.state === "joined") {
+        sendLeave();
+        disarm("stable");
+        update({ state: "open", room: null });
+        roomLost("left");
+      } else if (timers.has("grace")) roomLost("left");
     },
     // For tests and diagnostics: the names of the timers that are set.
     pendingTimers: () => [...timers.keys()],
