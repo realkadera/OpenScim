@@ -87,6 +87,7 @@ export function loadEnvironment() {
         seedX: seed[0],
         seedY: seed[1],
         mapSquareOffsets: descriptor.mapSquareOffsets,
+        floorLevel: descriptor.floorLevel,
         extraLocs: descriptor.collision?.dynamicLocs?.map(toLocPlacement),
         excludedStaticLocIds: descriptor.collision?.excludedStaticLocIds,
       });

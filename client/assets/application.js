@@ -39407,6 +39407,7 @@ function useEncounterManager({
         seedX: it[0],
         seedY: it[1],
         mapSquareOffsets: ir.mapSquareOffsets,
+        floorLevel: ir.floorLevel,
         extraLocs: iu,
         excludedStaticLocIds: ir.collision?.excludedStaticLocIds,
       })

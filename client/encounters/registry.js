@@ -16,7 +16,7 @@ import { buildSandboxDefinition } from "./sandbox/encounter.js";
 //                      modifiers, the victory text
 //                      floorLevel: optional plane (0..3, default 0); shifts
 //                                  that plane down to ground level (plane 0)
-//                                  in the renderer
+//                                  in the renderer and the arena's collision
 //                      Three optional fields of it are the menus' own,
 //                      read by assets/application.js and seo/routes.js, so that an encounter
 //                      needs no entry in a table of that chunk:
