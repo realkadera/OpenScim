@@ -125,7 +125,13 @@ assert.equal(CHAT_LOG_MAX, 100);
   assert.equal(chat.overheadFor(8), null, "a player who left");
   chat.handle(chatFrom(7, "Player-0420", "mine"));
   assert.equal(chat.overheadFor(7).text, "mine");
-  // Leaving the room clears the log and the overhead text.
+  // Leaving it on purpose (for a fight): the overhead text goes, the log stays.
+  const kept = chat.getSnapshot().lines;
+  chat.handle({ type: "room_lost", reason: "left" });
+  assert.equal(chat.overheadFor(7), null);
+  assert.deepEqual(chat.getSnapshot().lines, kept);
+  chat.handle(chatFrom(7, "Player-0420", "mine"));
+  // Losing the room clears the log and the overhead text.
   chat.handle({ type: "room_lost", reason: "grace over" });
   assert.deepEqual(chat.getSnapshot().lines, []);
   assert.equal(chat.overheadFor(7), null);

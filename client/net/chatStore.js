@@ -31,8 +31,9 @@
 //
 // Player ids belong to one connection, so the block list is by name,
 // compared case-insensitively, kept in storage under BLOCKED_STORAGE_KEY.
-// Leaving the room (room_lost, or a join of another instance) clears the
-// log and the overhead text.
+// Losing the room (room_lost, or a join of another instance) clears the
+// log and the overhead text; leaving it on purpose (room_lost "left") clears
+// the overhead text only.
 import { NOTICE_CHAT_OFF, NOTICE_CHAT_ON, NAME_MAX_CHARS } from "./protocol.js";
 import { parseChatEffects } from "./chatText.js";
 
@@ -194,7 +195,14 @@ export function createChatStore({ now = Date.now, storage = defaultStorage(), is
     if (event?.clan) return; // a clan line's refusal: clanStore.js shows it
     if (event?.type === "room_lost") {
       roomId = null;
-      clear();
+      // Left on purpose (the lobby closed for a fight): the log stays, to be read
+      // on the other pages; only the text above the heads goes.
+      if (event.reason === "left") {
+        if (overhead.size) {
+          overhead = new Map();
+          publish();
+        }
+      } else clear();
       return;
     }
     if (event?.type === "message") apply[event.msg?.t]?.(event.msg);

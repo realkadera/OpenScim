@@ -41,6 +41,9 @@ import { CHAT_LOG_MAX } from "./chatStore.js";
 import { getClanSnapshot, sendClanChat, subscribeClan } from "./clanStore.js";
 
 let source = null;
+// The chat store of the last lobby left: its lines stay in the chatbox on the
+// other pages, so leaving the lobby does not clear the history.
+let heldChat = null;
 let unsubscribe = [];
 let draft = "";
 let snapshot = null;
@@ -69,12 +72,11 @@ export function setLobbyChatSource(next) {
   if (next === source) return;
   for (const off of unsubscribe) off();
   unsubscribe = [];
+  heldChat = next ? null : (source?.chat ?? heldChat);
   source = next;
   entries = new WeakMap();
-  if (source) {
-    const on = (target) => target?.subscribe?.(notify);
-    unsubscribe = [on(source.session), on(source.chat)].filter((off) => typeof off === "function");
-  }
+  const on = (target) => target?.subscribe?.(notify);
+  unsubscribe = (source ? [on(source.session), on(source.chat)] : [on(heldChat)]).filter((off) => typeof off === "function");
   notify();
 }
 export const getLobbyChatSource = () => source;
@@ -137,8 +139,9 @@ export function getLobbyChatSnapshot() {
   const clanLines = clan.lines.map((line) => entryOf(line, clan.name ?? ""));
   if (!source) {
     const name = clan.members.find((member) => member.id === clan.you)?.name ?? null;
-    if (name === null && !clanLines.length && !notices.length) return (snapshot = tab === "all" ? EMPTY : Object.freeze({ ...EMPTY, tab }));
-    return (snapshot = Object.freeze({ ...EMPTY, available: name !== null && clan.available, name, draft, lines: Object.freeze(byTime(clanLines, notices)), tab }));
+    const heldLines = (heldChat?.getSnapshot?.().lines ?? []).map((line) => entryOf(line));
+    if (name === null && !clanLines.length && !notices.length && !heldLines.length) return (snapshot = tab === "all" ? EMPTY : Object.freeze({ ...EMPTY, tab }));
+    return (snapshot = Object.freeze({ ...EMPTY, available: name !== null && clan.available, name, draft, lines: Object.freeze(byTime(heldLines, clanLines, notices)), tab }));
   }
   const session = source.session?.getSnapshot?.() ?? null;
   const lines = source.chat?.getSnapshot?.().lines ?? [];

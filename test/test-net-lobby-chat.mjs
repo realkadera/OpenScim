@@ -140,12 +140,15 @@ assert.deepEqual(sendLobbyChat(), { ok: false, reason: "chat_off" });
   assert.deepEqual(lobbyChatOverheadText(9, clock.now()), { text: "Hi all", textColor: "#ff0000" });
   assert.equal(lobbyChatOverheadText(10, clock.now()), null);
 
-  // Left the lobby: nothing again.
+  // Left the lobby (for a fight): no input, the lines kept.
   off();
+  presence.stop();
   setLobbyChatSource(null);
   assert.equal(getLobbyChatSnapshot().available, false);
+  assert.equal(getLobbyChatSnapshot().lines.length, 3);
+  // The session stopped (signed out): nothing again.
+  presence.session.stop();
   assert.equal(getLobbyChatSnapshot().lines.length, 0);
-  presence.stop();
 }
 
 // The welcome with chat off: our name, no input line.
