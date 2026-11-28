@@ -8,6 +8,7 @@ import { lobbyBeforeTick, lobbyAfterTick, followRemotePlayer, lobbyLink, lobbyFo
 import { startBackgroundBeat } from "/net/backgroundBeat.js";
 import { subscribeLobbyChat, getLobbyChatSnapshot, setLobbyChatDraft, sendLobbyChat, chatKeyStartsTyping, createChatboxMerge, PUBLIC_CHAT_MODES, setLobbyChatFilter, CHAT_VIEW_TABS, setLobbyChatTab, chatboxTabLines, clearLobbyChatHistory } from "/net/lobbyChat.js";
 import { combatLevelColor } from "/util/combatLevelColor.js";
+import { ClanPanel } from "/ui/clanPanel.js";
 import { replayMarkerStore, findUndoFrameIndex, addMarker, isOnTimeline, pickMarker, pickAutoMarker, nameNewAutoMarkers, describeMarker, isRollbackHeld, holdAfterRollback, releaseRollback, showReplayMessage } from "/replay/markers.js";
 import { createTickLogPanel } from "/replay/tickLogPanel.js";
 import { createTraceStrip } from "/replay/traceStrip.js";
@@ -4047,6 +4048,9 @@ var nxe = {
   },
   get settings() {
     return rae("tabs/options.png");
+  },
+  get clanChat() {
+    return rae("tabs/clan_chat.png");
   },
 };
 var oxe = {
@@ -8881,6 +8885,7 @@ function ReplayPresentationStateSchema(ez) {
         "prayer",
         "equipment",
         "settings",
+        "clanChat",
       ]),
       compactOrbsEnabled: zBoolean(),
       compactOrbsLayout: zEnum(["vertical", "horizontal", "horizontal-wide"]),
@@ -35604,6 +35609,7 @@ var Poe = {
   combat: "combat",
   skills: "skills",
   settings: "settings",
+  clanChat: "clanChat",
 };
 var RDe = (ez) => ({
   x: ez.x,
@@ -52926,6 +52932,9 @@ var GamePanel = Q$e(
           return (0, wn.jsx)(SkillsContent, {
             stats: simulationState?.stats,
           });
+        // The site's clan (client/ui/clanPanel.js).
+        case "clanChat":
+          return (0, wn.jsx)(ClanPanel, {});
         case "spellbook":
           return (0, wn.jsx)(SpellbookContent, {
             spellbook: spellbook,
@@ -53081,6 +53090,15 @@ var GamePanel = Q$e(
           icon: nxe.spellbook,
           label: "Spellbook",
           contextMenu: hW,
+        },
+        // OBS (the game's toplevel interface): Clan Chat is side stone 7, the first of the bottom row; RSPSApp/tsps
+        // client/game/keybindingTabs.ts lists the same order.
+        {
+          tab: "clanChat",
+          row: "bottom",
+          slot: 0,
+          icon: nxe.clanChat,
+          label: "Clan Chat",
         },
         {
           tab: "settings",
