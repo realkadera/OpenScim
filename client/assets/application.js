@@ -51237,9 +51237,10 @@ function AppShell({ devHarness: devHarness } = {}) {
     setLobbyPresenceActive(lobbyPresenceActive);
   }, [lobbyPresenceActive]);
   (0, React.useEffect)(() => () => setLobbyPresenceActive(false), []);
-  // The site's session (client/net/lobbyLink.js): signed in, on every page, not in a replay; the clan's
-  // chat is on it, and the lobby above joins its room on the same socket. Stopped on signing out.
-  const siteActive = !!lobbyUser && !replay.replayMode;
+  // The site's session (client/net/lobbyLink.js): signed in, on every page, a replay included (only the
+  // lobby's room is left for one); the clan's chat is on it, and the lobby above joins its room on the same
+  // socket. Stopped on signing out.
+  const siteActive = !!lobbyUser;
   (0, React.useEffect)(() => {
     setSiteSessionActive(siteActive);
   }, [siteActive]);
