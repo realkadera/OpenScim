@@ -6,7 +6,7 @@ import { getDefenceTrackerInfoboxes } from "/plugins/defenceTracker.js";
 import { pickLobbyObject } from "/lobby/gateways.js";
 import { lobbyBeforeTick, lobbyAfterTick, followRemotePlayer, lobbyLink, lobbyFollowFacing } from "/net/lobbyLink.js";
 import { startBackgroundBeat } from "/net/backgroundBeat.js";
-import { subscribeLobbyChat, getLobbyChatSnapshot, setLobbyChatDraft, sendLobbyChat, chatKeyStartsTyping, createChatboxMerge, PUBLIC_CHAT_MODES, setLobbyChatFilter, CHAT_VIEW_TABS, setLobbyChatTab, chatboxTabLines, clearLobbyChatHistory } from "/net/lobbyChat.js";
+import { subscribeLobbyChat, getLobbyChatSnapshot, setLobbyChatDraft, sendLobbyChat, chatKeyStartsTyping, createChatboxMerge, PUBLIC_CHAT_MODES, setLobbyChatFilter, CLAN_CHAT_MODES, setClanChatFilter, CHAT_VIEW_TABS, setLobbyChatTab, chatboxTabLines, clearLobbyChatHistory } from "/net/lobbyChat.js";
 import { combatLevelColor } from "/util/combatLevelColor.js";
 import { ClanPanel } from "/ui/clanPanel.js";
 import { replayMarkerStore, findUndoFrameIndex, addMarker, isOnTimeline, pickMarker, pickAutoMarker, nameNewAutoMarkers, describeMarker, isRollbackHeld, holdAfterRollback, releaseRollback, showReplayMessage } from "/replay/markers.js";
@@ -27706,6 +27706,14 @@ var Chatbox = (0, pn.memo)(function ({
       },
     ],
   }));
+  // The Clan stone's menu (client/net/lobbyChat.js): its lines shown or not.
+  const clanChatMenu = useContextMenu().bindContextMenu(() => ({
+    entries: CLAN_CHAT_MODES.map((entry) => ({
+      action: entry.entry,
+      target: "Clan",
+      onClick: () => setClanChatFilter(entry.mode),
+    })),
+  }));
   const eN = (0, pn.useRef)(null);
   const eO = (0, pn.useRef)(null);
   const eQ = (0, pn.useRef)(null);
@@ -28177,6 +28185,8 @@ var Chatbox = (0, pn.memo)(function ({
       }),
       FIXED_CHAT_TAB_SLOT_X.map((fB, fD) => {
         const publicChatMode = lobbyChat?.name ? PUBLIC_CHAT_MODES.find((entry) => entry.mode === lobbyChat.filter) : undefined;
+        const clanChatMode = CLAN_CHAT_MODES.find((entry) => entry.mode === (lobbyChat?.clanFilter ?? "on"));
+        const stoneMode = 2 === fD ? publicChatMode : 5 === fD ? clanChatMode : undefined;
         const fE = {
           left: fB * scale,
           top: f8 * scale,
@@ -28194,15 +28204,15 @@ var Chatbox = (0, pn.memo)(function ({
             fD >= 1 &&
               (0, wn.jsx)("span", {
                 style: {
-                  color: (2 === fD && publicChatMode?.colour) || "#0dc10d",
+                  color: stoneMode?.colour || "#0dc10d",
                 },
-                children: (2 === fD && publicChatMode?.label) || "On",
+                children: stoneMode?.label || "On",
               }),
           ],
         });
         // With the lobby's chat (client/net/lobbyChat.js) a click on a stone shows that stone's lines, and a click
-        // on the stone that is shown folds the chatbox, as the game's stones do; a right click on Public opens
-        // its modes. The stone that is shown is lit (inferred: the game draws another sprite for it).
+        // on the stone that is shown folds the chatbox, as the game's stones do; a right click on Public or Clan
+        // opens its modes. The stone that is shown is lit (inferred: the game draws another sprite for it).
         if (publicChatMode) {
           const view = CHAT_VIEW_TABS[fD];
           const shown = lobbyChat.tab === view;
@@ -28218,7 +28228,7 @@ var Chatbox = (0, pn.memo)(function ({
                 cursor: "pointer",
                 background: shown ? "rgba(255, 255, 255, 0.14)" : undefined,
               },
-              ...(2 === fD ? publicChatMenu : {}),
+              ...(2 === fD ? publicChatMenu : 5 === fD ? clanChatMenu : {}),
               onClick: () => (shown || !visible ? onToggle() : undefined, setLobbyChatTab(view)),
               children: fF,
             },

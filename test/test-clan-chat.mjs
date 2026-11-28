@@ -5,7 +5,8 @@
 // 2. Enter, "//hi", Enter: a clan_chat frame goes, and the relayed line
 //    shows as "[OpenScim] Name: Hi" in the clan's colours.
 // 3. The Clan stone shows the clan's lines only, and with it selected a line
-//    without "//" goes to the clan.
+//    without "//" goes to the clan. A right click on it: "Show none" hides
+//    the clan's lines (the stone reads "Off"), "Show all" shows them again.
 // 4. The Clan Chat tab lists the members, the guest among them.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -111,6 +112,33 @@ const welcome = { ...welcomeFixture, limits: { ...welcomeFixture.limits, chat_in
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.apiWsFrames.some((msg) => msg.t === "clan_chat" && msg.text.toLowerCase() === "gz"), null, { timeout: 5000 });
   await page.locator('[data-chat-tab="all"]').click();
+
+  // --- 3b. the Clan stone's menu: "Show none" hides the clan's lines, "Show all" brings them back --
+  {
+    const stone = page.locator('[data-chat-tab="clan"]');
+    const stoneLabel = () => stone.evaluate((el) => [el.children[1].textContent, getComputedStyle(el.children[1]).color]);
+    assert.deepEqual(await stoneLabel(), ["On", "rgb(13, 193, 13)"]);
+    const menuItems = page.locator('[role="menuitem"]');
+    const chooseMode = async (entry) => {
+      await stone.click({ button: "right" });
+      await menuItems.first().waitFor();
+      const texts = await menuItems.evaluateAll((els) => els.map((el) => el.textContent));
+      const index = texts.findIndex((text) => text.includes(entry));
+      assert.ok(index >= 0, `${entry} in ${JSON.stringify(texts)}`);
+      const box = await menuItems.nth(index).boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await menuItems.first().waitFor({ state: "detached" });
+    };
+    const clanLineCount = () => page.locator(".chatbox__line--clan").count();
+    assert.ok((await clanLineCount()) > 0);
+    await chooseMode("Show none");
+    assert.deepEqual(await stoneLabel(), ["Off", "rgb(255, 0, 0)"]);
+    assert.equal(await clanLineCount(), 0, "no clan line shown while off");
+    assert.equal(await page.evaluate(() => localStorage.getItem("openscim.chat.clan")), "off");
+    await chooseMode("Show all");
+    assert.deepEqual(await stoneLabel(), ["On", "rgb(13, 193, 13)"]);
+    assert.ok((await clanLineCount()) > 0, "the clan's lines back");
+  }
 
   // --- 4. the Clan Chat tab: the members --------------------------------------------------------
   await page.locator('[data-tab="clanChat"]').first().click();

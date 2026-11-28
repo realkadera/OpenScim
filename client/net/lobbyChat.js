@@ -25,6 +25,7 @@
 //   lobbyChatOverheadText(id, now?)        the text above player id (null: our own)
 //                                          as the overlay draws it, or null
 //   createChatboxMerge(now?)               the chatbox's lines and ours, in time order
+//   setClanChatFilter(mode)                the Clan stone: "on" or "off" (snapshot.clanFilter)
 //
 // The clan's chat (clanStore.js) is in the chatbox on every page, the
 // lobby's or not: its lines merged in by time ({ kind: "clan", channel }),
@@ -136,12 +137,14 @@ function byTime(...lists) {
 export function getLobbyChatSnapshot() {
   if (snapshot) return snapshot;
   const clan = getClanSnapshot();
-  const clanLines = clan.lines.map((line) => entryOf(line, clan.name ?? ""));
+  // The Clan stone set to "off": the clan's lines (its refusals included) are not shown.
+  const clanLines = clanFilter === "off" ? [] : clan.lines.map((line) => entryOf(line, clan.name ?? ""));
   if (!source) {
     const name = clan.members.find((member) => member.id === clan.you)?.name ?? null;
     const heldLines = (heldChat?.getSnapshot?.().lines ?? []).map((line) => entryOf(line));
-    if (name === null && !clanLines.length && !notices.length && !heldLines.length) return (snapshot = tab === "all" ? EMPTY : Object.freeze({ ...EMPTY, tab }));
-    return (snapshot = Object.freeze({ ...EMPTY, available: name !== null && clan.available, name, draft, lines: Object.freeze(byTime(heldLines, clanLines, notices)), tab }));
+    if (name === null && !clanLines.length && !notices.length && !heldLines.length)
+      return (snapshot = tab === "all" && clanFilter === "on" ? EMPTY : Object.freeze({ ...EMPTY, tab, clanFilter }));
+    return (snapshot = Object.freeze({ ...EMPTY, available: name !== null && clan.available, name, draft, lines: Object.freeze(byTime(heldLines, clanLines, notices)), tab, clanFilter }));
   }
   const session = source.session?.getSnapshot?.() ?? null;
   const lines = source.chat?.getSnapshot?.().lines ?? [];
@@ -155,8 +158,40 @@ export function getLobbyChatSnapshot() {
     // The Public stone's mode: "on" | "friends" | "off" | "hide".
     filter: source.chat?.getSnapshot?.().filter ?? "on",
     tab,
+    clanFilter,
   });
   return snapshot;
+}
+
+// The Clan stone: "on" shows the clan's lines, "off" shows none of them;
+// a line can still be sent to the clan. Its right-click menu, as the Public
+// stone's (inferred: the Public menu's wording, to confirm by OBS). The mode
+// is kept in this browser under CLAN_FILTER_STORAGE_KEY.
+export const CLAN_CHAT_MODES = Object.freeze([
+  Object.freeze({ mode: "on", entry: "Show all", label: "On", colour: "#0dc10d" }),
+  Object.freeze({ mode: "off", entry: "Show none", label: "Off", colour: "#ff0000" }),
+]);
+export const CLAN_FILTER_STORAGE_KEY = "openscim.chat.clan";
+let clanFilter = (() => {
+  try {
+    return globalThis.localStorage?.getItem(CLAN_FILTER_STORAGE_KEY) === "off" ? "off" : "on";
+  } catch {
+    return "on";
+  }
+})();
+export function setClanChatFilter(mode) {
+  if (!CLAN_CHAT_MODES.some((entry) => entry.mode === mode)) return false;
+  if (mode !== clanFilter) {
+    clanFilter = mode;
+    try {
+      globalThis.localStorage?.setItem(CLAN_FILTER_STORAGE_KEY, mode);
+    } catch {
+      // Private window or blocked storage: the mode lasts this page load.
+    }
+    entries = new WeakMap();
+    notify();
+  }
+  return true;
 }
 
 // The Public stone: its modes in the order of the game's menu, each with the
