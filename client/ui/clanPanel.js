@@ -7,6 +7,7 @@
 // Names are the server's, untrusted plain text: React text in a bdi each.
 import React from "react";
 import { getClanSnapshot, subscribeClan } from "../net/clanStore.js";
+import { censorChat } from "../net/chatFilter.js";
 import { lobbyLink, resumeSiteSession } from "../net/lobbyLink.js";
 
 const { createElement: h, useSyncExternalStore } = React;
@@ -57,7 +58,7 @@ export function ClanPanel() {
         h(
           "li",
           { key: member.id, style: { ...text, padding: "1px 4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: member.id === clan.you ? "#ffffff" : text.color }, "data-you": member.id === clan.you ? "true" : undefined },
-          h("bdi", null, member.name),
+          h("bdi", null, censorChat(member.name)),
           member.id === clan.you ? " (you)" : null,
         ),
       ),

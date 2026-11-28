@@ -40,6 +40,7 @@ import { chatLength } from "./chatText.js";
 import { overheadChatText } from "./chatEffects.js";
 import { CHAT_LOG_MAX } from "./chatStore.js";
 import { getClanSnapshot, sendClanChat, subscribeClan } from "./clanStore.js";
+import { censorChat } from "./chatFilter.js";
 
 let source = null;
 // The chat store of the last lobby left: its lines stay in the chatbox on the
@@ -118,9 +119,9 @@ function entryOf(line, channel) {
   let entry = entries.get(line);
   if (!entry) {
     const segments = Object.freeze([Object.freeze({ text: line.kind === "system" || line.kind === "game" ? line.text : line.display.text })]);
-    if (line.kind === "clan") entry = Object.freeze({ key: `clan:${line.seq}`, kind: "clan", channel, speaker: line.name, segments, at: line.at });
+    if (line.kind === "clan") entry = Object.freeze({ key: `clan:${line.seq}`, kind: "clan", channel, speaker: censorChat(line.name), segments, at: line.at });
     else if (channel !== undefined) entry = Object.freeze({ key: `clan:${line.seq}`, kind: "game", segments, at: line.at });
-    else if (line.kind === "public") entry = Object.freeze({ key: `net:${line.seq}`, kind: "public", speaker: line.name, segments, at: line.at });
+    else if (line.kind === "public") entry = Object.freeze({ key: `net:${line.seq}`, kind: "public", speaker: censorChat(line.name), segments, at: line.at });
     else entry = Object.freeze({ key: `net:${line.seq}`, kind: "game", segments, at: line.at });
     entries.set(line, entry);
   }

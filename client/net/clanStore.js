@@ -30,6 +30,7 @@
 // while the session reconnects; a stopped session has none. A welcome for
 // another user clears the lines.
 import { parseChatEffects } from "./chatText.js";
+import { censorChat } from "./chatFilter.js";
 import { CHAT_LOG_MAX, CHAT_SYSTEM_TEXTS } from "./chatStore.js";
 
 // Ours, not the game's: the lines shown for a refusal of a clan line. Plain text.
@@ -105,8 +106,9 @@ export function createClanStore({ now = Date.now } = {}) {
           kind: "clan",
           id: msg.id,
           name: msg.name,
-          text: msg.text,
-          display: Object.freeze(parseChatEffects(msg.text)),
+          // The word filter (chatFilter.js) before anything shows it.
+          text: censorChat(msg.text),
+          display: Object.freeze(parseChatEffects(censorChat(msg.text))),
           tick: msg.tick,
           at: now(),
           mine: msg.id === you,

@@ -36,6 +36,7 @@
 // the overhead text only.
 import { NOTICE_CHAT_OFF, NOTICE_CHAT_ON, NAME_MAX_CHARS } from "./protocol.js";
 import { parseChatEffects } from "./chatText.js";
+import { censorChat } from "./chatFilter.js";
 
 // OBS (the game's client): it keeps the last 100 messages of each type, and
 // shows them in the order they came. Here a type is a line's kind.
@@ -169,13 +170,15 @@ export function createChatStore({ now = Date.now, storage = defaultStorage(), is
       if (overhead.delete(msg.id)) publish();
     },
     chat(msg) {
+      // The word filter (chatFilter.js) before anything shows it; the name stays as sent, for the block list.
+      const text = censorChat(msg.text);
       const line = Object.freeze({
         seq: ++seq,
         kind: "public",
         id: msg.id,
         name: msg.name,
-        text: msg.text,
-        display: Object.freeze(parseChatEffects(msg.text)),
+        text,
+        display: Object.freeze(parseChatEffects(text)),
         tick: msg.tick,
         at: now(),
         mine: msg.id === ownId,
