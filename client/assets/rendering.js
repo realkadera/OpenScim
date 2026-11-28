@@ -9311,26 +9311,16 @@ function Ym(e, a) {
     return e.readUnsignedByte();
   }
 }
-// An encounter may declare which level of its map square is its floor
-// (`floorLevel` on its descriptor or `mapSquare.floorLevel`), shifting that
-// plane down to ground level (plane 0) so the renderer draws it normally.
-function getMapSquareFloorLevel(mapX, mapY, descriptor) {
-  if (!descriptor) return 0;
-  const base = descriptor.mapSquare;
-  if (!base) return 0;
-  const floorLevel = descriptor.floorLevel ?? base.floorLevel ?? 0;
-  if (!floorLevel) return 0;
-  const baseX = Array.isArray(base) ? base[0] : base.x;
-  const baseY = Array.isArray(base) ? base[1] : base.y;
-  if (baseX === mapX && baseY === mapY) return floorLevel;
-  if (descriptor.mapSquareOffsets) {
-    for (const offset of descriptor.mapSquareOffsets) {
-      if (baseX + offset.dx === mapX && baseY + offset.dy === mapY) {
-        return floorLevel;
-      }
-    }
-  }
-  return 0;
+// An encounter may declare which level of its map squares is its floor
+// (`floorLevel` on its descriptor, carried into the render config by he()),
+// shifting that plane down to ground level (plane 0) so the renderer draws it
+// normally. Only the encounter's own map squares shift.
+function getMapSquareFloorLevel(mapX, mapY, renderConfig) {
+  const floorLevel = renderConfig?.floorLevel ?? 0;
+  const base = renderConfig?.terrainMapSquare;
+  if (!floorLevel || !base) return 0;
+  const offsets = renderConfig.mapSquareOffsets ?? [{ dx: 0, dy: 0 }];
+  return offsets.some((o) => base.x + o.dx === mapX && base.y + o.dy === mapY) ? floorLevel : 0;
 }
 var Xm = class e {
   constructor(e, a = 232) {
@@ -9338,17 +9328,10 @@ var Xm = class e {
     ce(this, "newTerrainFormat", undefined);
     ce(this, "namedIndex", undefined);
     ce(this, "mapSquareCache", new Map());
-    ce(this, "activeDescriptor", undefined);
-    ce(this, "activeFloorLevel", undefined);
+    ce(this, "activeRenderConfig", undefined);
     this.mapIndex = e;
     this.newTerrainFormat = a >= 209;
     this.namedIndex = e.table.named;
-  }
-  setActiveDescriptor(descriptor) {
-    this.activeDescriptor = descriptor;
-  }
-  setActiveFloorLevel(level) {
-    this.activeFloorLevel = level;
   }
   static ef(e, a) {
     return (e << 8) | a;
@@ -9386,8 +9369,8 @@ var Xm = class e {
       return -1;
     }
   }
-  async loadMapSquare(e, a, t, descriptor = this.activeDescriptor) {
-    const floorLevel = this.activeFloorLevel ?? getMapSquareFloorLevel(e, a, descriptor);
+  async loadMapSquare(e, a, t, renderConfig = this.activeRenderConfig) {
+    const floorLevel = getMapSquareFloorLevel(e, a, renderConfig);
     const n = `${e},${a},${floorLevel}`;
     const s = this.mapSquareCache.get(n);
     if (s) {
@@ -9406,7 +9389,7 @@ var Xm = class e {
   clearMapSquareCache() {
     this.mapSquareCache.clear();
   }
-  async decodeMapSquare(e, a, floorLevelOverride) {
+  async decodeMapSquare(e, a, floorLevel = 0) {
     sg.start(`MapLoader.loadMapSquare(${e},${a})`);
     const t = this.af(e, a);
     if (t === -1) {
@@ -9466,7 +9449,6 @@ var Xm = class e {
         }
       }
     }
-    const floorLevel = floorLevelOverride ?? this.activeFloorLevel ?? getMapSquareFloorLevel(e, a, this.activeDescriptor);
     if (floorLevel > 0) {
       const n = s.tileHeights[floorLevel][32][32] | 0;
       for (let x = 0; x <= 64; x++) {
@@ -9548,7 +9530,7 @@ var Xm = class e {
       }
     }
   }
-  async loadLocations(e, a, t, descriptor = this.activeDescriptor) {
+  async loadLocations(e, a, t, renderConfig = this.activeRenderConfig) {
     sg.start(`MapLoader.loadLocations(${e},${a})`);
     const n = this.tf(e, a);
     if (n === -1) {
@@ -9563,7 +9545,7 @@ var Xm = class e {
     }
     const i = new ByteBuffer(r.data);
     const l = [];
-    const c = this.activeFloorLevel ?? getMapSquareFloorLevel(e, a, descriptor);
+    const c = getMapSquareFloorLevel(e, a, renderConfig);
     let o = -1;
     let d = i.sg();
     while (d !== 0) {
@@ -46413,8 +46395,9 @@ var SceneCompositor = class e {
       locations: s,
       locTypeInfoLoader: r,
     };
-    if (e && this.encounterRenderConfig) {
-      e.activeDescriptor = this.encounterRenderConfig;
+    // Every encounter sets it, so one without a floorLevel does not keep the last one's.
+    if (e) {
+      e.activeRenderConfig = this.encounterRenderConfig;
     }
     try {
       const n = await this.DD(e, a, t, s, r);
@@ -48346,7 +48329,7 @@ var SceneCompositor = class e {
         return {
           mapX: n,
           mapY: s,
-          mapData: await e.loadMapSquare(n, s, undefined, this.encounterRenderConfig),
+          mapData: await e.loadMapSquare(n, s),
         };
       }),
     );
@@ -64888,6 +64871,7 @@ function he(e) {
             ...e,
             terrainMapSquare: e.terrainMapSquare ?? t.mapSquare,
             mapSquareOffsets: t.mapSquareOffsets,
+            floorLevel: t.floorLevel,
           };
         } else {
           return e;
