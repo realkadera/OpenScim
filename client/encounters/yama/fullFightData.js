@@ -77,7 +77,7 @@ export const autoPoison = { severity: 100, chance: 0.5 };
 // of 14 transitions, solo and duo): the first slot at or below it is an
 // ordinary one, he says so on the next. Hits past the mark do full damage
 // (OBS: duo 1215, solo 2 443), not the wiki's halving.
-export const phaseEndHp = (maxHp) => ({ p1: Math.floor((maxHp * 2) / 3), p2: Math.floor(maxHp / 3) });
+export const phaseEndHp = (maxHp, ends = { p1: 2 / 3, p2: 1 / 3 }) => ({ p1: Math.floor(maxHp * ends.p1), p2: Math.floor(maxHp * ends.p2) });
 // OBS: on the slot of a phase-2 special he says one of three lines of its
 // element (17 samples).
 export const p2SpecialLines = {
@@ -403,10 +403,10 @@ export function createSlotPlan(majority, random) {
     opening: { kind: "auto", style: styleOfElement(otherElement(majority)) },
   };
 }
-/** The next block of slots, and whether flares head it. Advances the plan. */
-export function nextSlotBlock(plan) {
+/** The next block of slots, and whether flares head it. Advances the plan. `blockAutos`: the attacks after its head. */
+export function nextSlotBlock(plan, blockAutos = 3) {
   plan.blocks += 1;
-  const autos = (element) => [1, 2, 3].map(() => ({ kind: "auto", style: styleOfElement(element) }));
+  const autos = (element) => Array.from({ length: blockAutos }, () => ({ kind: "auto", style: styleOfElement(element) }));
   if (plan.element === "shadow" && !plan.flaresDone && plan.shadowSpecials + 1 === plan.flareBeforeShadowSpecial) {
     plan.flaresDone = true;
     return [{ kind: "flares" }, ...autos("fire")];
@@ -416,3 +416,64 @@ export function nextSlotBlock(plan) {
   plan.element = otherElement(element);
   return [{ kind: "special", element }, ...autos(element)];
 }
+
+// --- Under a contract ---------------------------------------------------------
+// What phases 1 and 2 and the Judge are made of (YamaFullEncounter reads it as
+// `this.early`): the numbers above, and those a contract gives instead.
+export const earlyFight = {
+  slotTicks,
+  blockAutos: 3,
+  phaseEnds: { p1: 2 / 3, p2: 1 / 3 },
+  lineToThroneSeqTicks,
+  lineToArrivalTicks,
+  glyphRelightTicks,
+  p1Special: { ...p1Special, flightCycles: 115 }, // OBS: the projectile's 115 cycles
+  shadowStomp,
+  streakHit,
+  streakLeadTicks: streaks.leadTicks,
+  streakBatches: { p1: [0], p2: [0, streaks.secondBatchTicks] },
+  streakCount: streaks.count,
+  waveLeadTicks: waves.leadTicks,
+  wavesPerPhase: { p1: 1, p2: 2 },
+  judgeTiming,
+  judgeFireball: { ...judgeFireball, perAttack: 1 },
+};
+// OBS: five kills under the Contract of Forfeit Breath (encounter-recorder, 28
+// November 2026, revision 243; "FB" below), against the two solo kills.
+// inferred: every contract does the same, until the others are recorded.
+export const contractEarlyFight = {
+  ...earlyFight,
+  // OBS (FB, about 150 gaps): 7 ticks between slots; a block is its head and two attacks.
+  slotTicks: 7,
+  blockAutos: 2,
+  // OBS (FB, 2 of 2): phase 2 ends at 50 %. Phase 1: the rule of phaseEndHp fits all 4 transitions with a mark
+  // of 1895 to 1911 (inferred: 76 %; the 75 % of 1875 fits 2 of them).
+  phaseEnds: { p1: 0.76, p2: 0.5 },
+  // OBS (FB `_4`, and the throne's "Good luck."): the throne's sequence on the tick of the line, Yama 2 ticks after.
+  lineToThroneSeqTicks: 0,
+  lineToArrivalTicks: 2,
+  glyphRelightTicks: 63, // OBS (FB, 21 samples)
+  // OBS (FB, 19): the projectile leaves 3 ticks after the slot, flies 85 cycles and hits 5 after it.
+  // inferred: the damage, around the 68 and 72 of two unprotected shadow specials.
+  p1Special: { ...p1Special, impactTicks: 5, flightCycles: 85, damage: [55, 75] },
+  shadowStomp: { ...shadowStomp, damage: [80, 110] }, // inferred: around OBS 108 (one sample; solo 61)
+  streakHit: { ...streakHit, damage: [30, 40] }, // inferred: around OBS 35 (one sample, "seared to the ground")
+  // OBS (FB): a streak starts 1 tick before the slot before the special, a wave's line a tick later than with
+  // 8-tick slots: both a tick nearer the special.
+  streakLeadTicks: streaks.leadTicks - 1,
+  waveLeadTicks: waves.leadTicks - 1,
+  // OBS (FB, 6 of 6 visits): the Judge attacks every 3 ticks, spells or fireballs.
+  judgeTiming: { ...judgeTiming, spellGapTicks: 3, fireballGapTicks: 3 },
+  // OBS (FB, every fireball attack): two fireballs, the second within 2 tiles of the player on his platform, both
+  // on the last stone when he stands on it. inferred: the damage, around OBS 24 and 26.
+  judgeFireball: { ...judgeFireball, perAttack: 2, damage: [1, 26] },
+};
+// Forfeit Breath's own term (WIKI: "Fire Streaks and Shadow Waves in phases 1 and 2 behave as if one phase
+// ahead"). OBS (FB): phase 1 has phase 2's two batches and two waves; phase 2 three batches (+0, +6, +9) and
+// three waves 4 ticks apart, the sides in turn. Every batch 5 to 10 streaks (13 and 10 blocks).
+export const forfeitBreathEarlyFight = {
+  ...contractEarlyFight,
+  streakBatches: { p1: [0, 6], p2: [0, 6, 9] },
+  streakCount: { p1: [5, 10], p2: [5, 10] },
+  wavesPerPhase: { p1: 2, p2: 3 },
+};

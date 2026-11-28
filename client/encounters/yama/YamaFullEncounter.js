@@ -39,8 +39,9 @@ import {
   transitionTeleportTicks, glyphFadeTicks, judgeArrivalTile, judgeTile, stoneRows, startPlatform, judgePlatform, fireSpells,
   judgeTiming, judgeFireball, cavernShake, judgeDeath, returnTile, spots, sounds, waveSoundTiles, playerSeqs, stoneJump, landOf, judgeRiseTicks, jumpMove, jumpMoveSteps, streakTiles, isStreakWarning,
   createSlotPlan, nextSlotBlock,
-  throneChallengeCycles,
+  throneChallengeCycles, inRect, earlyFight, contractEarlyFight, forfeitBreathEarlyFight,
 } from "./fullFightData.js";
+import { noContract, contractLevelOverrides, yamaContractVariants } from "./contracts.js";
 
 const never = 1e9;
 const north = 1024; // a facing, in 2048ths of a turn from south
@@ -109,9 +110,20 @@ export class YamaFullEncounter extends YamaEncounter {
   full;
   // A blast a glyph takes heals him nothing: the flares' definition leaves the heal to stepFlares (voidFlares.js).
   flareHealsOnImpact = true;
-  constructor() {
-    super();
-    this.kind = yamaFullKind;
+  // Getters, not fields: the digests of the fight without a contract read the encounter's own fields.
+  get early() {
+    return this.contract.contractId === null ? earlyFight : (contractEarlyFights[this.contract.contractId] ?? contractEarlyFight);
+  }
+  get fullControls() {
+    return this.contract.contractId === null ? yamaFullControls : buildYamaFullControls(this.contract);
+  }
+  contractName() {
+    return yamaContractVariants.find((variant) => variant.id === this.contract.contractId)?.name ?? null;
+  }
+  // A contract is phase 3's (contracts.js) and, before it, `this.early` (fullFightData.js, "Under a contract").
+  constructor(contract = noContract) {
+    super(contract);
+    this.kind = yamaFullKindOf(contract);
     // The flares' definition keeps this object: its numbers are those of the
     // phase (voidFlares.js, getExplosionDamageRange).
     this.p3FlareExplosion = this.resolvedConfig.voidFlares.explosionDamage;
@@ -150,7 +162,17 @@ export class YamaFullEncounter extends YamaEncounter {
     return null;
   }
   getDefaultMechanicsConfig() {
-    return yamaFullControls.defaultMechanicsConfig;
+    return this.fullControls.defaultMechanicsConfig;
+  }
+  // OBS (Forfeit Breath, all 5 kills): the contract holds from the tick after it burns up (the challenge's line)
+  // to Yama's death tick, through the Judge and the transitions.
+  contractHolds() {
+    return !["throne", "approach"].includes(this.full.phase) && !this.state.lifecycle.defeated;
+  }
+  // The level overrides of a contract (contracts.js) hold in every phase. OBS (FB): his level is 1423 from phase 1 on.
+  yamaStats(table) {
+    const stats = getMonsterFormulaStats(yamaNpcTypeId, table);
+    return this.contract.contractId === null ? stats : { ...stats, levels: { ...stats.levels, ...contractLevelOverrides } };
   }
   // The arena of the map without the passage south of the flames, and with
   // the Judge's side: two platforms and the stones between them.
@@ -176,7 +198,12 @@ export class YamaFullEncounter extends YamaEncounter {
     return [...super.npcDefinitionEntries(), propDefinition.register({})];
   }
   getEngineRules() {
+    const contractRules = this.contract.engineRules ?? {};
+    const whileHeld = (rule) => (...args) => (this.contractHolds() ? rule(...args) : null);
     return {
+      ...contractRules,
+      ...(contractRules.onTickStart && { onTickStart: whileHeld(contractRules.onTickStart) }),
+      ...(contractRules.onPlayerDamageTaken && { onPlayerDamageTaken: whileHeld(contractRules.onPlayerDamageTaken) }),
       // WIKI: the Judge prays against two styles: ranged always, and melee until a magic hit, then magic until a melee one.
       isPlayerAttackProtected: (style, target) =>
         target.id === judgeActorId && (style === "range" || style === (this.full.judge?.magicProtection ? "magic" : "melee")),
@@ -233,7 +260,8 @@ export class YamaFullEncounter extends YamaEncounter {
     return input.kind === "npcOption" && input.actorId === throneActorId && input.option === "Challenge" && this.full.phase === "throne";
   }
   executeCommand(command, context) {
-    if (command.encounter !== yamaFullKind) return undefined;
+    // The click names the kind being played (a contract's own); the debug action names "yama_full".
+    if (command.encounter !== yamaFullKind && command.encounter !== this.kind) return undefined;
     const challenge = command.type === "challenge" || (command.type === "npc-option" && command.actorId === throneActorId && command.option === "Challenge");
     const player = context.world.getPlayer();
     if (!challenge || this.full.phase !== "throne" || !player?.alive) return undefined;
@@ -267,9 +295,12 @@ export class YamaFullEncounter extends YamaEncounter {
       // He stays where he is: the interface still hands in the tile clicked before (moveDisplacedPlayer).
       f.staleTile = f.lastTargetTile;
       f.phase = "rising";
-      this.overhead(context, throneActorId, challengeLine);
-      this.schedule(context.tick + lineToThroneSeqTicks, { type: "throneSeq" });
-      this.schedule(context.tick + lineToArrivalTicks, { type: "arrive" });
+      const contractName = this.contractName();
+      // OBS (FB): the contract burns up as the throne says "Good luck." (the dialogue before it is left out).
+      if (contractName) this.say(context, `The Contract of ${contractName} burns up and Yama breathes a contented sigh...`);
+      this.overhead(context, throneActorId, contractName ? "Good luck." : challengeLine);
+      this.schedule(context.tick + this.early.lineToThroneSeqTicks, { type: "throneSeq" });
+      this.schedule(context.tick + this.early.lineToArrivalTicks, { type: "arrive" });
     } else f.approachFrom = [...player.position];
   }
   arrive(context) {
@@ -283,7 +314,7 @@ export class YamaFullEncounter extends YamaEncounter {
       attackPattern: this.resolvedConfig.attackPattern,
       defenceDrainFloor: 145,
     });
-    boss.formulaStats = { ...getMonsterFormulaStats(yamaNpcTypeId, "Normal"), demonbaneVulnerability: 1.2 };
+    boss.formulaStats = { ...this.yamaStats("Normal"), demonbaneVulnerability: 1.2 };
     this.yamaActor = boss;
     context.spawnNpc(boss);
     this.visual(context, {
@@ -292,7 +323,7 @@ export class YamaFullEncounter extends YamaEncounter {
       sounds: sounds.arrive,
     });
     this.schedule(tick + arrivalToGlyphsTicks, { type: "glyphsLight" });
-    this.beginPhase("p1", tick + slotTicks);
+    this.beginPhase("p1", tick + this.early.slotTicks);
   }
 
   // --- Slots -----------------------------------------------------------------
@@ -311,9 +342,9 @@ export class YamaFullEncounter extends YamaEncounter {
   refillQueue() {
     const f = this.full;
     while (f.queue.length < 4) {
-      const start = f.queue[f.queue.length - 1].tick + slotTicks;
+      const start = f.queue[f.queue.length - 1].tick + this.early.slotTicks;
       const first = f.plan.blocks === 0;
-      nextSlotBlock(f.plan).forEach((slot, index) => f.queue.push({ ...slot, tick: start + index * slotTicks }));
+      nextSlotBlock(f.plan, this.early.blockAutos).forEach((slot, index) => f.queue.push({ ...slot, tick: start + index * this.early.slotTicks }));
       if (!first) this.scheduleHazard(start);
     }
   }
@@ -321,11 +352,10 @@ export class YamaFullEncounter extends YamaEncounter {
     const f = this.full;
     const fire = (f.hazards++ % 2 === 0) === (f.majority === "shadow");
     if (!fire) {
-      this.schedule(slotTick - waves.leadTicks, { type: "waves" });
+      this.schedule(slotTick - this.early.waveLeadTicks, { type: "waves" });
       return;
     }
-    this.schedule(slotTick - streaks.leadTicks, { type: "streaks" });
-    if (f.phase === "p2") this.schedule(slotTick - streaks.leadTicks + streaks.secondBatchTicks, { type: "streaks" });
+    for (const offset of this.early.streakBatches[f.phase]) this.schedule(slotTick - this.early.streakLeadTicks + offset, { type: "streaks" });
   }
   moveNpc(npc, context, mechanics) {
     const f = this.full;
@@ -388,7 +418,7 @@ export class YamaFullEncounter extends YamaEncounter {
       this.beginTransition(boss, context);
       return attacks;
     }
-    f.pastMark = boss.vitals.hp <= phaseEndHp(boss.vitals.maxHp)[f.phase];
+    f.pastMark = boss.vitals.hp <= phaseEndHp(boss.vitals.maxHp, this.early.phaseEnds)[f.phase];
     this.refillQueue();
     const play = (clipId, spotAnimId, heard) => this.visual(context, {
       animations: [{ actorId: yamaActorId, clipId, delayCycles: 0 }],
@@ -421,13 +451,13 @@ export class YamaFullEncounter extends YamaEncounter {
       if (f.phase === "p1") {
         play("p1special", shadow ? spots.p1ShadowCast : spots.p1FireCast, shadow ? sounds.p1Shadow : sounds.p1Fire);
         this.say(context, shadow ? "Yama launches a shadow-based attack at you." : "Yama conjures a fire-based attack at you.", glyphColor[slot.element]);
-        this.schedule(tick + p1Special.projectileTicks, { type: "p1projectile", element: slot.element });
-        this.schedule(tick + p1Special.impactTicks, { type: "p1impact", element: slot.element });
+        this.schedule(tick + this.early.p1Special.projectileTicks, { type: "p1projectile", element: slot.element });
+        this.schedule(tick + this.early.p1Special.impactTicks, { type: "p1impact", element: slot.element });
       } else if (shadow) {
         this.overhead(context, yamaActorId, p2SpecialLines.shadow[Math.floor(f.random() * 3)]);
         play("p2special", spots.stompCast, sounds.stomp);
-        this.schedule(tick + shadowStomp.projectileTicks, { type: "stompProjectile" });
-        this.schedule(tick + shadowStomp.impactTicks, { type: "stompImpact" });
+        this.schedule(tick + this.early.shadowStomp.projectileTicks, { type: "stompProjectile" });
+        this.schedule(tick + this.early.shadowStomp.impactTicks, { type: "stompImpact" });
       } else {
         this.overhead(context, yamaActorId, p2SpecialLines.fire[Math.floor(f.random() * 3)]);
         play("p2special", spots.meteorCast, sounds.meteor);
@@ -518,6 +548,7 @@ export class YamaFullEncounter extends YamaEncounter {
           animations: [{ actorId: throneActorId, clipId: "back", delayCycles: 0 }],
           graphics: [{ spotAnimId: spots.throneBack, actorId: throneActorId, delayCycles: 0 }],
         });
+        if (this.contractName()) this.say(context, `Contract of ${this.contractName()}, fulfilled.`); // OBS (FB): before the duration
         this.say(context, `Fight duration: ${fightDuration(tick - f.clockStartTick)}.`);
         return;
       }
@@ -540,22 +571,22 @@ export class YamaFullEncounter extends YamaEncounter {
         if (mechanics.fireStreaks) this.lightStreaks(tick);
         return;
       case "waves": {
-        // One wave in phase 1, two in phase 2, each from one side (shadowWaves.js).
+        // One wave in phase 1, two in phase 2 (wavesPerPhase), each from one side, the sides in turn (shadowWaves.js).
         const first = f.random() < 0.5 ? "L" : "R";
-        const lines = f.phase.startsWith("p2") ? [first, first === "L" ? "R" : "L"] : [first];
+        const lines = Array.from({ length: this.early.wavesPerPhase[f.phase.slice(0, 2)] }, (_, index) => (index % 2 === 0 ? first : first === "L" ? "R" : "L"));
         const deltas = lines.map((line, index) => index * waves.secondWaveTicks);
         this.state.run.waveConfig = { ...this.state.run.waveConfig, periodTicks: never, deltas, firstCycleDeltas: deltas, lines, startDelay: tick + 1, randomOffsets: false };
         return;
       }
       case "p1projectile":
-        // OBS: 115 cycles, from 2000 high.
-        return fromYama(effect.element === "shadow" ? spots.p1ShadowProjectile : spots.p1FireProjectile, 115, { slope: 60, startOffset: 100, startHeight: 2000, endHeight: 0 });
+        // OBS: 115 cycles (p1Special.flightCycles), from 2000 high.
+        return fromYama(effect.element === "shadow" ? spots.p1ShadowProjectile : spots.p1FireProjectile, this.early.p1Special.flightCycles, { slope: 60, startOffset: 100, startHeight: 2000, endHeight: 0 });
       case "p1impact":
         // OBS: its spot on the player whether it lands or a glyph takes it (solo 1: 3255 on 25, 3258 on 63).
         onPlayer(effect.element === "shadow" ? spots.p1ShadowImpact : spots.p1FireImpact);
         if (this.glyphActive(effect.element, tick)) return this.absorb(context, effect.element);
-        damages.push({ baseDamage: p1Special.damage, attackType: "typeless", source: effect.element === "shadow" ? "Yama's shadow" : "Yama's fire" });
-        if (effect.element === "shadow") this.drainPrayer(context, p1Special.shadowPrayerDrain);
+        damages.push({ baseDamage: this.early.p1Special.damage, attackType: "typeless", source: effect.element === "shadow" ? "Yama's shadow" : "Yama's fire" });
+        if (effect.element === "shadow") this.drainPrayer(context, this.early.p1Special.shadowPrayerDrain);
         else this.schedule(tick + p1Burn.delayTicks, { type: "burn", left: p1Burn.hits });
         return;
       case "burn":
@@ -575,10 +606,10 @@ export class YamaFullEncounter extends YamaEncounter {
         if (this.glyphActive("shadow", tick)) return this.absorb(context, "shadow");
         this.hear(context, sounds.bound);
         this.say(context, "Yama briefly binds you!");
-        damages.push({ baseDamage: shadowStomp.damage, attackType: "typeless", source: "Shadow Stomp", noBlockAnimation: true }); // OBS: solo 1, 476: no block (one sample)
-        f.rootedUntil = tick + shadowStomp.rootTicks;
-        this.holdRun(player, tick + shadowStomp.runOffTicks);
-        this.drainPrayer(context, shadowStomp.prayerDrain);
+        damages.push({ baseDamage: this.early.shadowStomp.damage, attackType: "typeless", source: "Shadow Stomp", noBlockAnimation: true }); // OBS: solo 1, 476: no block (one sample)
+        f.rootedUntil = tick + this.early.shadowStomp.rootTicks;
+        this.holdRun(player, tick + this.early.shadowStomp.runOffTicks);
+        this.drainPrayer(context, this.early.shadowStomp.prayerDrain);
         return;
       case "meteorMark": {
         this.say(context, "Yama conjures a fire-based attack at you.", glyphColor.fire);
@@ -646,7 +677,7 @@ export class YamaFullEncounter extends YamaEncounter {
       if (glyph.state === "fade" && tick > glyph.changedTick) Object.assign(glyph, { state: "dark", changedTick: tick });
       if (glyph.state === "dark" && glyph.relightTick !== null && tick >= glyph.relightTick) Object.assign(glyph, { state: "lit", changedTick: tick, relightTick: null });
       if (glyph.state !== "lit" || !player?.alive || !boss || !sameTile(player.position, [glyph.tile[0] + 1, glyph.tile[1] + 1])) continue;
-      Object.assign(glyph, { state: "fade", changedTick: tick, relightTick: tick + glyphRelightTicks });
+      Object.assign(glyph, { state: "fade", changedTick: tick, relightTick: tick + this.early.glyphRelightTicks });
       f.protection[glyph.element] = tick + glyphProtectionTicks;
       this.say(context, `You absorb a Glyph of ${glyphName[glyph.element]}.`, glyphColor[glyph.element], "spam");
       const distance = getDistanceToFootprint(player.position[0], player.position[1], boss.position[0], boss.position[1], yamaSize);
@@ -688,7 +719,7 @@ export class YamaFullEncounter extends YamaEncounter {
       return drawn;
     };
     // One streak a row, from a side drawn for it.
-    const [least, most] = streaks.count[f.phase.slice(0, 2)];
+    const [least, most] = this.early.streakCount[f.phase.slice(0, 2)];
     for (const row of draw(least + Math.floor(f.random() * (most - least + 1)))) {
       const west = f.random() < 0.5;
       f.streaks.push({ startTick: tick, y: row.y, from: west ? row.minX : row.maxX, to: west ? row.maxX : row.minX });
@@ -713,8 +744,8 @@ export class YamaFullEncounter extends YamaEncounter {
     if (hit && f.phase.endsWith("-end")) return; // nothing happens to a player who sinks out of the arena
     if (hit && this.glyphActive("fire", tick)) this.absorb(context, "fire");
     else if (hit && tick >= f.rootedUntil) {
-      damages.push({ baseDamage: streakHit.damage, attackType: "typeless", source: "Fire streak" });
-      f.rootedUntil = tick + streakHit.rootTicks;
+      damages.push({ baseDamage: this.early.streakHit.damage, attackType: "typeless", source: "Fire streak" });
+      f.rootedUntil = tick + this.early.streakHit.rootTicks;
     }
   }
 
@@ -817,7 +848,7 @@ export class YamaFullEncounter extends YamaEncounter {
         formulaStats: { ...getMonsterFormulaStats(npcTypeIds.judge), alwaysMaximumPlayerHit: true, alwaysAccuratePlayerHit: true },
       },
     }));
-    f.judge = { nextAttackTick: tick + judgeTiming.firstAttackTicks, attacks: 0, magicProtection: false };
+    f.judge = { nextAttackTick: tick + this.early.judgeTiming.firstAttackTicks, attacks: 0, magicProtection: false };
   }
   stepJudge(context, damages) {
     const f = this.full;
@@ -845,7 +876,7 @@ export class YamaFullEncounter extends YamaEncounter {
     });
     f.fireballs = f.fireballs.filter((fireball) => {
       if (fireball.landTick > tick) return true;
-      if (sameTile(player.position, fireball.tile)) damages.push({ baseDamage: judgeFireball.damage, attackType: "typeless", source: "Judge of Yama" }); // ponytail: one under the Judge does not hurt him (WIKI: 13 to 18)
+      if (sameTile(player.position, fireball.tile)) damages.push({ baseDamage: this.early.judgeFireball.damage, attackType: "typeless", source: "Judge of Yama" }); // ponytail: one under the Judge does not hurt him (WIKI: 13 to 18)
       return false;
     });
     const actor = context.world.getNpc(judgeActorId);
@@ -854,30 +885,44 @@ export class YamaFullEncounter extends YamaEncounter {
     judge.attacks += 1;
     const animations = [{ actorId: judgeActorId, clipId: "attack", delayCycles: 0 }];
     // The player's tile is still the one the last tick ended on (judgeTiming, judgeFireball).
-    if (judge.attacks > judgeTiming.spellAttacks && player.position[1] >= judgeFireball.fromY) {
-      const tile = [...player.position];
-      f.fireballs.push({ tile, landTick: tick + judgeFireball.flightTicks });
+    if (judge.attacks > this.early.judgeTiming.spellAttacks && player.position[1] >= judgeFireball.fromY) {
+      const tiles = this.judgeFireballTiles(player.position);
+      for (const tile of tiles) f.fireballs.push({ tile, landTick: tick + judgeFireball.flightTicks });
       this.visual(context, {
         animations,
-        graphics: [{ spotAnimId: spots.judgeFireballMark, position: tile, delayCycles: 30 }, { spotAnimId: spots.judgeFireballLanding, position: tile, delayCycles: 120 }], // OBS
-        projectiles: [{ spotAnimId: spots.judgeFireball, sourcePosition: judgeFireball.source, target: { kind: "tile", position: tile }, startDelayCycles: 0, endDelayCycles: 120, slope: 30, startOffset: 128, startHeight: 345, endHeight: 0 }], // OBS
+        graphics: tiles.flatMap((tile) => [{ spotAnimId: spots.judgeFireballMark, position: tile, delayCycles: 30 }, { spotAnimId: spots.judgeFireballLanding, position: tile, delayCycles: 120 }]), // OBS
+        projectiles: tiles.map((tile) => ({ spotAnimId: spots.judgeFireball, sourcePosition: judgeFireball.source, target: { kind: "tile", position: tile }, startDelayCycles: 0, endDelayCycles: 120, slope: 30, startOffset: 128, startHeight: 345, endHeight: 0 })), // OBS
         sounds: sounds.judgeFireball,
       });
-      judge.nextAttackTick = tick + judgeTiming.fireballGapTicks;
+      judge.nextAttackTick = tick + this.early.judgeTiming.fireballGapTicks;
     } else {
-      const lanes = new Set(Array.from({ length: judgeTiming.lanesPerAttack }, () => fireSpells.lanes[Math.floor(f.random() * fireSpells.lanes.length)]));
+      const lanes = new Set(Array.from({ length: this.early.judgeTiming.lanesPerAttack }, () => fireSpells.lanes[Math.floor(f.random() * fireSpells.lanes.length)]));
       for (const x of lanes) {
         const id = `yama-fire-spell-${f.spellCount++}`;
         context.spawnNpc(propActor({ id, npcTypeId: npcTypeIds.fireSpell, size: 1, position: [x, fireSpells.startY], tick })); // ponytail: cannot be put out with a water spell
         f.spells.push({ id, spawnTick: tick });
       }
       this.visual(context, { animations });
-      judge.nextAttackTick = tick + judgeTiming.spellGapTicks;
+      judge.nextAttackTick = tick + this.early.judgeTiming.spellGapTicks;
     }
     if (cavernShake.attacks.includes(judge.attacks)) {
       this.schedule(tick + cavernShake.delayTicks, { type: "shake" });
       this.hear(context, sounds.cavernShake);
     }
+  }
+  // The tiles of one fireball attack: the player's, then under a contract (judgeFireball.perAttack) one drawn
+  // within 2 tiles of it on his platform, not his own (OBS, FB); on the last stone, his tile again.
+  judgeFireballTiles(position) {
+    const tiles = [[...position]];
+    while (tiles.length < this.early.judgeFireball.perAttack) {
+      if (!inRect(position, judgePlatform)) {
+        tiles.push([...position]);
+        continue;
+      }
+      const tile = [position[0] + Math.floor(this.full.random() * 5) - 2, position[1] + Math.floor(this.full.random() * 5) - 2];
+      if (inRect(tile, judgePlatform) && !tiles.some((other) => sameTile(other, tile))) tiles.push(tile);
+    }
+    return tiles;
   }
   onNpcDefeated(defeat, context, completionOwnership) {
     const f = this.full;
@@ -938,8 +983,10 @@ export class YamaFullEncounter extends YamaEncounter {
       ...this.resolvedConfig.waves, seed: mixSeed(this.state.run.encounterSeed, 1463899717),
       startDelay: beatStartTick - this.p3BeatStartTick + this.resolvedConfig.waves.startDelay,
     };
-    Object.assign(this.flareExplosion, { atZeroHp: [...this.p3FlareExplosion], perRemainingHp: 0 });
-    boss.formulaStats = { ...getMonsterFormulaStats(yamaNpcTypeId, "Phase 3"), demonbaneVulnerability: 1.2 };
+    // Phase 3's blast: a range alone, or a contract's { atZeroHp, perRemainingHp } (contracts.js).
+    const p3 = this.p3FlareExplosion;
+    Object.assign(this.flareExplosion, Array.isArray(p3) ? { atZeroHp: [...p3], perRemainingHp: 0 } : structuredClone(p3));
+    boss.formulaStats = { ...this.yamaStats("Phase 3"), demonbaneVulnerability: 1.2 };
     const state = getYamaState(boss);
     Object.assign(state, {
       attackPolicy: createYamaAttackPolicyState(state.openingStyle, this.resolvedConfig.attackPattern),
@@ -1045,15 +1092,22 @@ export class YamaFullEncounter extends YamaEncounter {
   }
 }
 
-const baseControls = buildYamaControls();
-export const yamaFullControls = {
-  ...baseControls,
-  defaultMechanicsConfig: { ...baseControls.defaultMechanicsConfig, yamaSpecials: true, fireStreaks: true },
-  mechanicsToggles: [
-    ...baseControls.mechanicsToggles.filter(({ key }) => key !== "yamaStartGlyphs"),
-    { key: "yamaSpecials", label: "Specials (Phases 1-2)" },
-    { key: "fireStreaks", label: "Fire Streaks" },
-  ],
-  // Phase 3's debug actions are commands of the kind "yama_p3".
-  debugActions: [{ command: challengeCommand, label: "Challenge Yama" }],
-};
+// The kind of the whole fight under a contract: "yama_full_forfeit_breath" and so on.
+export const yamaFullKindOf = (contract) => (contract.contractId === null ? yamaFullKind : `${yamaFullKind}_${contract.contractId}`);
+// A contract's own numbers before phase 3; the others have contractEarlyFight.
+const contractEarlyFights = { forfeit_breath: forfeitBreathEarlyFight };
+export function buildYamaFullControls(contract = noContract) {
+  const baseControls = buildYamaControls(contract);
+  return {
+    ...baseControls,
+    defaultMechanicsConfig: { ...baseControls.defaultMechanicsConfig, yamaSpecials: true, fireStreaks: true },
+    mechanicsToggles: [
+      ...baseControls.mechanicsToggles.filter(({ key }) => key !== "yamaStartGlyphs"),
+      { key: "yamaSpecials", label: "Specials (Phases 1-2)" },
+      { key: "fireStreaks", label: "Fire Streaks" },
+    ],
+    // Phase 3's debug actions are commands of the kind "yama_p3".
+    debugActions: [{ command: challengeCommand, label: "Challenge Yama" }],
+  };
+}
+export const yamaFullControls = buildYamaFullControls();
