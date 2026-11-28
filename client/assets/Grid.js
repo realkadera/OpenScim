@@ -27340,6 +27340,9 @@ var TOe = XCe.x + 3;
 var OPAQUE_INK = {
   message: "#000000",
   publicText: "#0000ff",
+  // WIKI (Chat Interface): a clan line is "[channel] Name: text", the text dark red, the channel blue; to confirm by OBS.
+  clanText: "#7f0000",
+  channel: "#0000ff",
   caret: "#0000ff",
   shadow: false,
   highlights: {
@@ -27350,6 +27353,9 @@ var OPAQUE_INK = {
 var TRANSPARENT_INK = {
   message: "#ffffff",
   publicText: "#9090ff",
+  // WIKI (Chat Interface), the transparent chatbox's; to confirm by OBS.
+  clanText: "#ef5050",
+  channel: "#9090ff",
   caret: "#9090ff",
   shadow: true,
   highlights: {},
@@ -27384,6 +27390,17 @@ function AOe({ segments: segments, ink: eA }) {
   );
 }
 var ChatLine = (0, pn.memo)(function ({ entry: entry, scale: scale, ink: eB }) {
+  // The clan's line (client/net/lobbyChat.js): "[channel] Name: text".
+  if ("clan" === entry.kind) {
+    return (0, wn.jsxs)("div", {
+      className: "chatbox__line chatbox__line--speaker chatbox__line--clan",
+      children: [
+        (0, wn.jsxs)("span", { className: "chatbox__channel", style: { color: eB.channel, whiteSpace: "nowrap", flex: "none", marginRight: scale * 3 }, children: ["[", (0, wn.jsx)("bdi", { children: entry.channel }), "] "] }),
+        (0, wn.jsxs)("span", { className: "chatbox__speaker", style: { marginRight: scale * 3 }, children: [(0, wn.jsx)("bdi", { children: entry.speaker }), ": "] }),
+        (0, wn.jsx)("span", { className: "chatbox__said", style: { color: eB.clanText }, children: (0, wn.jsx)(AOe, { segments: entry.segments, ink: eB }) }),
+      ],
+    });
+  }
   if ("public" === entry.kind && entry.speaker !== undefined) {
     return (0, wn.jsxs)("div", {
       className: "chatbox__line chatbox__line--speaker",
