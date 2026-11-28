@@ -4,6 +4,7 @@ import { soundEffectResponse, soundEffectUrl } from "/audio/soundEffects.js";
 import { colosseumLobbyLabel, getLobbyFights } from "/encounters/colosseum/lobby.js";
 import { sandboxEntryKind } from "/encounters/sandbox/menuImport.js";
 import { EncounterPicker } from "/ui/encounterPicker.js";
+import { WelcomeWindow } from "/account/welcomeWindow.js";
 import { attackRangesOptions, attackRangesDefaults, updateAttackRanges, listenForAttackRangesHotkey, describeHotkey } from "/plugins/attackRanges.js";
 import { projectileOverrideOptions, projectileOverrideDefaults, updateProjectileOverride } from "/plugins/projectileOverride.js";
 // Plugins that keep their own settings (client/plugins/pluginStore.js): an entry each in the Plugins panel.
@@ -17366,6 +17367,29 @@ function Spe({
     lobbyKind: vpe,
     // The nexus is a room to walk through, not a fight to set up.
     hiddenKinds: [nexusKind],
+  });
+}
+// The welcome is a module (client/account/welcomeWindow.js), shown in the lobby to a player signed out while the
+// server offers Discord sign-in, and only while no other window is open (canShow); a static site has no providers,
+// so no welcome. Until a choice is made: Discord, a guest name, or "Continue without an account" for this page load.
+// It has no close: Escape stops at it, so no window under it closes either.
+function WelcomeGate({ canShow: canShow }) {
+  const { user: user, loading: loading, providers: providers, signIn: signIn, setUser: setUser } = Lye();
+  const [dismissed, setDismissed] = (0, React.useState)(false);
+  const isOpen = canShow && !dismissed && !loading && user === null && providers.includes("discord");
+  const cardRef = (0, React.useRef)(null);
+  useCenteredModalSnap(cardRef, isOpen);
+  dC(ESC_PRIORITY.ENCOUNTER_PICKER, isOpen, () => {});
+  if (!isOpen) {
+    return null;
+  }
+  return (0, jsxRuntime.jsx)(WelcomeWindow, {
+    overlayProps: sheet.overlay,
+    cardProps: sheet.card,
+    cardRef: cardRef,
+    signIn: signIn,
+    setUser: setUser,
+    onContinue: () => setDismissed(true),
   });
 }
 function CountdownBeats({ from: from, activeIndex: activeIndex, className: className }) {
@@ -52543,6 +52567,9 @@ function AppShell({ devHarness: devHarness } = {}) {
           encounterRegistry: cE,
           npcModelLoader: loaders.npcModelLoader,
           animationSystem: animationSystem,
+        }),
+        (0, jsxRuntime.jsx)(WelcomeGate, {
+          canShow: sceneState.kind === "lobby" && !replay.replayMode && !oF && oG === 0,
         }),
         hN &&
           (() => {
