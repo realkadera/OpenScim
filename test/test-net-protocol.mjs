@@ -10,6 +10,9 @@ import {
   ITEM_ID_MAX,
   SERVER_MESSAGE_MAX_CHARS,
   CHAT_REJECT_REASONS,
+  CLAN_MEMBERS_MAX,
+  buildClanChat,
+  buildClanJoin,
   buildAppearance,
   buildChat,
   buildHello,
@@ -37,6 +40,8 @@ const rebuild = {
   presence: ({ t, ...fields }) => buildPresence(fields),
   ping: (body) => buildPing(body.ts),
   chat: (body) => buildChat(body.text, body.rid),
+  clan_join: () => buildClanJoin(),
+  clan_chat: (body) => buildClanChat(body.text, body.rid),
 };
 
 for (const fixture of valid) {
@@ -105,7 +110,7 @@ for (const fixture of invalid) {
   cannotMake.push(fixture.name);
 }
 // Which ones those are: each has a field or kind the builders never write.
-assert.deepEqual(cannotMake.sort(), ["chat.color-field", "hello.extra-field", "hello.missing-enc", "join.party", "join.room-missing", "join.room-unknown-kind", "leave.extra-field"]);
+assert.deepEqual(cannotMake.sort(), ["chat.color-field", "clan-join.extra-field", "hello.extra-field", "hello.missing-enc", "join.party", "join.room-missing", "join.room-unknown-kind", "leave.extra-field"]);
 assert.ok(Object.keys(acceptedByDesign).every((name) => invalid.some((fixture) => fixture.name === name)));
 assert.ok(Object.keys(noBuilder).every((name) => invalid.some((fixture) => fixture.name === name)));
 
@@ -268,5 +273,35 @@ assert.throws(() => buildChat(7), TypeError);
 assert.throws(() => buildChat("x", -1), TypeError);
 assert.throws(() => buildChat("x", 2 ** 32), TypeError);
 assert.equal(checkClientMessage({ t: "chat", text: "hi", segments: [] }).ok, false);
+
+// The clan: the join, a line, the members, the cap.
+assert.equal(CLAN_MEMBERS_MAX, 500);
+assert.deepEqual(buildClanJoin(), { t: "clan_join" });
+assert.deepEqual(buildClanChat("gz"), { t: "clan_chat", text: "gz" });
+assert.throws(() => buildClanChat(7), TypeError);
+assert.throws(() => buildClanChat("x", 2 ** 32), TypeError);
+assert.equal(checkClientMessage({ t: "clan_chat", text: "hi", channel: "x" }).ok, false);
+{
+  const joined = fixtureBody("valid", "clan-joined");
+  const parse = (fields) => parseServerMessage(JSON.stringify({ ...joined, ...fields }));
+  const members = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: "Zezima" }));
+  assert.equal(parse({ members: members(CLAN_MEMBERS_MAX) }).ok, true, "500 members");
+  assert.equal(parse({ members: members(CLAN_MEMBERS_MAX + 1) }).ok, false);
+  assert.equal(parse({ members: [] }).ok, true);
+  assert.equal(parse({ you: 0 }).ok, false);
+  assert.equal(parse({ you: "12" }).ok, false);
+  assert.equal(parse({ name: "" }).ok, false);
+  assert.equal(parse({ members: null }).ok, false);
+  // A member is an id and a name only; anything else is dropped.
+  assert.deepEqual(parse({ members: [{ id: 2, name: "A", tile: [1, 1] }] }).msg.members, [{ id: 2, name: "A" }]);
+  const relayed = fixtureBody("valid", "clan-chat.relayed");
+  const line = (fields, options) => parseServerMessage(JSON.stringify({ ...relayed, ...fields }), options);
+  assert.equal(line({ text: "x".repeat(81) }).ok, false, "the same limit as public chat");
+  assert.equal(line({ text: "x".repeat(81) }, { limits: { chat_max_chars: 100 } }).ok, true);
+  assert.equal(line({ text: "<col=ff0000>x" }).msg.text, "<col=ff0000>x");
+  assert.equal(line({ tick: -1 }).ok, false);
+  assert.equal(parseServerMessage('{"t":"clan_member_leave","id":0}').ok, false);
+  assert.equal(parseServerMessage('{"t":"clan_member_join","member":{"id":3}}').ok, false);
+}
 
 console.log(`ok: ${valid.length} valid and ${invalid.length} invalid fixtures`);

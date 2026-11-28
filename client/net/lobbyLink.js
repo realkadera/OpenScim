@@ -1,12 +1,24 @@
-// What the application's bundles call for the lobby's network: one presence
-// while the player is signed in and in the lobby, the local player sent after
-// every lobby tick, and Follow. Each call is a no-op outside that.
+// What the application's bundles call for the site's network: one session
+// while the player is signed in (the clan's chat), its lobby room while in
+// the lobby, the local player sent after every lobby tick, and Follow. Each
+// call is a no-op outside that.
 //
+//   setSiteSessionActive(active)     application.js: signed in, no replay.
+//                                    Creates the presence once, attaches the
+//                                    clan (clanStore.js) and starts the
+//                                    session; stops it and detaches the clan
+//                                    when false
+//   resumeSiteSession()              the UI's "Connect here" after a final
+//                                    stop (4009, a newer tab took over):
+//                                    starts again, and joins the lobby again
+//                                    when it is shown. A final stop is never
+//                                    retried otherwise.
 //   setLobbyPresenceActive(active)   application.js: signed in, the lobby
 //                                    shown, no replay. Creates the presence
 //                                    once and starts it after the next lobby
-//                                    tick (look and tile known); stops it
-//                                    when false. Its players and its chat
+//                                    tick (look and tile known); leaves the
+//                                    lobby when false (and stops the session
+//                                    unless the site's is active). Its players and its chat
 //                                    are the sources of remotePlayers.js and
 //                                    lobbyChat.js while it is active.
 //   lobbyBeforeTick(kind, state)     Grid.js live loop, before advanceTick:
@@ -18,8 +30,9 @@
 //   followRemotePlayer(id)           the menu's "Follow <name>"
 //   stopLobbyFollow(reason)          a click to walk
 //
-// Nothing is created, fetched or connected before setLobbyPresenceActive(true).
+// Nothing is created, fetched or connected before one of them is set true.
 import { createLobbyPresence } from "./index.js";
+import { clan } from "./clanStore.js";
 import { COMBAT_MAX, COMBAT_MIN, STEPS_PER_PRESENCE_MAX, isAdjacent, tilesEqual } from "./protocol.js";
 import { createFollow } from "./follow.js";
 import { getArenaCollisionMap, isArenaTileWalkable } from "../engine/arena.js";
@@ -50,7 +63,8 @@ export function presenceSteps(before, after) {
 }
 
 // The session's stop reasons that are never retried (netSession.js): after
-// one, the presence stays stopped until the page is loaded again.
+// one, the presence stays stopped until the page is loaded again, or the
+// player says to connect here again (resumeSiteSession).
 const FINAL_STOPS = new Set(["replaced", "session_ended", "banned", "version_mismatch"]);
 
 export function createLobbyLink({
@@ -60,9 +74,12 @@ export function createLobbyLink({
   getSource = getRemotePlayersSource,
   setChatSource = setLobbyChatSource,
   getChatSource = getLobbyChatSource,
+  attachClan = (session) => clan.attach(session),
 } = {}) {
   let presence = null;
   let active = false;
+  let siteActive = false;
+  let detachClan = null;
   let sentLook = null;
   let following = false; // a step was given since Follow started
   let finalStop = null; // a stop reason of FINAL_STOPS, once seen
@@ -84,44 +101,77 @@ export function createLobbyLink({
     }
   };
 
+  const ensurePresence = () => {
+    if (presence) return presence;
+    presence = createPresence({ build });
+    // Remember a final stop when it happens (a later stop() says "stopped").
+    quiet(() =>
+      presence.session.subscribe?.(() => {
+        const reason = presence.session.getSnapshot?.().stopReason;
+        if (FINAL_STOPS.has(reason)) finalStop = reason;
+      }),
+    );
+    // The leader's member_leave ends Follow, even when the same id joins again at once.
+    quiet(() =>
+      presence.session.onRoomEvent?.((event) => {
+        if (event?.type === "room_lost" || (event?.type === "message" && event.msg?.t === "member_leave" && event.msg.id === follow.leaderId)) follow.cancel("leader left");
+      }),
+    );
+    return presence;
+  };
+  // In the lobby: its players and chat are the scene's, and the presence is
+  // started after the next lobby tick has set the look and the tile, so both
+  // go out before join and the others never see us half made.
+  const enterLobby = () => {
+    sentLook = null;
+    setSource(presence.players);
+    setChatSource(presence);
+    startPending = true;
+  };
+
   const api = {
     setActive(next) {
       next = next === true;
       if (next === active) return;
       active = next;
       if (active) {
-        if (!presence) {
-          presence = createPresence({ build });
-          // Remember a final stop when it happens (a later stop() says "stopped").
-          quiet(() =>
-            presence.session.subscribe?.(() => {
-              const reason = presence.session.getSnapshot?.().stopReason;
-              if (FINAL_STOPS.has(reason)) finalStop = reason;
-            }),
-          );
-          // The leader's member_leave ends Follow, even when the same id joins again at once.
-          quiet(() =>
-            presence.session.onRoomEvent?.((event) => {
-              if (event?.type === "room_lost" || (event?.type === "message" && event.msg?.t === "member_leave" && event.msg.id === follow.leaderId)) follow.cancel("leader left");
-            }),
-          );
-        }
-        if (finalStop) return;
-        sentLook = null;
-        setSource(presence.players);
-        setChatSource(presence);
-        // Started after the next lobby tick has set the look and the tile, so
-        // both go out before join and the others never see us half made.
-        startPending = true;
+        ensurePresence();
+        if (!finalStop) enterLobby();
       } else {
         startPending = false;
         follow.cancel("left the lobby");
         if (presence) {
           presence.stop();
+          // Outside the site's session, leaving the lobby closes the socket, as it always did.
+          if (!siteActive) quiet(() => presence.session.stop());
           if (getSource() === presence.players) setSource(null);
           if (getChatSource() === presence) setChatSource(null);
         }
       }
+    },
+    setSiteActive(next) {
+      next = next === true;
+      if (next === siteActive) return;
+      siteActive = next;
+      if (siteActive) {
+        ensurePresence();
+        detachClan ??= quiet(() => attachClan(presence.session)) ?? null;
+        if (!finalStop) quiet(() => presence.session.start());
+      } else if (presence) {
+        quiet(() => presence.session.stop());
+        quiet(() => detachClan?.());
+        detachClan = null;
+      }
+    },
+    // The player's "Connect here": the one way past a final stop.
+    resume() {
+      if (!finalStop || !presence) return;
+      finalStop = null;
+      if (siteActive) quiet(() => presence.session.start());
+      if (active) enterLobby();
+    },
+    get siteActive() {
+      return siteActive;
     },
     get active() {
       return active;
@@ -181,7 +231,7 @@ export function createLobbyLink({
       );
       if (startPending) {
         startPending = false;
-        presence.start();
+        if (!finalStop) presence.start(); // a final stop may come before the tick
       }
     },
   };
@@ -190,6 +240,8 @@ export function createLobbyLink({
 
 export const lobbyLink = createLobbyLink();
 export const setLobbyPresenceActive = (active) => lobbyLink.setActive(active);
+export const setSiteSessionActive = (active) => lobbyLink.setSiteActive(active);
+export const resumeSiteSession = () => lobbyLink.resume();
 export const lobbyBeforeTick = (kind, state) => lobbyLink.beforeTick(kind, state);
 export const lobbyAfterTick = (kind, before, after, appearance, combat) => lobbyLink.afterTick(kind, before, after, appearance, combat);
 export const followRemotePlayer = (id) => lobbyLink.follow.start(id);

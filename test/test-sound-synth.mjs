@@ -32,6 +32,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import JSZip from "jszip";
 import { chromium } from "playwright-core";
 import { browserOptions } from "../tools/browser.mjs";
@@ -47,9 +48,9 @@ const effect = async (id) => unpack(await cache.group(4, id));
 const stepperTest = "if (max >= ticks) {";
 const source = fs.readFileSync(path.join(repo, "client/audio/soundEffects.js"), "utf8");
 assert.equal(source.split(stepperTest).length, 2, "envelope stepper comparison not found in soundEffects.js");
-const originalSiteConverter = (
-  await import("data:text/javascript;base64," + Buffer.from(source.replace(stepperTest, "if (max > ticks) {")).toString("base64"))
-).synthesizeSoundEffect;
+// A data: module has no directory, so its import of the Vorbis decoder names the file.
+const changed = source.replace(stepperTest, "if (max > ticks) {").replace('"./vorbis.js"', JSON.stringify(pathToFileURL(path.join(repo, "client/audio/vorbis.js")).href));
+const originalSiteConverter = (await import("data:text/javascript;base64," + Buffer.from(changed).toString("base64"))).synthesizeSoundEffect;
 
 // The loudest sample of an effect is at least 12 of 128, except where the
 // effect itself asks for less. CACHE, 10352: one noise oscillator at volume 10

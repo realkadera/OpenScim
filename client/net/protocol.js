@@ -19,6 +19,10 @@
 //                             the session drops it like any refused message.
 //   retryPolicy(code)         "never" | "soon" | "slow" for a close code
 //
+// The clan: one site-wide chat channel every signed-in tab is in, the lobby
+// or not. clan_join once after each welcome; clan_joined lists every member,
+// ourselves included; clan_chat goes to every member, the sender included.
+//
 // Names and chat text are untrusted, kept as plain strings (names 1 to 24
 // characters). Nothing here reads them as markup or game tags (<col=...>,
 // <img=...>, <br>), and whoever shows one must not either.
@@ -72,6 +76,8 @@ export const RID_MAX = 4294967295;
 // A lobby instance holds 50 players, so a joined snapshot lists at most 49 others.
 export const MEMBERS_MAX = 50;
 export const OTHERS_MAX = MEMBERS_MAX - 1;
+// WIKI (Clan): an OSRS clan holds 500 members; clan_joined lists at most that many.
+export const CLAN_MEMBERS_MAX = 500;
 // The server's messages are not bounded by max_message_bytes (that is what it
 // takes in): a joined snapshot of 49 players is larger. This bounds what the
 // parser reads at all.
@@ -220,6 +226,17 @@ export function buildChat(text, rid) {
   return rid === undefined ? { t: "chat", text } : { t: "chat", rid, text };
 }
 
+// Into the site's clan; sent once after every welcome, in the lobby or not.
+export const buildClanJoin = () => ({ t: "clan_join" });
+
+// One clan chat line, only after clan_joined; the same text rules, the same
+// interval (shared with public chat) and the same refusals as chat.
+export function buildClanChat(text, rid) {
+  if (typeof text !== "string") fail("clan_chat: text must be a string");
+  if (rid !== undefined && !isInt(rid, 0, RID_MAX)) fail("clan_chat: rid must be an integer 0..2^32-1");
+  return rid === undefined ? { t: "clan_chat", text } : { t: "clan_chat", rid, text };
+}
+
 // appearance: every field of APPEARANCE_FIELDS, nothing else. equipment:
 // slot -> item id; a slot that is absent, null or undefined is empty.
 // combat: optional, the player's combat level (COMBAT_MIN..COMBAT_MAX); left
@@ -310,6 +327,13 @@ export function checkClientMessage(body) {
         onlyKeys(fields, ["rid", "text"], "chat");
         buildChat(fields.text, fields.rid);
         break;
+      case "clan_join":
+        onlyKeys(fields, [], "clan_join");
+        break;
+      case "clan_chat":
+        onlyKeys(fields, ["rid", "text"], "clan_chat");
+        buildClanChat(fields.text, fields.rid);
+        break;
       case "ping":
         onlyKeys(fields, ["ts"], "ping");
         buildPing(fields.ts);
@@ -369,6 +393,19 @@ const REQUIRED_LIMITS = Object.keys(DEFAULT_LIMITS).filter((field) => !field.sta
 
 const optionalRid = (value) => value === undefined || isInt(value, 0, RID_MAX);
 const withRid = (msg, rid) => (rid === undefined ? msg : { ...msg, rid });
+
+// A clan member: only an id and a name.
+const readClanMember = (value) => (isObject(value) && isId(value.id) && isName(value.name) ? { id: value.id, name: value.name } : null);
+
+// A chat line of t, public or clan: plain text, shown as received, never
+// markup, never game tags.
+function readChatLine(t, body, limits) {
+  const max = isInt(limits?.chat_max_chars, 1, CHAT_MAX_CHARS_CAP) ? limits.chat_max_chars : DEFAULT_LIMITS.chat_max_chars;
+  if (!isId(body.id) || !isName(body.name)) return "id or name is not valid";
+  if (typeof body.text !== "string" || body.text.length === 0 || charCount(body.text) > max) return `text is not 1 to ${max} characters`;
+  if (!isInt(body.tick, 0, Number.MAX_SAFE_INTEGER)) return "tick is not a tick";
+  return { t, id: body.id, name: body.name, text: body.text, tick: body.tick };
+}
 
 const readers = {
   welcome(body) {
@@ -440,14 +477,23 @@ const readers = {
     if (!isInt(body.ts, 0, Number.MAX_SAFE_INTEGER) || !isInt(body.server_tick, 0, Number.MAX_SAFE_INTEGER)) return "ts or server_tick is not valid";
     return { t: "pong", ts: body.ts, server_tick: body.server_tick };
   },
-  // Plain text, shown as received: never markup, never game tags.
-  chat(body, { limits }) {
-    const max = isInt(limits?.chat_max_chars, 1, CHAT_MAX_CHARS_CAP) ? limits.chat_max_chars : DEFAULT_LIMITS.chat_max_chars;
-    if (!isId(body.id) || !isName(body.name)) return "id or name is not valid";
-    if (typeof body.text !== "string" || body.text.length === 0 || charCount(body.text) > max) return `text is not 1 to ${max} characters`;
-    if (!isInt(body.tick, 0, Number.MAX_SAFE_INTEGER)) return "tick is not a tick";
-    return { t: "chat", id: body.id, name: body.name, text: body.text, tick: body.tick };
+  chat: (body, { limits }) => readChatLine("chat", body, limits),
+  // name: the clan's; you: our own member id in it (not the welcome's id).
+  clan_joined(body) {
+    if (!isName(body.name) || !isId(body.you)) return "name or you is not valid";
+    if (!Array.isArray(body.members) || body.members.length > CLAN_MEMBERS_MAX) return `members is not a list of at most ${CLAN_MEMBERS_MAX}`;
+    const members = body.members.map(readClanMember);
+    if (members.includes(null)) return "a member is not {id, name}";
+    return { t: "clan_joined", name: body.name, you: body.you, members };
   },
+  clan_member_join(body) {
+    const member = readClanMember(body.member);
+    return member ? { t: "clan_member_join", member } : "member is not {id, name}";
+  },
+  clan_member_leave(body) {
+    return isId(body.id) ? { t: "clan_member_leave", id: body.id } : "id is not an id";
+  },
+  clan_chat: (body, { limits }) => readChatLine("clan_chat", body, limits),
   chat_rejected(body) {
     if (!CHAT_REJECT_REASONS.includes(body.reason)) return "reason is not a chat refusal";
     if (!optionalRid(body.rid)) return "rid is not a request id";

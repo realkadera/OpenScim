@@ -235,6 +235,9 @@ function createCombatTimers() {
     deathChargeCooldownTicks: 0,
     deathChargeActiveTicks: 0,
     deathChargeProcsRemaining: 0,
+    // Vengeance (Lunar): its cooldown, and whether it waits for the next hit (vengeance.js).
+    vengeanceCooldownTicks: 0,
+    vengeanceActive: false,
     statBoostDecayTick: 100,
     statBoostDecayExtended: false,
     statRecoveryTick: 100,

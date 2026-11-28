@@ -4,6 +4,7 @@ import { soundEffectResponse, soundEffectUrl } from "/audio/soundEffects.js";
 import { colosseumLobbyLabel, getLobbyFights } from "/encounters/colosseum/lobby.js";
 import { sandboxEntryKind } from "/encounters/sandbox/menuImport.js";
 import { EncounterPicker } from "/ui/encounterPicker.js";
+import { WelcomeWindow } from "/account/welcomeWindow.js";
 import { attackRangesOptions, attackRangesDefaults, updateAttackRanges, listenForAttackRangesHotkey, describeHotkey } from "/plugins/attackRanges.js";
 import { projectileOverrideOptions, projectileOverrideDefaults, updateProjectileOverride } from "/plugins/projectileOverride.js";
 // Plugins that keep their own settings (client/plugins/pluginStore.js): an entry each in the Plugins panel.
@@ -15,7 +16,7 @@ import { replayMarkerStore, listenForReplayKeys } from "/replay/markers.js";
 import { attackTimerMetronomeStore, setAttackTimerHdHealthBars } from "/plugins/attackTimerMetronome.js";
 if (typeof window !== "undefined") listenForBlindfold(window);
 import { showPluginsPausedHint } from "/plugins/pluginsPausedHint.js";
-import { setLobbyPresenceActive, stopLobbyFollow } from "/net/lobbyLink.js";
+import { setLobbyPresenceActive, setSiteSessionActive, stopLobbyFollow } from "/net/lobbyLink.js";
 import { thrallSpells, THRALL_END_SOUND_ID } from "/engine/thralls.js";
 const zebakSoundSearch = location.pathname === "/zebak/" ? new URLSearchParams(location.search).get("sound") : null;
 import { toEsModule } from "./rolldown-runtime.js";
@@ -5021,111 +5022,61 @@ var INFERNO_PRESETS = {
       spellbook: "ancient",
     },
   },
+  // The maintainer's mage tank, 2026-11-28; every id's name is the cache's.
   mage_tank: {
     name: "Mage Tank",
     equipment: {
-      head: 21018,
-      cape: 21791,
-      amulet: 12002,
-      weapon: 27275,
-      body: 21021,
-      legs: 21024,
-      hands: 31106,
-      boots: 31097,
-      ring: 28313,
+      head: 22326, // Justiciar faceguard
+      cape: 21791, // Imbued Saradomin cape
+      amulet: 12002, // Occult necklace
+      weapon: 24425, // Eldritch Nightmare staff
+      body: 26384, // Torva platebody
+      shield: 27251, // Elidinis' ward (f)
+      legs: 30756, // Oathplate legs
+      hands: 31106, // Confliction gauntlets
+      boots: 31097, // Avernic treads (max)
+      ring: 28313, // Magus ring
     },
+    // Left to right, row by row.
     inventory: normalizeInventory([
-      {
-        id: 31113,
-      },
-      {
-        id: 4759,
-      },
-      {
-        id: 27251,
-      },
-      {
-        id: 24425,
-      },
-      {
-        id: 11832,
-      },
-      {
-        id: 22326,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 31638,
-      },
-      {
-        id: 30125,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 30125,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 27641,
-      },
-      {
-        id: 27281,
-      },
+      { id: 27275 }, // Tumeken's shadow
+      { id: 21021 }, // Ancestral robe top
+      { id: 27665 }, // Accursed sceptre
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 21018 }, // Ancestral hat
+      { id: 21024 }, // Ancestral robe bottom
+      { id: 22323 }, // Sanguinesti staff
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 27641 }, // Saturated heart
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 30125 }, // Prayer regeneration potion(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 30125 }, // Prayer regeneration potion(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 30125 }, // Prayer regeneration potion(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 27281 }, // Divine rune pouch
+      { id: 27629 }, // Forgotten brew(4)
+      { id: 12625 }, // Stamina potion(4)
+      { id: 6685 }, // Saradomin brew(4)
     ]),
     supplies: {
       equippedAmmo: {
-        id: 22947,
+        id: 22947, // Rada's blessing 4
       },
       quiverAmmo: null,
-      runePouch: Ele,
+      runePouch: {
+        kind: "divine",
+        slots: [{ id: RUNE_ITEM_IDS.water }, { id: RUNE_ITEM_IDS.death }, { id: RUNE_ITEM_IDS.blood }, { id: RUNE_ITEM_IDS.soul }],
+      },
       blowpipe: null,
       selectedSpell: "Ice Barrage",
       spellbook: "ancient",
@@ -8150,6 +8101,7 @@ var RUNE_GROUPS = [
     RUNE_ITEM_IDS.nature,
     RUNE_ITEM_IDS.law,
     RUNE_ITEM_IDS.death,
+    RUNE_ITEM_IDS.astral, // WIKI: Runes, after death; Vengeance's (Lunar)
     RUNE_ITEM_IDS.blood,
     RUNE_ITEM_IDS.soul,
     RUNE_ITEM_IDS.wrath,
@@ -17417,6 +17369,30 @@ function Spe({
     hiddenKinds: [nexusKind],
   });
 }
+// The welcome is a module (client/account/welcomeWindow.js), shown in the lobby to a player signed out while the
+// server offers sign-in, and only while no other window is open (canShow); a static site has no providers, so no
+// welcome. Until a choice is made: Discord or GitHub, a guest name, or "Continue without an account" for this page load.
+// It has no close: Escape stops at it, so no window under it closes either.
+function WelcomeGate({ canShow: canShow }) {
+  const { user: user, loading: loading, providers: providers, signIn: signIn, setUser: setUser } = Lye();
+  const [dismissed, setDismissed] = (0, React.useState)(false);
+  const isOpen = canShow && !dismissed && !loading && user === null && providers.length > 0;
+  const cardRef = (0, React.useRef)(null);
+  useCenteredModalSnap(cardRef, isOpen);
+  dC(ESC_PRIORITY.ENCOUNTER_PICKER, isOpen, () => {});
+  if (!isOpen) {
+    return null;
+  }
+  return (0, jsxRuntime.jsx)(WelcomeWindow, {
+    overlayProps: sheet.overlay,
+    cardProps: sheet.card,
+    cardRef: cardRef,
+    providers: providers,
+    signIn: signIn,
+    setUser: setUser,
+    onContinue: () => setDismissed(true),
+  });
+}
 function CountdownBeats({ from: from, activeIndex: activeIndex, className: className }) {
   const h6 = (function (h7) {
     const h8 = [];
@@ -17839,6 +17815,7 @@ function Ppe({
     handleMarkOfDarknessCast: handleMarkOfDarknessCast,
     handleDeathChargeCast: handleDeathChargeCast,
     handleThrallCast: handleThrallCast,
+    handleVengeanceCast: handleVengeanceCast,
     handleMechanicsConfigChange: handleMechanicsConfigChange,
     setupContext: setupContext,
     handleQuickPrayerToggle: handleQuickPrayerToggle,
@@ -18126,6 +18103,7 @@ function Ppe({
       onMarkOfDarknessCast: handleMarkOfDarknessCast,
       onDeathChargeCast: handleDeathChargeCast,
       onThrallCast: handleThrallCast,
+      onVengeanceCast: handleVengeanceCast,
       onMechanicsConfigChange: handleMechanicsConfigChange,
       onOffensivePrayerChange: handleOffensivePrayerChange,
       onIndependentPrayerChange: handleIndependentPrayerChange,
@@ -18237,6 +18215,7 @@ function Ppe({
       handleMarkOfDarknessCast,
       handleDeathChargeCast,
       handleThrallCast,
+      handleVengeanceCast,
       handleMechanicsConfigChange,
       setupContext,
       handleQuickPrayerToggle,
@@ -31606,6 +31585,8 @@ function AuthProvider({ children: children }) {
   return (0, jsxRuntime.jsx)(Rye.Provider, {
     value: {
       user: h4,
+      // The user, set from outside the provider's own fetches (the guest sign-in, client/net/guest.js).
+      setUser: h5,
       loading: h6,
       providers: providers,
       authError: authError,
@@ -39364,7 +39345,7 @@ function useEncounterManager({
     const { x: iq, y: ir } = i0;
     let is = false;
     cacheManagerRef.current
-      .loadMapLocs(iq, ir, i1)
+      .loadMapLocs(iq, ir, i1, hY?.floorLevel)
       .then((it) => {
         if (!is) {
           hD({
@@ -39407,6 +39388,7 @@ function useEncounterManager({
         seedX: it[0],
         seedY: it[1],
         mapSquareOffsets: ir.mapSquareOffsets,
+        floorLevel: ir.floorLevel,
         extraLocs: iu,
         excludedStaticLocIds: ir.collision?.excludedStaticLocIds,
       })
@@ -50058,6 +50040,7 @@ function AppShell({ devHarness: devHarness } = {}) {
     handleMarkOfDarknessCast: handleMarkOfDarknessCast,
     handleDeathChargeCast: handleDeathChargeCast,
     handleThrallCast: handleThrallCast,
+    handleVengeanceCast: handleVengeanceCast,
     handleQuickPrayerToggle: handleQuickPrayerToggle,
     handleOffensivePrayerChange: handleOffensivePrayerChange,
     handleIndependentPrayerChange: handleIndependentPrayerChange,
@@ -50924,6 +50907,14 @@ function AppShell({ devHarness: devHarness } = {}) {
       }
     }
   }, [enterLobby, h6, sceneState]);
+  // An outcome that names a `next` fight hands the run over to it: the
+  // Colosseum's waves to Sol Heredit (ColosseumEncounter.startWave).
+  const nextFight = kN || replay.replayMode ? undefined : simulationState.encounterOutcome.next;
+  (0, React.useEffect)(() => {
+    if (nextFight) {
+      enterEncounter(nextFight.encounterKind, undefined, { modifiers: nextFight.modifiers });
+    }
+  }, [nextFight]);
   const r5 = cE.getDescriptorOfKindOrVariant(simulationState.encounter.kind)?.victory;
   const r6 = (r7 = {
     outcomePhase: simulationState.encounterOutcome.phase,
@@ -51272,6 +51263,14 @@ function AppShell({ devHarness: devHarness } = {}) {
     setLobbyPresenceActive(lobbyPresenceActive);
   }, [lobbyPresenceActive]);
   (0, React.useEffect)(() => () => setLobbyPresenceActive(false), []);
+  // The site's session (client/net/lobbyLink.js): signed in, on every page, a replay included (only the
+  // lobby's room is left for one); the clan's chat is on it, and the lobby above joins its room on the same
+  // socket. Stopped on signing out.
+  const siteActive = !!lobbyUser;
+  (0, React.useEffect)(() => {
+    setSiteSessionActive(siteActive);
+  }, [siteActive]);
+  (0, React.useEffect)(() => () => setSiteSessionActive(false), []);
   const ru = (0, React.useRef)(simulationState);
   ru.current = simulationState;
   const rv = $ke({
@@ -52571,6 +52570,9 @@ function AppShell({ devHarness: devHarness } = {}) {
           npcModelLoader: loaders.npcModelLoader,
           animationSystem: animationSystem,
         }),
+        (0, jsxRuntime.jsx)(WelcomeGate, {
+          canShow: sceneState.kind === "lobby" && !replay.replayMode && !oF && oG === 0,
+        }),
         hN &&
           (() => {
             const sP = cE.getDescriptorOfKindOrVariant(hN.kind);
@@ -52878,6 +52880,8 @@ function AppShell({ devHarness: devHarness } = {}) {
                                       handleDeathChargeCast,
                                     handleThrallCast:
                                       handleThrallCast,
+                                    handleVengeanceCast:
+                                      handleVengeanceCast,
                                     handleMechanicsConfigChange:
                                       handleMechanicsConfigChange,
                                     setupContext: rP,

@@ -143,6 +143,25 @@ export const scenarios = [
     },
   },
 
+  // Protect from Magic on at prayer level 2, then onto a lit Glyph of Shadow: its drain (2 or more) empties them and
+  // switches every prayer off; Yama's magic is then unprotected.
+  {
+    name: "yama-full/glyph-empties-prayer",
+    kind: "yama_full",
+    seed: 7,
+    ticks: 60,
+    mechanics: { infiniteHealth: true },
+    ...mage,
+    stats: { ...Object.fromEntries(["attack", "strength", "defence", "ranged", "magic", "hitpoints", "agility"].map((skill) => [skill, { current: 99, max: 99 }])), prayer: { current: 2, max: 2 } },
+    script(tick, api) {
+      if (tick === 1) challenge(api);
+      const glyph = snapshot(api).state.glyphs.find((candidate) => candidate.element === "shadow" && candidate.state === "lit");
+      if (phase(api) !== "p1" || !glyph) return;
+      if (api.player().prayerState.points > 0 && api.player().activePrayer !== "ProtectMagic") return protect(api, "ProtectMagic");
+      walkTo(api, [glyph.tile[0] + 1, glyph.tile[1] + 1]);
+    },
+  },
+
   // Kept down to his first Judge, the player waits on the stones of y 43 until the Judge's 6th attack: every attack
   // until then sends spells, and his fireballs begin once the player is on the platform. One spell walks over him.
   {
@@ -186,6 +205,43 @@ export const scenarios = [
       if (now === "p1" && tick === 30) setBossHp(api, 1);
       wield(api, item.tumekensShadow);
       target(api, yama);
+    },
+  },
+
+  // Under the Contract of Forfeit Breath, every hazard taken, and run energy never at 0: phase 1 and 2 with
+  // 7-tick slots and the hazards of a phase ahead, the Judge every 3 ticks with two fireballs, then phase 3.
+  {
+    name: "yama-full/forfeit-breath",
+    kind: "yama_full_forfeit_breath",
+    seed: 7,
+    ticks: 700,
+    mechanics: { infiniteHealth: true, infiniteStamina: true },
+    ...mage,
+    inventory: [...mage.inventory, sanfewSerum],
+    script(tick, api) {
+      if (tick === 1) use(api, mage.inventory.length);
+      if (tick === 2) challenge(api);
+      const now = phase(api);
+      if (now.startsWith("judge")) return judgeVisit(api);
+      wield(api, item.tumekensShadow);
+      target(api, boss(api));
+    },
+  },
+
+  // The same contract with run energy kept: it drains from the tick after the challenge's line, and the run fails
+  // as it reaches 0. Challenged as a click on the throne is: the option, under the contract's own kind.
+  {
+    name: "yama-full/forfeit-breath-drain",
+    kind: "yama_full_forfeit_breath",
+    seed: 7,
+    ticks: 400,
+    mechanics: { infiniteHealth: true },
+    ...mage,
+    script(tick, api) {
+      if (tick === 1) command(api, { encounter: "yama_full_forfeit_breath", type: "npc-option", actorId: "yama-throne", option: "Challenge" });
+      if (!phase(api).startsWith("p")) return;
+      wield(api, item.tumekensShadow);
+      target(api, boss(api));
     },
   },
 ];

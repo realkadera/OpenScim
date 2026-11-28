@@ -41,6 +41,7 @@ function setup({ server = {}, random = () => 0.5, limits, features, storage = me
     storage,
   });
   const { session } = presence;
+  session.joinLobby(); // these tests are in the lobby from the start
   const welcome = (id = 7) => ({ ...WELCOME, you: { id, name: "Player-0420" }, limits: { ...WELCOME.limits, ...limits }, features: { ...WELCOME.features, ...features } });
   const joinedFor = (socket, members = []) => {
     const join = socket.messages.find((msg) => msg.t === "join");
@@ -88,11 +89,12 @@ const presenceAt = (x, y, steps = []) => ({ tile: [x, y], steps, run: false, fac
   assert.deepEqual(session.getSnapshot().you, { id: 7, name: "Player-0420" });
   assert.equal(session.getSnapshot().limits.max_message_bytes, WELCOME.limits.max_message_bytes, "the welcome's limit, not a constant");
   // The look and the tile go before join, so the others see us whole.
-  assert.deepEqual(socket.types(), ["hello", "appearance", "presence", "join"]);
-  assert.deepEqual(socket.messages[1], { t: "appearance", ...LOOK, t: "appearance" });
-  assert.deepEqual(socket.messages[2], { t: "presence", tile: [31, 25], steps: [], run: false, facing: 1024 });
-  assert.deepEqual(socket.messages[3].room, { kind: "lobby" });
-  assert.ok(Number.isInteger(socket.messages[3].rid));
+  assert.deepEqual(socket.types(), ["hello", "clan_join", "appearance", "presence", "join"]);
+  assert.deepEqual(socket.messages[1], { t: "clan_join" });
+  assert.deepEqual(socket.messages[2], { t: "appearance", ...LOOK, t: "appearance" });
+  assert.deepEqual(socket.messages[3], { t: "presence", tile: [31, 25], steps: [], run: false, facing: 1024 });
+  assert.deepEqual(socket.messages[4].room, { kind: "lobby" });
+  assert.ok(Number.isInteger(socket.messages[4].rid));
   socket.receive(joinedFor(socket, [other(8)]));
   assert.equal(session.getSnapshot().state, "joined");
   assert.deepEqual(session.getSnapshot().room, { id: "lobby-1", kind: "lobby", instance: 1 });
@@ -121,8 +123,8 @@ const presenceAt = (x, y, steps = []) => ({ tile: [x, y], steps, run: false, fac
   const second = ws.last();
   second.open();
   second.receive(welcome(7));
-  assert.deepEqual(second.types(), ["hello", "appearance", "presence", "join"], "the look and the last presence again");
-  assert.deepEqual(second.messages[2].tile, [31, 26]);
+  assert.deepEqual(second.types(), ["hello", "clan_join", "appearance", "presence", "join"], "the clan, the look and the last presence again");
+  assert.deepEqual(second.messages[3].tile, [31, 26]);
   assert.equal(presence.players.size, 1, "the same id: still the same room");
   second.receive(joinedFor(second, [other(9)]));
   assert.deepEqual(presence.players.list().map((player) => player.id), [9], "the joined snapshot replaces the store");
@@ -695,6 +697,180 @@ for (const [code, retry] of Object.entries(policies).map(([code, retry]) => [Num
   await clock.advance(early.retryInMs);
   assert.equal(session.sendChat("two").ok, true);
   session.stop();
+}
+
+// --- the site's session: the clan after every welcome, the lobby only when wanted ----------
+function site({ random = () => 0.5, limits } = {}) {
+  const clock = createClock();
+  const ws = createFakeWebSocket();
+  const http = createFakeFetch();
+  const session = createNetSession({ url: URL, WebSocketImpl: ws.FakeWebSocket, fetchImpl: http.fetch, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, build: "a4e56ed", random, lobby: false });
+  const events = [];
+  session.onRoomEvent((event) => events.push(event));
+  const welcome = { ...WELCOME, limits: { ...WELCOME.limits, ...limits } };
+  const clanJoined = fixtureBody("valid", "clan-joined");
+  // Through to the clan: preflight, socket, hello, welcome, clan_join, clan_joined.
+  const connect = async () => {
+    if (["idle", "stopped"].includes(session.getSnapshot().state)) session.start();
+    await clock.settle();
+    const socket = ws.last();
+    socket.open();
+    socket.receive(welcome);
+    socket.receive(clanJoined);
+    return socket;
+  };
+  return { clock, ws, session, events, welcome, clanJoined, connect };
+}
+const joinedReply = (socket) => ({ t: "joined", rid: socket.messages.filter((msg) => msg.t === "join").at(-1).rid, room: { id: "lobby-1", kind: "lobby", instance: 1 }, members: [] });
+{
+  // Outside the lobby: hello and clan_join, no join; open is where it rests.
+  const { clock, ws, session, events, welcome, clanJoined } = site();
+  session.start();
+  await clock.settle();
+  const socket = ws.last();
+  socket.open();
+  socket.receive(welcome);
+  assert.deepEqual(socket.messages, [{ t: "hello", proto: 1, build: "a4e56ed", enc: "json" }, { t: "clan_join" }]);
+  assert.equal(session.getSnapshot().state, "open");
+  assert.equal(session.getSnapshot().inClan, false);
+  assert.deepEqual(session.sendClanChat("hi"), { ok: false, reason: "not_joined" }, "not before clan_joined");
+  socket.receive(clanJoined);
+  assert.equal(session.getSnapshot().inClan, true);
+  assert.deepEqual(events.at(-1), { type: "message", msg: clanJoined });
+  await clock.advance(PING_INTERVAL_MS - 1);
+  assert.equal(socket.types().includes("join"), false, "the lobby is never joined unasked");
+  assert.equal(session.getSnapshot().state, "open");
+  assert.deepEqual(session.sendChat("hi"), { ok: false, reason: "not_joined" }, "public chat is the lobby's");
+
+  // joinLobby: the tile first, then join; the look went out when it was set.
+  session.setAppearance(LOOK.appearance, LOOK.equipment);
+  assert.equal(socket.messages.at(-1).t, "appearance");
+  session.sendPresence(presenceAt(31, 25));
+  const before = socket.messages.length;
+  session.joinLobby();
+  session.joinLobby();
+  assert.deepEqual(socket.types().slice(before), ["presence", "join"], "once, the tile before it");
+  socket.receive(joinedReply(socket));
+  assert.equal(session.getSnapshot().state, "joined");
+  // leaveLobby: leave, back to open, the room gone, the socket and the clan kept.
+  session.leaveLobby();
+  assert.equal(socket.messages.at(-1).t, "leave");
+  assert.equal(session.getSnapshot().state, "open");
+  assert.equal(session.getSnapshot().room, null);
+  assert.equal(session.getSnapshot().inClan, true);
+  assert.deepEqual(events.at(-1), { type: "room_lost", reason: "left" });
+  assert.equal(socket.closedWith, null);
+  assert.equal(session.sendPresence(presenceAt(31, 26, [[31, 26]])), false, "no presence outside the lobby");
+  // Left while the join is on its way: its joined is answered with leave.
+  session.joinLobby();
+  assert.equal(socket.messages.at(-1).t, "join");
+  session.leaveLobby();
+  socket.receive(joinedReply(socket));
+  assert.equal(socket.messages.at(-1).t, "leave");
+  assert.equal(session.getSnapshot().state, "open");
+  // room_closed, then left before the rejoin: no join.
+  session.joinLobby();
+  socket.receive(joinedReply(socket));
+  socket.receive(fixtureBody("valid", "error.room-closed"));
+  const joins = socket.types().filter((t) => t === "join").length;
+  session.leaveLobby();
+  await clock.advance(10_000);
+  assert.equal(socket.types().filter((t) => t === "join").length, joins);
+  assert.equal(ws.sockets.length, 1);
+  session.stop();
+  assert.equal(clock.pending(), 0);
+}
+{
+  // The clan line: one interval with public chat, its refusal marked as the clan's.
+  const { clock, session, events, connect } = site();
+  const socket = await connect();
+  session.joinLobby();
+  socket.receive(joinedReply(socket));
+  const sent = session.sendClanChat("  anyone   for inferno ");
+  assert.deepEqual(sent, { ok: true, text: "Anyone for inferno", rid: sent.rid });
+  assert.deepEqual(socket.messages.at(-1), { t: "clan_chat", rid: sent.rid, text: "Anyone for inferno" });
+  assert.deepEqual(session.sendChat("hi"), { ok: false, reason: "rate_limited", retryInMs: 4000 }, "the interval is shared");
+  await clock.advance(4000);
+  const pub = session.sendChat("hi");
+  assert.equal(pub.ok, true);
+  assert.equal(session.sendClanChat("x").reason, "rate_limited");
+  // The public line's refusal is public; the clan line's comes marked.
+  socket.receive({ t: "chat_rejected", rid: pub.rid, reason: "muted" });
+  assert.equal(events.at(-1).clan, undefined);
+  const clanLine = session.sendClanChat("again");
+  assert.equal(clanLine.ok, true, "the refused line gave its interval back");
+  socket.receive({ t: "chat_rejected", rid: clanLine.rid, reason: "rate_limited", retry_in_ms: 2000 });
+  assert.deepEqual(events.at(-1), { type: "message", msg: { t: "chat_rejected", rid: clanLine.rid, reason: "rate_limited", retry_in_ms: 2000 }, clan: true });
+  assert.equal(session.sendClanChat("x").reason, "rate_limited");
+  // Chat off is off for both.
+  await clock.advance(5000);
+  socket.receive({ t: "notice", kind: "chat_off" });
+  assert.deepEqual(session.sendClanChat("x"), { ok: false, reason: "chat_off" });
+  socket.receive(fixtureBody("valid", "clan-chat.relayed"));
+  assert.deepEqual(events.at(-1).msg, fixtureBody("valid", "clan-chat.relayed"));
+  session.stop();
+  assert.equal(session.getSnapshot().inClan, false);
+}
+{
+  // clan_full: clan_join again with the backoff; clan_joined resets it.
+  const { clock, ws, session, welcome, clanJoined } = site();
+  session.start();
+  await clock.settle();
+  const socket = ws.last();
+  socket.open();
+  socket.receive(welcome);
+  const clanJoins = () => socket.types().filter((t) => t === "clan_join").length;
+  socket.receive(fixtureBody("valid", "error.clan-full"));
+  assert.equal(session.getSnapshot().lastError.code, "clan_full");
+  await clock.advance(749);
+  assert.equal(clanJoins(), 1);
+  await clock.advance(1);
+  assert.equal(clanJoins(), 2, "3/4 of 1 s later");
+  socket.receive(fixtureBody("valid", "error.clan-full"));
+  await clock.advance(1499);
+  assert.equal(clanJoins(), 2);
+  await clock.advance(1);
+  assert.equal(clanJoins(), 3, "then 3/4 of 2 s");
+  socket.receive(clanJoined);
+  assert.equal(session.getSnapshot().inClan, true);
+  assert.ok(!session.pendingTimers().includes("clanjoin"));
+  // A full clan, then 4009: stopped for good, no timer left.
+  socket.receive(fixtureBody("valid", "error.clan-full"));
+  socket.serverClose(4009, "replaced");
+  assert.equal(session.getSnapshot().state, "stopped");
+  assert.equal(session.getSnapshot().stopReason, "replaced");
+  assert.equal(session.getSnapshot().inClan, false);
+  assert.equal(clock.pending(), 0, "no timer left");
+  await clock.advance(60 * 60_000);
+  assert.equal(ws.sockets.length, 1);
+}
+{
+  // A reconnect joins the clan again; clan_joined resets the connection's backoff.
+  const { clock, ws, session, connect } = site();
+  session.start();
+  for (let i = 0; i < 3; i++) {
+    await clock.settle();
+    ws.last().serverClose(1006);
+    await clock.advance(session.getSnapshot().retryInMs);
+  }
+  const first = await connect();
+  assert.equal(session.getSnapshot().inClan, true);
+  first.serverClose(1006);
+  assert.equal(session.getSnapshot().inClan, false);
+  assert.equal(session.getSnapshot().retryInMs, 750, "back to the first wait");
+  await clock.advance(750);
+  const second = await connect();
+  assert.notEqual(second, first);
+  assert.deepEqual(second.types(), ["hello", "clan_join"]);
+  assert.equal(session.getSnapshot().inClan, true);
+  // The lobby wanted while away: joined after the next welcome.
+  second.serverClose(1006);
+  session.joinLobby();
+  await clock.advance(1000);
+  const third = await connect();
+  assert.deepEqual(third.types(), ["hello", "clan_join", "join"]);
+  session.stop();
+  assert.equal(clock.pending(), 0);
 }
 
 console.log("ok");

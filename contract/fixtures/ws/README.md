@@ -88,3 +88,21 @@ user). The checks, in order: chat off (`chat_off`), not in a room
 whether chat is on; `notice{kind: "chat_off"}` and `notice{kind: "chat_on"}`
 switch it while connected. No styling comes over the network: names and
 texts are plain text, never markup or game tags.
+
+## Clan
+
+The site's clan is one chat channel for every signed-in user, in the lobby or
+not. `clan_join` is sent once after every `welcome`; `clan_joined{name, you,
+members}` answers it, `you` being our own member id in the clan and
+`members` every member online, ourselves included, sorted by name (at most
+500). `clan_member_join{member}` and `clan_member_leave{id}` follow it. A
+member is `{id, name}` only.
+
+`clan_chat{rid?, text}`, sent only after `clan_joined`, is relayed as
+`clan_chat{id, name, text, tick}` to every member, the sender included. The
+text rules, the interval (shared with public chat: one line of either kind
+every `chat_interval_ms`) and the refusals are those of public chat;
+`not_joined` means not in the clan. A full clan refuses `clan_join` with
+`error{code: "clan_full"}`.
+
+One socket per user: a newer tab's socket closes the older one with `4009`.

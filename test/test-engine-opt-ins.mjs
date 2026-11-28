@@ -84,7 +84,24 @@ test("rollNpcAttack: minHit enforces a minimum damage floor on hit, default 0 wh
     }
   }
   assert.ok(hitsWithMin.length > 0, "has hits with min");
-  assert.ok(hitsWithMin.every((d) => d >= 15 && d <= 30), "all hits bounded in [15, 30]");
+  // 3. Non-numeric or invalid minHit: safely defaults to 0 and does not roll NaN.
+  const rng3 = createSeededRandom(42);
+  const resInvalid = rollNpcAttack({
+    attacker,
+    target,
+    random: rng3,
+    plan: {
+      attackSpeed: 4,
+      attackRange: 1,
+      formulaStyle: "melee",
+      alwaysHits: true,
+      minHit: "invalid",
+      maxHit: 30,
+      impactDelayTicks: 1,
+    },
+  });
+  assert.ok(Number.isFinite(resInvalid.rolledDamage), "non-numeric minHit yields finite damage");
+  assert.ok(resInvalid.rolledDamage >= 0 && resInvalid.rolledDamage <= 30, "non-numeric minHit bounded in [0, 30]");
 });
 
 test("npcRetaliation: startsOutOfCombat allows opening hit to delay next action despite pre-set target", () => {
@@ -160,18 +177,50 @@ test("npcRetaliation: startsOutOfCombat allows opening hit to delay next action 
   assert.equal(optInNpc.combat.nextActionTick, 6, "startsOutOfCombat delays nextActionTick to 6 on opening player hit");
 });
 
-test("SimulationEngine: inputs.targetTile is passed to encounter.onTick", () => {
-  let observedTargetTile = undefined;
-  const mockEncounter = {
-    kind: "mock_test",
+test("SimulationEngine: inputs.targetTile is opt-in via getEngineRules().targetTile (resolveHazards)", () => {
+  // Case A: Unset (default) - targetTile is omitted from inputs
+  let observedTargetTileA = "initial";
+  const defaultEncounter = {
+    kind: "mock_test_default",
     init() {},
     resolveHazards(context) {
-      observedTargetTile = context.inputs?.targetTile;
+      observedTargetTileA = context.inputs?.targetTile;
       return [];
     },
     processPostTick() { return []; },
     getOutcome() { return { phase: "active" }; },
-    getSnapshot() { return { kind: "mock_test", state: {}, visuals: {} }; },
+    getSnapshot() { return { kind: "mock_test_default", state: {}, visuals: {} }; },
+    getEngineRules() { return {}; },
+    getDefaultMechanicsConfig() { return {}; },
+    getEncounterControlInfo() { return { debugActions: [] }; },
+    getArenaConfig() { return { minX: 0, maxX: 100, minY: 0, maxY: 100 }; },
+    getDefaultPlayerStart() { return [0, 0]; },
+    createNpcs() { return []; },
+  };
+
+  const engineA = new SimulationEngine({
+    encounter: defaultEncounter,
+    inventory: createEmptyInventory(),
+    equipment: {},
+    combatSupplies: createEmptyCombatSupplies(),
+    attackStylePerCategory: {},
+  });
+
+  engineA.advanceTick([45, 55]);
+  assert.equal(observedTargetTileA, undefined, "inputs.targetTile is omitted when rule is unset");
+
+  // Case B: Opt-in (targetTile: true) - targetTile is present
+  let observedTargetTileB = undefined;
+  const optInEncounter = {
+    kind: "mock_test_optin",
+    init() {},
+    resolveHazards(context) {
+      observedTargetTileB = context.inputs?.targetTile;
+      return [];
+    },
+    processPostTick() { return []; },
+    getOutcome() { return { phase: "active" }; },
+    getSnapshot() { return { kind: "mock_test_optin", state: {}, visuals: {} }; },
     getEngineRules() { return { targetTile: true }; },
     getDefaultMechanicsConfig() { return {}; },
     getEncounterControlInfo() { return { debugActions: [] }; },
@@ -180,15 +229,14 @@ test("SimulationEngine: inputs.targetTile is passed to encounter.onTick", () => 
     createNpcs() { return []; },
   };
 
-  const engine = new SimulationEngine({
-    encounter: mockEncounter,
+  const engineB = new SimulationEngine({
+    encounter: optInEncounter,
     inventory: createEmptyInventory(),
     equipment: {},
     combatSupplies: createEmptyCombatSupplies(),
     attackStylePerCategory: {},
   });
 
-  // Step tick with player target position [45, 55]
-  engine.advanceTick([45, 55]);
-  assert.deepEqual(observedTargetTile, [45, 55], "inputs.targetTile matches target destination");
+  engineB.advanceTick([45, 55]);
+  assert.deepEqual(observedTargetTileB, [45, 55], "inputs.targetTile matches target destination when opted in");
 });

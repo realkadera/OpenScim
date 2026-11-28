@@ -9311,34 +9311,17 @@ function Ym(e, a) {
     return e.readUnsignedByte();
   }
 }
-// An encounter may declare which level of its map square is its floor
-// (`floorLevel` on its descriptor or `mapSquare.floorLevel`), shifting that
-// plane down to ground level (plane 0) so the renderer draws it normally.
-function getMapSquareFloorLevel(mapX, mapY) {
-  if (typeof registeredEncounterDefinitions === "undefined") return 0;
-  for (const definition of registeredEncounterDefinitions) {
-    const descriptors = [
-      definition.descriptor,
-      ...Object.values(definition.variantDescriptors ?? {}),
-    ].filter(Boolean);
-    for (const descriptor of descriptors) {
-      const base = descriptor.mapSquare;
-      if (!base) continue;
-      const floorLevel = descriptor.floorLevel ?? base.floorLevel ?? 0;
-      if (!floorLevel) continue;
-      const baseX = Array.isArray(base) ? base[0] : base.x;
-      const baseY = Array.isArray(base) ? base[1] : base.y;
-      if (baseX === mapX && baseY === mapY) return floorLevel;
-      if (descriptor.mapSquareOffsets) {
-        for (const offset of descriptor.mapSquareOffsets) {
-          if (baseX + offset.dx === mapX && baseY + offset.dy === mapY) {
-            return floorLevel;
-          }
-        }
-      }
-    }
-  }
-  return 0;
+// An encounter may declare which level of its map squares is its floor
+// (`floorLevel` on its descriptor, carried into the render config by he();
+// the cache manager builds the same for the arena and its locations),
+// shifting that plane down to ground level (plane 0) so the renderer draws it
+// normally. Only the encounter's own map squares shift.
+function getMapSquareFloorLevel(mapX, mapY, renderConfig) {
+  const floorLevel = renderConfig?.floorLevel ?? 0;
+  const base = renderConfig?.terrainMapSquare;
+  if (!floorLevel || !base) return 0;
+  const offsets = renderConfig.mapSquareOffsets ?? [{ dx: 0, dy: 0 }];
+  return offsets.some((o) => base.x + o.dx === mapX && base.y + o.dy === mapY) ? floorLevel : 0;
 }
 var Xm = class e {
   constructor(e, a = 232) {
@@ -9386,14 +9369,15 @@ var Xm = class e {
       return -1;
     }
   }
-  async loadMapSquare(e, a, t) {
-    const n = `${e},${a}`;
+  async loadMapSquare(e, a, t, renderConfig) {
+    const floorLevel = getMapSquareFloorLevel(e, a, renderConfig);
+    const n = `${e},${a},${floorLevel}`;
     const s = this.mapSquareCache.get(n);
     if (s) {
       return s;
     }
     let r;
-    r = this.decodeMapSquare(e, a).catch((e) => {
+    r = this.decodeMapSquare(e, a, floorLevel).catch((e) => {
       if (this.mapSquareCache.get(n) === r) {
         this.mapSquareCache.delete(n);
       }
@@ -9405,7 +9389,7 @@ var Xm = class e {
   clearMapSquareCache() {
     this.mapSquareCache.clear();
   }
-  async decodeMapSquare(e, a) {
+  async decodeMapSquare(e, a, floorLevel = 0) {
     sg.start(`MapLoader.loadMapSquare(${e},${a})`);
     const t = this.af(e, a);
     if (t === -1) {
@@ -9465,7 +9449,6 @@ var Xm = class e {
         }
       }
     }
-    const floorLevel = getMapSquareFloorLevel(e, a);
     if (floorLevel > 0) {
       const n = s.tileHeights[floorLevel][32][32] | 0;
       for (let x = 0; x <= 64; x++) {
@@ -9475,21 +9458,24 @@ var Xm = class e {
           }
         }
       }
-      for (const t of [
-        s.tileHeights,
-        s.tileUnderlays,
-        s.tileOverlays,
-        s.tileShapes,
-        s.tileRotations,
-        s.tileRenderFlags,
-        s.tileLightOcclusions,
-      ]) {
-        const shifted = [];
-        for (let i = 0; i < 4; i++) {
-          shifted[i] = t[(i + floorLevel) % 4];
-        }
-        for (let i = 0; i < 4; i++) {
-          t[i] = shifted[i];
+      for (let i = 0; i < 4; i++) {
+        const srcLevel = i + floorLevel;
+        if (srcLevel < 4) {
+          s.tileHeights[i] = s.tileHeights[srcLevel];
+          s.tileUnderlays[i] = s.tileUnderlays[srcLevel];
+          s.tileOverlays[i] = s.tileOverlays[srcLevel];
+          s.tileShapes[i] = s.tileShapes[srcLevel];
+          s.tileRotations[i] = s.tileRotations[srcLevel];
+          s.tileRenderFlags[i] = s.tileRenderFlags[srcLevel];
+          s.tileLightOcclusions[i] = s.tileLightOcclusions[srcLevel];
+        } else {
+          s.tileHeights[i] = Array.from({ length: 65 }, () => new Int32Array(65));
+          s.tileUnderlays[i] = Array.from({ length: 64 }, () => new Uint16Array(64));
+          s.tileOverlays[i] = Array.from({ length: 64 }, () => new Int16Array(64));
+          s.tileShapes[i] = Array.from({ length: 64 }, () => new Uint8Array(64));
+          s.tileRotations[i] = Array.from({ length: 64 }, () => new Uint8Array(64));
+          s.tileRenderFlags[i] = Array.from({ length: 64 }, () => new Uint8Array(64));
+          s.tileLightOcclusions[i] = Array.from({ length: 65 }, () => new Uint8Array(65));
         }
       }
     }
@@ -9544,7 +9530,7 @@ var Xm = class e {
       }
     }
   }
-  async loadLocations(e, a, t) {
+  async loadLocations(e, a, t, renderConfig) {
     sg.start(`MapLoader.loadLocations(${e},${a})`);
     const n = this.tf(e, a);
     if (n === -1) {
@@ -9559,7 +9545,7 @@ var Xm = class e {
     }
     const i = new ByteBuffer(r.data);
     const l = [];
-    const c = getMapSquareFloorLevel(e, a);
+    const c = getMapSquareFloorLevel(e, a, renderConfig);
     let o = -1;
     let d = i.sg();
     while (d !== 0) {
@@ -44302,6 +44288,11 @@ var UIOverlayRenderer = class e {
     );
   }
   kL(a, t, n, s) {
+    // The player is no NPC: its text stands where its own chat does (playerOverheadPoint, set as the frame is drawn).
+    if (a.actorId === "player") {
+      const point = this.playerOverheadPoint;
+      return point ? { screenX: Math.round(point.x), screenY: Math.round(point.y) } : null;
+    }
     const r = n.npcs.find((e) => e.id === a.actorId);
     if (!r) {
       return null;
@@ -48216,6 +48207,12 @@ var SceneCompositor = class e {
     };
     this.uiOverlayRenderer.setNpcOverlayHeights(Y);
     this.uiOverlayRenderer.update(currentTick, A);
+    // Where the player is drawn, for an overhead text anchored on the player (an encounter's "*yawn*", Vengeance's
+    // "Taste vengeance!"): the point the player's own chat hangs from (drawLobbyChat).
+    const playerCenter = this.lastPlayerVisualCenter;
+    this.uiOverlayRenderer.playerOverheadPoint = playerCenter
+      ? this.uiOverlayRenderer.playerChatAnchor(uiCamera, [playerCenter[0] - 0.5, playerCenter[1] - 0.5], this.playerAnimController?.posedModelHeight, this.xH() * 128)
+      : null;
     this.uiOverlayRenderer.buildOverheadTexts(
       n,
       uiCamera,
@@ -48372,7 +48369,7 @@ var SceneCompositor = class e {
         return {
           mapX: n,
           mapY: s,
-          mapData: await e.loadMapSquare(n, s),
+          mapData: await e.loadMapSquare(n, s, undefined, this.encounterRenderConfig),
         };
       }),
     );
@@ -58730,7 +58727,8 @@ var KV = [
       zoom: 220,
     },
     presentation: {
-      title: "Yama",
+      // Phase 3 alone; the whole fight is "Yama" (client/encounters/yama/presentation.js).
+      title: "Yama P3",
       heroArt: `${jV}/yama.png`,
       thumb: `${jV}/yama-head.png`,
       thumbFit: "contain",
@@ -64921,6 +64919,7 @@ function he(e) {
             ...e,
             terrainMapSquare: e.terrainMapSquare ?? t.mapSquare,
             mapSquareOffsets: t.mapSquareOffsets,
+            floorLevel: t.floorLevel,
           };
         } else {
           return e;

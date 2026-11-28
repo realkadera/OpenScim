@@ -147,6 +147,10 @@ export const presentation = (BaseScene, packHsl, { presentationOf } = {}) => {
     audio: yamaFullAudio,
     presentation: {
       title: "Yama",
+      // Phase 3's pictures (its presentation in rendering.js): it is the same Yama.
+      heroArt: "/assets/encounters/yama.png",
+      thumb: "/assets/encounters/yama-head.png",
+      thumbFit: "contain",
       tagline: "The whole fight",
       setupContext: "Yama",
       blurb: "Challenge Yama on his throne and fight him from the start: glyphs, fire streaks, shadow waves, void flares and his Judge, then the third phase.",

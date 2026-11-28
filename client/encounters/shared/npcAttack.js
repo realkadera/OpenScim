@@ -55,7 +55,10 @@ function rollNpcAccuracyAndDamage(rollOptions) {
         ...decisionKey,
         site: "npc.attack.damage",
       },
-      Math.min(Math.max(0, Math.trunc(rollOptions.minHitOverride ?? 0)), Math.max(0, Math.trunc(maxHit))),
+      Math.min(
+        Number.isFinite(rollOptions.minHitOverride) ? Math.max(0, Math.trunc(rollOptions.minHitOverride)) : 0,
+        Math.max(0, Math.trunc(maxHit)),
+      ),
       Math.max(0, Math.trunc(maxHit)),
     ),
   };

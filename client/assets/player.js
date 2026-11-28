@@ -1175,7 +1175,7 @@ var CacheManager = class {
     const readMap = this.mapLoader.loadMapSquare.bind(this.mapLoader);
     const startupSquares = new Set();
     let initializing = true;
-    this.mapLoader.loadMapSquare = async (x,y) => {
+    this.mapLoader.loadMapSquare = async (x,y,...rest) => {
       // Started from the lobby's boot pack: a fight is entered with the whole
       // cache, so every square but the lobby's own waits for it. Those are
       // the squares the pack lacks, and the one read here at start-up for
@@ -1187,7 +1187,7 @@ var CacheManager = class {
       }
       // The nexus (55,80) opens Zebak's setup window, whose portrait needs the model.
       if ((Math.abs(x-61)<=1 && Math.abs(y-84)<=1) || (x===55 && y===80)) await prepareZebak();
-      return readMap(x,y);
+      return readMap(x,y,...rest);
     };
     e.end("CacheManager.MapLoader.init");
     this.rsCacheInfo = {
@@ -1319,10 +1319,12 @@ var CacheManager = class {
     initializing = false;
     e.end("CacheManager.initializeCacheSystem");
   }
-  async loadMapLocs(P, Q, R) {
+  async loadMapLocs(P, Q, R, floorLevel) {
     if (!this.mapLoader) {
       return null;
     }
+    // The encounter's floor plane (descriptor floorLevel), as the renderer shifts it.
+    const floorConfig = { terrainMapSquare: { x: P, y: Q }, mapSquareOffsets: R, floorLevel };
     const T = R ?? [
       {
         dx: 0,
@@ -1337,7 +1339,7 @@ var CacheManager = class {
         return {
           squareX: Z,
           squareY: a0,
-          terrain: await this.mapLoader?.loadMapSquare(Z, a0),
+          terrain: await this.mapLoader?.loadMapSquare(Z, a0, undefined, floorConfig),
         };
       }),
     );
@@ -1363,7 +1365,7 @@ var CacheManager = class {
               return [];
             }
             const a7 = i(a6, (a8, a9) => W.get(a8 + "," + a9));
-            return ((await this.loadLocationsWithTypes(a4, a5, this.getXteaKey(a4, a5))) ?? []).map(
+            return ((await this.loadLocationsWithTypes(a4, a5, this.getXteaKey(a4, a5), floorConfig)) ?? []).map(
               (a8) => ({
                 ...a8,
                 location: {
@@ -1688,14 +1690,14 @@ var CacheManager = class {
   getStructTypeLoader() {
     return this.structTypeLoader;
   }
-  async loadLocationsWithTypes(P, Q, R) {
+  async loadLocationsWithTypes(P, Q, R, floorConfig) {
     if (!this.mapLoader || !this.locTypeLoader) {
       f.warn("Cache", "MapLoader or LocTypeLoader not available");
       return null;
     }
     const T = this.mapLoader.tf(P, Q);
     f.trace("Cache", "Loc archive ID for " + P + "_" + Q + ": " + T);
-    const U = await this.mapLoader.loadLocations(P, Q, R);
+    const U = await this.mapLoader.loadLocations(P, Q, R, floorConfig);
     if (!U) {
       f.warn(
         "Cache",
@@ -1837,7 +1839,10 @@ var CacheManager = class {
       extraLocs: extraLocs,
       excludedStaticLocIds: excludedStaticLocIds,
       mapSquareOffsets: mapSquareOffsets,
+      floorLevel: floorLevel,
     } = P;
+    // The arena's own floor plane (descriptor floorLevel), as the renderer shifts it.
+    const floorConfig = { terrainMapSquare: { x: mapX, y: mapY }, mapSquareOffsets, floorLevel };
     e.start("CacheManager.buildArenaConfig");
     const Y = {
       bounds: null,
@@ -1850,7 +1855,7 @@ var CacheManager = class {
       return Y;
     }
     try {
-      const Z = await this.mapLoader.loadMapSquare(mapX, mapY);
+      const Z = await this.mapLoader.loadMapSquare(mapX, mapY, undefined, floorConfig);
       if (!Z) {
         f.warn(
           "Cache",
@@ -1869,7 +1874,7 @@ var CacheManager = class {
       const a3 = t(mapSquareOffsets);
       if (1 === a3.length && a3[0]?.dx === 0 && 0 === a3[0].dy) {
         const a6 = this.getXteaKey(mapX, mapY);
-        const a7 = await this.mapLoader.loadLocations(mapX, mapY, a6);
+        const a7 = await this.mapLoader.loadLocations(mapX, mapY, a6, floorConfig);
         const ground = mapX === 61 && mapY === 84
           ? (await import("/toa/zebak/ground.js")).effectiveGround(Z, a7?.locations ?? [])
           : null;
@@ -1974,11 +1979,11 @@ var CacheManager = class {
               const ag =
                 aa === 0 && 0 === ab
                   ? Z
-                  : await this.mapLoader?.loadMapSquare(ae, af);
+                  : await this.mapLoader?.loadMapSquare(ae, af, undefined, floorConfig);
               if (!ag) {
                 return null;
               }
-              const ai = await this.mapLoader?.loadLocations(ae, af, this.getXteaKey(ae, af));
+              const ai = await this.mapLoader?.loadLocations(ae, af, this.getXteaKey(ae, af), floorConfig);
               return {
                 analysis: K(
                   ag,

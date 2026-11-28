@@ -14,6 +14,7 @@ var RUNE_ITEM_IDS = {
   blood: 565,
   soul: 566,
   wrath: 21880,
+  astral: 9075, // WIKI: Astral rune
 };
 var COMBINATION_RUNE_ITEM_IDS = {
   steam: 4694,
@@ -77,6 +78,7 @@ var RUNES_PROVIDED_BY_STAFF = {
 };
 var MARK_OF_DARKNESS_SPELL = "Mark of Darkness";
 var DEATH_CHARGE_SPELL = "Death Charge";
+var VENGEANCE_SPELL = "Vengeance";
 var SPELL_MAGIC_LEVEL_REQUIREMENTS = {
   "Wind Strike": 1,
   "Water Strike": 5,
@@ -129,6 +131,7 @@ var SPELL_MAGIC_LEVEL_REQUIREMENTS = {
   "Arceuus Home Teleport": 1,
   [MARK_OF_DARKNESS_SPELL]: 59,
   [DEATH_CHARGE_SPELL]: 80,
+  [VENGEANCE_SPELL]: 94, // WIKI: Vengeance
   "Resurrect Greater Ghost": 76,
   "Resurrect Greater Skeleton": 76,
   "Resurrect Greater Zombie": 76,
@@ -184,6 +187,7 @@ var SPELL_RUNE_REQUIREMENTS = {
   "Undead Grasp": [RUNE_ITEM_IDS.fire, RUNE_ITEM_IDS.blood],
   [MARK_OF_DARKNESS_SPELL]: [RUNE_ITEM_IDS.cosmic, RUNE_ITEM_IDS.soul],
   [DEATH_CHARGE_SPELL]: [RUNE_ITEM_IDS.death, RUNE_ITEM_IDS.blood, RUNE_ITEM_IDS.soul],
+  [VENGEANCE_SPELL]: [RUNE_ITEM_IDS.astral, RUNE_ITEM_IDS.earth, RUNE_ITEM_IDS.death], // WIKI: 4 astral, 10 earth, 2 death
   "Resurrect Greater Ghost": [RUNE_ITEM_IDS.fire, RUNE_ITEM_IDS.blood, RUNE_ITEM_IDS.cosmic],
   "Resurrect Greater Skeleton": [RUNE_ITEM_IDS.fire, RUNE_ITEM_IDS.blood, RUNE_ITEM_IDS.cosmic],
   "Resurrect Greater Zombie": [RUNE_ITEM_IDS.fire, RUNE_ITEM_IDS.blood, RUNE_ITEM_IDS.cosmic],
@@ -271,6 +275,7 @@ export {
   COMBINATION_RUNE_ITEM_IDS,
   MARK_OF_DARKNESS_SPELL,
   DEATH_CHARGE_SPELL,
+  VENGEANCE_SPELL,
   getSpellRuneTypes,
   hasRuneAvailable,
   checkSpellRequirements,

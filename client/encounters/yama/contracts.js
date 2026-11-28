@@ -138,17 +138,18 @@ var forfeitBreathContract = {
   contractId: "forfeit_breath",
   encounter: mergeEncounterConfig(contractEncounterDefaults, {}),
   engineRules: {
+    // OBS: 50 (0.5 %) every tick, on top of regen and the cost of running
+    // (resting reads -27 = +23 - 50, five recordings, every phase). The wiki's
+    // "1% every 4 ticks" is a quarter of that.
     onTickStart: (rulesContext) =>
       rulesContext.player.runEnergy.energy <= 0
         ? {
             fail: staminaDepletedFailure,
           }
-        : rulesContext.tick % 4 == 0
-          ? {
-              runEnergyDelta: -100,
-              fail: rulesContext.player.runEnergy.energy - 100 <= 0 ? staminaDepletedFailure : undefined,
-            }
-          : null,
+        : {
+            runEnergyDelta: -50,
+            fail: rulesContext.player.runEnergy.energy - 50 <= 0 ? staminaDepletedFailure : undefined,
+          },
     onPlayerDamageTaken: (hit, rulesContext) => {
       const runEnergyDrain = hit.effectiveDamage * 100;
       return {
@@ -277,7 +278,7 @@ var yamaContractVariants = [
     available: true,
     group: "Sigil",
     terms: [
-      "Your run energy passively drains by 1% every 4 ticks.",
+      "Your run energy passively drains by 0.5% every tick.",
       "Yama drains run energy equal to the damage he deals.",
       "You die if your run energy reaches 0%.",
       "Fire Streaks and Shadow Waves in phases 1 and 2 behave as if one phase ahead.",

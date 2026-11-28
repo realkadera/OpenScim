@@ -28,7 +28,16 @@ try {
   // and the nexus are not fights and have none.
   await open();
   const names = await page.locator(".ep-tile-name").allInnerTexts();
-  for (const name of ["Zebak", "The Inferno", "Fortis Colosseum", "Vardorvis", "Yama"]) assert.ok(names.includes(name), name + " has a tile");
+  for (const name of ["Zebak", "The Inferno", "Fortis Colosseum", "Vardorvis", "Yama", "Yama P3"]) assert.ok(names.includes(name), name + " has a tile");
+  // The plain fight of a contract menu is not a contract: phase 3 has 5, the whole fight 1.
+  const subOf = (name) => page.locator(".ep-tile", { has: page.locator(".ep-tile-name", { hasText: new RegExp("^" + name + "$") }) }).locator(".ep-tile-sub").innerText();
+  assert.equal(await subOf("Yama P3"), "5 contracts");
+  assert.equal(await subOf("Yama"), "1 contract");
+  // Both Yama tiles have his picture, not a letter.
+  for (const name of ["Yama", "Yama P3"]) {
+    const art = page.locator(".ep-tile", { has: page.locator(".ep-tile-name", { hasText: new RegExp("^" + name + "$") }) }).locator(".ep-art img");
+    assert.equal(await art.getAttribute("src"), "/assets/encounters/yama-head.png", name);
+  }
   assert.ok(!names.includes("Lobby"));
   const sections = (await page.locator(".ep-section").allInnerTexts()).map((text) => text.replace(/\s*\d+$/, "").trim());
   for (const section of ["Raids", "Waves", "Desert Treasure II", "Bosses"]) assert.ok(sections.includes(section), "section " + section);
@@ -42,7 +51,7 @@ try {
   await page.keyboard.type("zuk");
   assert.equal(await activeTile(), "The Inferno");
   await page.locator(".ep-search").fill("glyphic");
-  assert.equal(await activeTile(), "Yama");
+  assert.equal(await activeTile(), "Yama P3");
   assert.match(await page.locator(".ep-mode.active .ep-mode-name").innerText(), /Glyphic/);
   await page.locator(".ep-search").fill("zzzz");
   assert.match(await page.locator(".ep-empty").innerText(), /No encounters match/);

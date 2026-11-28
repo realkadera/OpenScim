@@ -1182,4 +1182,26 @@ export const scenarios = [
       if (tick === 20) api.act({ type: "castThrall", spell: "Resurrect Greater Zombie" });
     },
   },
+  {
+    // Vengeance (vengeance.js), on the Lunar book: cast on tick 1, again on tick 2 (on cooldown, nothing), and on
+    // tick 60, after its 50 ticks. Yama's melee only, no protection prayer: each first hit of his after a cast
+    // rebounds 75% of it, with "Taste vengeance!", beside the ring of recoil's own 10% + 1.
+    name: "engine/vengeance",
+    kind: "yama_p3",
+    seed: 67,
+    ticks: 120,
+    mechanics: { ...dummy, yamaMelee: true, infiniteHealth: true },
+    stats: {
+      attack: { current: 99, max: 99 }, strength: { current: 99, max: 99 }, defence: { current: 1, max: 1 }, ranged: { current: 99, max: 99 },
+      magic: { current: 94, max: 94 }, prayer: { current: 70, max: 70 }, hitpoints: { current: 99, max: 99 }, agility: { current: 99, max: 99 },
+    },
+    equipment: { ...meleeGear.equipment, ring: 2550 /* Ring of recoil */ },
+    inventory: [9075 /* Astral rune */, rune.earth, rune.death],
+    supplies: { spellbook: "lunar" },
+    script(tick, api) {
+      if (tick === 1) (api.act({ type: "castVengeance" }), attack(api, boss(api).id));
+      if (tick === 2) api.act({ type: "castVengeance" });
+      if (tick === 60) api.act({ type: "castVengeance" });
+    },
+  },
 ];

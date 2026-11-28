@@ -7,6 +7,10 @@
 // deobfuscation of the client (Instrument, SoundEnvelope, AudioFilter).
 //
 // Output is what the client mixes: signed 8-bit mono PCM at 22,050 Hz.
+//
+// Newer effects in the same index are Vorbis recordings instead; vorbis.js
+// decodes those, and soundEffectWav picks the decoder by the file's content.
+import { decodeVorbisSoundEffect, isVorbisSoundEffect } from "./vorbis.js";
 
 export const SAMPLE_RATE = 22050;
 
@@ -325,25 +329,42 @@ export function synthesizeSoundEffect(bytes) {
   return mix;
 }
 
-// The same sound as an 8-bit PCM WAV file, which decodeAudioData and <audio> accept.
+// The same sound as a WAV file, which decodeAudioData and <audio> accept:
+// 8-bit PCM at 22,050 Hz for a synthesizer program; 16-bit PCM at the file's
+// own rate for a Vorbis recording, which is what the newer effects are
+// (vorbis.js).
 export function soundEffectWav(bytes) {
+  if (isVorbisSoundEffect(bytes)) {
+    const { sampleRate, samples } = decodeVorbisSoundEffect(bytes);
+    return wavFile(sampleRate, 16, samples.length * 2, (view) => {
+      for (let i = 0; i < samples.length; i++) view.setInt16(44 + 2 * i, Math.max(-32768, Math.min(32767, Math.round(samples[i] * 32768))), true);
+    });
+  }
   const pcm = synthesizeSoundEffect(bytes);
-  const wav = new Uint8Array(44 + pcm.length);
+  // 8-bit WAV is unsigned.
+  return wavFile(SAMPLE_RATE, 8, pcm.length, (view) => {
+    for (let i = 0; i < pcm.length; i++) view.setUint8(44 + i, pcm[i] + 128);
+  });
+}
+
+// A mono PCM WAV: its 44-byte header, then `fill` writes `length` bytes of data.
+function wavFile(rate, bits, length, fill) {
+  const wav = new Uint8Array(44 + length);
   const view = new DataView(wav.buffer);
   const text = (at, string) => wav.set(Array.from(string, (c) => c.charCodeAt(0)), at);
   text(0, "RIFF");
-  view.setUint32(4, 36 + pcm.length, true);
+  view.setUint32(4, 36 + length, true);
   text(8, "WAVEfmt ");
   view.setUint32(16, 16, true); // fmt chunk size
   view.setUint16(20, 1, true); // PCM
   view.setUint16(22, 1, true); // mono
-  view.setUint32(24, SAMPLE_RATE, true);
-  view.setUint32(28, SAMPLE_RATE, true); // bytes per second
-  view.setUint16(32, 1, true); // block align
-  view.setUint16(34, 8, true); // bits per sample; 8-bit WAV is unsigned
+  view.setUint32(24, rate, true);
+  view.setUint32(28, (rate * bits) / 8, true); // bytes per second
+  view.setUint16(32, bits / 8, true); // block align
+  view.setUint16(34, bits, true); // bits per sample
   text(36, "data");
-  view.setUint32(40, pcm.length, true);
-  for (let i = 0; i < pcm.length; i++) wav[44 + i] = pcm[i] + 128;
+  view.setUint32(40, length, true);
+  fill(view);
   return wav;
 }
 
@@ -352,10 +373,13 @@ export function soundEffectWav(bytes) {
 // The index 4 file of effect `id` from a loaded CacheManager, or null when the
 // cache is not loaded or does not hold that effect (the trimmed cache carries
 // only the ids listed under "4" in tools/assets/cache-groups.json and the
-// files of tools/assets/cache-groups/).
+// files of tools/assets/cache-groups/). A program is its group's file 0; a
+// Vorbis recording is its group's only file, numbered 1 (CACHE, reference table
+// of index 4: 12729-12745, one file each, id 1).
 function fileFromCache(cacheManager, id) {
   try {
-    return cacheManager.cacheSystem.getIndex(4).getFile(id, 0) || null;
+    const index = cacheManager.cacheSystem.getIndex(4);
+    return index.getFile(id, 0) || index.getFile(id, 1) || null;
   } catch {
     return null;
   }

@@ -26,6 +26,7 @@ import {
 } from "./specialAttacks.js";
 import { getWeaponCategoryDefinition } from "../data/weaponCategories.js";
 import { mitigateRondacheHit } from "./rondache.js";
+import { vengeanceRebound, vengeanceOverhead, vengeanceOverheadTicks } from "./vengeance.js";
 // The attack animation and graphic of a player's attack that has its own: the attack's (the Ascension crossbows'
 // left and right shots, launch.js), else its weapon style's (the Obligator's Thrust and Smash, weaponCategories.js).
 // None for a special attack, whose animation is the special's, nor for a spell, whose animation and graphics are
@@ -881,6 +882,38 @@ var CombatSystem = class {
           style: "typeless",
           attackKind: "typeless",
           rolledDamage: recoilDamage,
+          accuracySucceeded: true,
+          impactDelayTicks: 0,
+        },
+        combatContext,
+        undefined,
+        undefined,
+        "fixed",
+      );
+    }
+    // Vengeance (vengeance.js): the first hit of an NPC's that deals damage uses it up, and 75% goes back.
+    if (
+      appliedDamage.effectiveDamage > 0 &&
+      this.isNpc(attacker) &&
+      this.isPlayer(target) &&
+      attacker.alive &&
+      target.combatTimers?.vengeanceActive === true
+    ) {
+      target.combatTimers = { ...target.combatTimers, vengeanceActive: false };
+      combatContext.events.emit({
+        type: "overhead_text",
+        anchor: { kind: "actor", actorId: target.id },
+        overheadText: vengeanceOverhead,
+        overheadCycle: vengeanceOverheadTicks,
+      });
+      this.applyHit(
+        worldState,
+        target,
+        attacker,
+        {
+          style: "typeless",
+          attackKind: "typeless",
+          rolledDamage: vengeanceRebound(appliedDamage.effectiveDamage),
           accuracySucceeded: true,
           impactDelayTicks: 0,
         },
