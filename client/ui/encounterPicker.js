@@ -123,6 +123,8 @@ const styles = `
   .ep-keys { display: none; }
 }
 `;
+// The picker's window styles, for the windows written like it (client/account/welcomeWindow.js).
+export { styles as ENCOUNTER_PICKER_STYLES };
 
 // The picture of an encounter: its own, else its boss drawn from the game
 // cache (portraits.js), and its first letter until that is drawn or when
