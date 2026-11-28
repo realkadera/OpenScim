@@ -53438,7 +53438,9 @@ var GamePanel = Q$e(
             anchorX: "right",
             anchorY: "bottom",
           },
-          width: 237,
+          // One stone of 33 a 34 apart, as many as there are tabs (eight with Clan Chat): a fixed 237 held seven, and
+          // an eighth squeezed the buttons under the stones drawn beside them.
+          width: 34 * i0.length - 1,
           height: 36,
           scale: gY,
           onScaleChange: setScale,
@@ -53456,7 +53458,7 @@ var GamePanel = Q$e(
             },
             children: [
               (0, wn.jsx)(Tie, {
-                width: 237,
+                width: 34 * i0.length - 1,
                 height: 36,
                 sprites: i7,
               }),
