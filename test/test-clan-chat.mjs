@@ -1,10 +1,11 @@
 // The clan's chat in the application, on a fight's page (not the lobby),
 // signed in, with a scripted WebSocket that relays every clan line back.
 //
-// 1. A letter pressed outside any field does not start a line.
+// 1. A key pressed outside any field starts a line, in a fight too.
 // 2. Enter, "//hi", Enter: a clan_chat frame goes, and the relayed line
 //    shows as "[OpenScim] Name: Hi" in the clan's colours.
-// 3. The Clan stone shows the clan's lines only.
+// 3. The Clan stone shows the clan's lines only, and with it selected a line
+//    without "//" goes to the clan.
 // 4. The Clan Chat tab lists the members, the guest among them.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -67,16 +68,14 @@ const welcome = { ...welcomeFixture, limits: { ...welcomeFixture.limits, chat_in
   await field.waitFor({ state: "attached", timeout: 10000 });
   const draft = () => page.evaluate(async () => (await import("/net/lobbyChat.js")).getLobbyChatSnapshot().draft);
 
-  // --- 1. a letter keeps its hotkey -----------------------------------------------------------
+  // --- 1. a letter starts a line in a fight too -------------------------------------------------
   await page.evaluate(() => document.activeElement?.blur?.());
-  await page.keyboard.press("h");
-  assert.equal(await draft(), "", "a letter does not start a line outside the lobby");
-  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("chatbox__field") === true), false);
+  await page.keyboard.press("/");
+  assert.equal(await draft(), "/", "a key starts a line outside the lobby");
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("chatbox__field") === true), true);
 
-  // --- 2. Enter, //hi, Enter ------------------------------------------------------------------
-  await page.keyboard.press("Enter");
-  await page.waitForFunction(() => document.activeElement?.classList.contains("chatbox__field"), null, { timeout: 5000 });
-  await page.keyboard.type("//hi");
+  // --- 2. //hi, Enter -------------------------------------------------------------------------
+  await page.keyboard.type("/hi");
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.apiWsFrames.some((msg) => msg.t === "clan_chat"), null, { timeout: 5000 });
   const frame = await page.evaluate(() => window.apiWsFrames.find((msg) => msg.t === "clan_chat"));

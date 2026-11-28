@@ -191,7 +191,7 @@ assert.deepEqual(sendLobbyChat(), { ok: false, reason: "chat_off" });
   assert.equal(key("h", { isComposing: true }), false);
   assert.equal(chatKeyStartsTyping({ key: "h" }, undefined), true);
   setLobbyChatSource(null);
-  assert.equal(chatKeyStartsTyping({ key: "h" }), false, "outside the lobby a letter keeps its hotkey");
+  assert.equal(chatKeyStartsTyping({ key: "h" }), true, "outside the lobby a letter types too");
 }
 
 assert.equal(clampDraft("a😀b", 2), "a😀");
@@ -258,7 +258,7 @@ assert.equal(clampDraft(5, 2), "");
   let snap = getLobbyChatSnapshot();
   assert.equal(snap.name, "Guest-Bob");
   assert.equal(snap.available, true);
-  assert.equal(chatKeyStartsTyping({ key: "h" }), false);
+  assert.equal(chatKeyStartsTyping({ key: "h" }), true);
 
   message({ t: "clan_chat", id: 3, name: "Ann", text: "hi all", tick: 1 });
   snap = getLobbyChatSnapshot();

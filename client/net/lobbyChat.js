@@ -226,11 +226,10 @@ export function sendLobbyChat() {
 // line. As in the game, where every letter typed goes to the chat: a letter a
 // keybind also uses (W, A, S, D of the camera, a plugin's X) types too while
 // the lobby's chat is there (the maintainer's, 2026-11-27; it kept its
-// binding before, and the first letter of a line was lost). Outside the
-// lobby no key starts a line, so a fight's hotkeys keep their letters:
-// Enter opens the input line there.
+// binding before, and the first letter of a line was lost). The same on every
+// page where the chat is there, a fight's included (the maintainer's,
+// 2026-11-28): a letter a fight's keybind uses types instead.
 export function chatKeyStartsTyping(event) {
-  if (!source) return false;
   if (!event || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return false;
   const key = event.key;
   return typeof key === "string" && [...key].length === 1 && !/\s/u.test(key) && !/\p{C}/u.test(key);
