@@ -5021,111 +5021,61 @@ var INFERNO_PRESETS = {
       spellbook: "ancient",
     },
   },
+  // The maintainer's mage tank, 2026-11-28; every id's name is the cache's.
   mage_tank: {
     name: "Mage Tank",
     equipment: {
-      head: 21018,
-      cape: 21791,
-      amulet: 12002,
-      weapon: 27275,
-      body: 21021,
-      legs: 21024,
-      hands: 31106,
-      boots: 31097,
-      ring: 28313,
+      head: 22326, // Justiciar faceguard
+      cape: 21791, // Imbued Saradomin cape
+      amulet: 12002, // Occult necklace
+      weapon: 24425, // Eldritch Nightmare staff
+      body: 26384, // Torva platebody
+      shield: 27251, // Elidinis' ward (f)
+      legs: 30756, // Oathplate legs
+      hands: 31106, // Confliction gauntlets
+      boots: 31097, // Avernic treads (max)
+      ring: 28313, // Magus ring
     },
+    // Left to right, row by row.
     inventory: normalizeInventory([
-      {
-        id: 31113,
-      },
-      {
-        id: 4759,
-      },
-      {
-        id: 27251,
-      },
-      {
-        id: 24425,
-      },
-      {
-        id: 11832,
-      },
-      {
-        id: 22326,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 31638,
-      },
-      {
-        id: 30125,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 30125,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 3024,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 6685,
-      },
-      {
-        id: 27641,
-      },
-      {
-        id: 27281,
-      },
+      { id: 27275 }, // Tumeken's shadow
+      { id: 21021 }, // Ancestral robe top
+      { id: 27665 }, // Accursed sceptre
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 21018 }, // Ancestral hat
+      { id: 21024 }, // Ancestral robe bottom
+      { id: 22323 }, // Sanguinesti staff
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 27641 }, // Saturated heart
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 30125 }, // Prayer regeneration potion(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 30125 }, // Prayer regeneration potion(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 30125 }, // Prayer regeneration potion(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 10925 }, // Sanfew serum(4)
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 27281 }, // Divine rune pouch
+      { id: 27629 }, // Forgotten brew(4)
+      { id: 12625 }, // Stamina potion(4)
+      { id: 6685 }, // Saradomin brew(4)
     ]),
     supplies: {
       equippedAmmo: {
-        id: 22947,
+        id: 22947, // Rada's blessing 4
       },
       quiverAmmo: null,
-      runePouch: Ele,
+      runePouch: {
+        kind: "divine",
+        slots: [{ id: RUNE_ITEM_IDS.water }, { id: RUNE_ITEM_IDS.death }, { id: RUNE_ITEM_IDS.blood }, { id: RUNE_ITEM_IDS.soul }],
+      },
       blowpipe: null,
       selectedSpell: "Ice Barrage",
       spellbook: "ancient",
