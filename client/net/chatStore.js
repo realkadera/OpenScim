@@ -191,6 +191,7 @@ export function createChatStore({ now = Date.now, storage = defaultStorage(), is
   };
 
   const handle = (event) => {
+    if (event?.clan) return; // a clan line's refusal: clanStore.js shows it
     if (event?.type === "room_lost") {
       roomId = null;
       clear();
