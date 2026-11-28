@@ -44495,6 +44495,7 @@ var Minimap = (0, pn.forwardRef)(function (
     npcTypeLoader: npcTypeLoader,
     minimapNpcDotUrl: minimapNpcDotUrl,
     mapSquare: mapSquare,
+    floorLevel: floorLevel,
     initialCameraYaw: eI = 180,
     speedMultiplier: eK = 1,
     arenaBounds: arenaBounds,
@@ -45080,7 +45081,8 @@ var Minimap = (0, pn.forwardRef)(function (
         for (let gK = -0; gK <= vqe; gK++) {
           const gL = [];
           for (let gM = -0; gM <= vqe; gM++) {
-            const gN = await mapLoader.loadMapSquare(fR.x + gK, fR.y + gM);
+            // The encounter's floor plane (descriptor floorLevel), as the scene shifts it.
+            const gN = await mapLoader.loadMapSquare(fR.x + gK, fR.y + gM, undefined, { terrainMapSquare: fR, floorLevel });
             gL.push(gN);
           }
           gI.push(gL);
@@ -45095,7 +45097,7 @@ var Minimap = (0, pn.forwardRef)(function (
     return () => {
       gH = false;
     };
-  }, [mapLoader, fR.x, fR.y]);
+  }, [mapLoader, fR.x, fR.y, floorLevel]);
   const g5 = (0, pn.useMemo)(() => {
     if (!fF.some((gI) => gI.some((gK) => gK !== null))) {
       return null;
@@ -56424,6 +56426,7 @@ var Grid = (ez) => {
                           npcTypeLoader: npcTypeLoader,
                           minimapNpcDotUrl: minimapNpcDotUrl,
                           mapSquare: KFe(encounterKind),
+                          floorLevel: encounterRegistry.getDescriptorOfKindOrVariant(encounterKind)?.floorLevel,
                           speedMultiplier: gl,
                           arenaBounds: getArenaBounds(),
                           // The Rondache's special is the shield's (specialAttackDefinitions.js).
