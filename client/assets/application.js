@@ -15,7 +15,7 @@ import { replayMarkerStore, listenForReplayKeys } from "/replay/markers.js";
 import { attackTimerMetronomeStore, setAttackTimerHdHealthBars } from "/plugins/attackTimerMetronome.js";
 if (typeof window !== "undefined") listenForBlindfold(window);
 import { showPluginsPausedHint } from "/plugins/pluginsPausedHint.js";
-import { setLobbyPresenceActive, stopLobbyFollow } from "/net/lobbyLink.js";
+import { setLobbyPresenceActive, setSiteSessionActive, stopLobbyFollow } from "/net/lobbyLink.js";
 import { thrallSpells, THRALL_END_SOUND_ID } from "/engine/thralls.js";
 const zebakSoundSearch = location.pathname === "/zebak/" ? new URLSearchParams(location.search).get("sound") : null;
 import { toEsModule } from "./rolldown-runtime.js";
@@ -31560,6 +31560,8 @@ function AuthProvider({ children: children }) {
   return (0, jsxRuntime.jsx)(Rye.Provider, {
     value: {
       user: h4,
+      // The user, set from outside the provider's own fetches (the guest sign-in, client/net/guest.js).
+      setUser: h5,
       loading: h6,
       providers: providers,
       authError: authError,
@@ -51235,6 +51237,13 @@ function AppShell({ devHarness: devHarness } = {}) {
     setLobbyPresenceActive(lobbyPresenceActive);
   }, [lobbyPresenceActive]);
   (0, React.useEffect)(() => () => setLobbyPresenceActive(false), []);
+  // The site's session (client/net/lobbyLink.js): signed in, on every page, not in a replay; the clan's
+  // chat is on it, and the lobby above joins its room on the same socket. Stopped on signing out.
+  const siteActive = !!lobbyUser && !replay.replayMode;
+  (0, React.useEffect)(() => {
+    setSiteSessionActive(siteActive);
+  }, [siteActive]);
+  (0, React.useEffect)(() => () => setSiteSessionActive(false), []);
   const ru = (0, React.useRef)(simulationState);
   ru.current = simulationState;
   const rv = $ke({
