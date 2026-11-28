@@ -1,11 +1,14 @@
 // client/net/clanStore.js on a real session (netSession.js) over a scripted
 // WebSocket and fake timers: the members, the lines, the refusals, and what
 // a dropped or stopped session leaves of them. Also that the lobby's chat
-// store leaves a clan line's refusal to the clan.
+// store leaves a clan line's refusal to the clan, and the site's session as
+// lobbyLink.js runs it: one socket, the lobby joined and left on it.
 import assert from "node:assert/strict";
 
 import { createNetSession } from "../client/net/netSession.js";
 import { createChatStore } from "../client/net/chatStore.js";
+import { createLobbyPresence } from "../client/net/index.js";
+import { createLobbyLink } from "../client/net/lobbyLink.js";
 import { CLAN_SYSTEM_TEXTS, createClanStore } from "../client/net/clanStore.js";
 import { createClock, createFakeFetch, createFakeWebSocket, fixtureBody } from "./net-fakes.mjs";
 
@@ -157,6 +160,87 @@ function setup() {
   assert.deepEqual(one.store.getSnapshot().lines, []);
   one.session.stop();
   two.session.stop();
+}
+
+// The site's session through lobbyLink: the clan outside the lobby, the lobby on the same socket.
+function linkSetup(attachClan) {
+  const clock = createClock();
+  const ws = createFakeWebSocket();
+  const http = createFakeFetch();
+  const link = createLobbyLink({
+    createPresence: (options) => createLobbyPresence({ ...options, url: "wss://openscim.test/api/ws", WebSocketImpl: ws.FakeWebSocket, fetchImpl: http.fetch, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, random: () => 0.5, storage: null }),
+    setSource: () => {},
+    getSource: () => null,
+    setChatSource: () => {},
+    getChatSource: () => null,
+    attachClan,
+  });
+  return { clock, ws, link };
+}
+const here = { playerPosition: [31, 25], playerMovementPath: [], playerFacingAngle: 0, playerEquipment: {} };
+{
+  const store = createClanStore();
+  const { clock, ws, link } = linkSetup((session) => store.attach(session));
+  const welcomeAndClan = (socket) => {
+    socket.open();
+    socket.receive(WELCOME);
+    socket.receive(CLAN);
+  };
+  link.setSiteActive(true);
+  link.setSiteActive(true);
+  await clock.settle();
+  assert.equal(ws.sockets.length, 1);
+  const socket = ws.last();
+  welcomeAndClan(socket);
+  assert.deepEqual(socket.types(), ["hello", "clan_join"], "not the lobby: no join");
+  assert.equal(store.getSnapshot().name, "OpenScim");
+  // Into the lobby: join after the next lobby tick, on the same socket.
+  link.setActive(true);
+  link.afterTick("lobby", here, here, null, 3);
+  assert.equal(socket.types().at(-1), "join");
+  socket.receive({ t: "joined", rid: socket.messages.at(-1).rid, room: { id: "lobby-1", kind: "lobby", instance: 1 }, members: [] });
+  assert.equal(link.presence.session.getSnapshot().state, "joined");
+  // Out of it: leave; the socket and the clan stay.
+  link.setActive(false);
+  assert.equal(socket.types().at(-1), "leave");
+  assert.equal(socket.closedWith, null);
+  assert.equal(link.presence.session.getSnapshot().state, "open");
+  assert.equal(store.getSnapshot().available, true);
+  // A newer tab took over: stopped for good, also on entering the lobby again.
+  link.setActive(true);
+  socket.serverClose(4009, "replaced");
+  assert.equal(link.finalStop, "replaced");
+  assert.equal(store.getSnapshot().stopReason, "replaced");
+  link.afterTick("lobby", here, here, null, 3);
+  await clock.advance(60 * 60_000);
+  assert.equal(ws.sockets.length, 1, "4009 is never retried by itself");
+  // "Connect here": a new socket, the clan, and the lobby again (it is shown).
+  link.resume();
+  assert.equal(link.finalStop, null);
+  await clock.settle();
+  assert.equal(ws.sockets.length, 2);
+  welcomeAndClan(ws.last());
+  link.afterTick("lobby", here, here, null, 3);
+  assert.deepEqual(ws.last().types(), ["hello", "clan_join", "appearance", "presence", "join"], "the look as the tick set it, the tile, join");
+  // Signed out: the socket closes and the clan is emptied.
+  link.setActive(false);
+  link.setSiteActive(false);
+  assert.equal(ws.last().closedWith?.code, 1000);
+  assert.equal(store.getSnapshot().name, null);
+  assert.equal(clock.pending(), 0);
+}
+{
+  // Without the site's session, leaving the lobby closes the socket, as before.
+  const { clock, ws, link } = linkSetup(() => assert.fail("no clan without the site's session"));
+  link.setActive(true);
+  link.afterTick("lobby", here, here, null, 3);
+  await clock.settle();
+  ws.last().open();
+  ws.last().receive(WELCOME);
+  assert.deepEqual(ws.last().types(), ["hello", "clan_join", "appearance", "presence", "join"]);
+  link.setActive(false);
+  assert.equal(link.presence.session.getSnapshot().state, "stopped");
+  assert.equal(clock.pending(), 0);
 }
 
 console.log("ok");
