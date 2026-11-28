@@ -12,7 +12,7 @@ import {
 } from "./contracts.js";
 import { buildYamaControls } from "./controls.js";
 import { YamaEncounter } from "./YamaEncounter.js";
-import { YamaFullEncounter, yamaFullControls } from "./YamaFullEncounter.js";
+import { YamaFullEncounter, yamaFullControls, yamaFullKindOf, buildYamaFullControls } from "./YamaFullEncounter.js";
 import { yamaFullKind } from "./fullFightData.js";
 import { yamaFullLoadouts } from "./loadouts.js";
 
@@ -71,6 +71,12 @@ const definition = {
     yama_p3_glyphic: buildYamaControls(glyphicAttenuationContract),
   },
 };
+// The whole fight's contracts: those whose first two phases are recorded (YamaFullEncounter, `this.early`).
+const fullContracts = [forfeitBreathContract];
+const fullVariants = [
+  { ...yamaContractVariants[0], encounterKind: yamaFullKind, subtitle: "The whole Yama encounter.", presetsKey: yamaFullKind },
+  ...fullContracts.map((contract) => ({ ...yamaContractVariants.find((variant) => variant.id === contract.contractId), encounterKind: yamaFullKindOf(contract), presetsKey: yamaFullKind })),
+];
 const fullDefinition = {
   kind: yamaFullKind,
   factory: () => new YamaFullEncounter(),
@@ -87,8 +93,12 @@ const fullDefinition = {
     collision: definition.descriptor.collision,
     victory: definition.descriptor.victory,
     loadouts: yamaFullLoadouts,
+    variants: fullVariants,
+    variantLabel: "Contract",
   },
   controls: yamaFullControls,
+  variantFactories: Object.fromEntries(fullContracts.map((contract) => [yamaFullKindOf(contract), () => new YamaFullEncounter(contract)])),
+  variantControls: Object.fromEntries(fullContracts.map((contract) => [yamaFullKindOf(contract), buildYamaFullControls(contract)])),
 };
 export const definitions = [definition, fullDefinition];
 export const order = 30;
