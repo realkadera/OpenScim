@@ -280,12 +280,27 @@ assert.equal(clampDraft(5, 2), "");
   assert.equal(clanSent.length, 2);
   assert.equal(getLobbyChatSnapshot().lines.at(-1).segments[0].text, PUBLIC_CHAT_LOBBY_ONLY);
   assert.equal(getLobbyChatSnapshot().draft, "hello");
+  // With the Clan stone selected: the line goes to the clan, "//" or not.
+  setLobbyChatTab("clan");
+  assert.equal(sendLobbyChat().ok, true);
+  setLobbyChatDraft("//gz");
+  assert.equal(sendLobbyChat().ok, true);
+  assert.deepEqual(clanSent.slice(2), ["hello", "gz"]);
+  setLobbyChatTab("all");
+  // "/gc " as "//"; "/gcse" is not a prefix.
+  setLobbyChatDraft("/gc ty all");
+  assert.equal(sendLobbyChat().ok, true);
+  setLobbyChatDraft("/GC wb");
+  assert.equal(sendLobbyChat().ok, true);
+  assert.deepEqual(clanSent.slice(4), ["ty all", "wb"]);
+  setLobbyChatDraft("/gcse");
+  assert.equal(sendLobbyChat().reason, "not_in_lobby");
   setLobbyChatDraft("");
 
   // The stones: clan only on Clan; Game without it; All every line.
   const lines = getLobbyChatSnapshot().lines;
   assert.deepEqual(chatboxTabLines(lines, "clan").map((e) => e.kind), ["clan"]);
-  assert.deepEqual(chatboxTabLines(lines, "game").map((e) => e.kind), ["game", "game"]);
+  assert.deepEqual(chatboxTabLines(lines, "game").map((e) => e.kind), ["game", "game", "game"]);
   assert.equal(chatboxTabLines(lines, "all"), lines);
 
   // In the lobby: the lobby's lines and the clan's, by time.

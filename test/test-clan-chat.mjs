@@ -20,7 +20,9 @@ try {
   page.on("pageerror", (error) => errors.push(error.stack));
   await page.route("**/api/auth/me", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ user: { id: 1, name: "Tester" } }) }));
   await page.route("**/api/meta", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ features: { realtime: true } }) }));
-  const welcome = fixtureBody("valid", "welcome");
+  // No chat interval, so the lines below need no waiting on real time.
+const welcomeFixture = fixtureBody("valid", "welcome");
+const welcome = { ...welcomeFixture, limits: { ...welcomeFixture.limits, chat_interval_ms: 0 } };
   // We are member 7, Player-0420, beside the guest Guest-Lumby and Zezima.
   const clanJoined = { ...fixtureBody("valid", "clan-joined"), you: welcome.you.id };
   await page.addInitScript(
@@ -103,6 +105,12 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-chat-tab="clan"]')?.dataset.chatTabShown === "true", null, { timeout: 5000 });
   const shown = await page.locator(".chatbox__lines .chatbox__line").evaluateAll((els) => els.map((el) => el.classList.contains("chatbox__line--clan")));
   assert.deepEqual(shown, [true], "the Clan stone shows the clan's line alone");
+  // With the Clan stone selected, a line without a prefix goes to the clan.
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.activeElement?.classList.contains("chatbox__field"), null, { timeout: 5000 });
+  await page.keyboard.type("gz");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.apiWsFrames.some((msg) => msg.t === "clan_chat" && msg.text.toLowerCase() === "gz"), null, { timeout: 5000 });
   await page.locator('[data-chat-tab="all"]').click();
 
   // --- 4. the Clan Chat tab: the members --------------------------------------------------------

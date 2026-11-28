@@ -189,12 +189,17 @@ export function setLobbyChatDraft(text) {
 // cleared once sent and kept when refused, to be sent again.
 // WIKI (Clan chat): a line that starts with "//" goes to the clan; it is
 // sent without them, through sendClanChat, which shows its own refusals.
+// The maintainer's (2026-11-28): "/gc " does the same as "//".
+// WIKI (Chat Interface; to confirm by OBS): with the Clan stone selected,
+// every line typed goes to the clan, prefix or not.
 // Outside the lobby any other line stays typed, with a game line of ours.
+const CLAN_PREFIX = /^(?:\/\/|\/gc(?:\s+|$))/i;
 export function sendLobbyChat() {
   if (!getLobbyChatSnapshot().available) return { ok: false, reason: "chat_off" };
   if (draft.trim() === "") return { ok: false, reason: "empty" };
-  if (/^\/\//.test(draft)) {
-    const result = sendClanChat(draft.slice(2));
+  const prefix = CLAN_PREFIX.exec(draft)?.[0];
+  if (prefix !== undefined || tab === "clan") {
+    const result = sendClanChat(draft.slice(prefix?.length ?? 0));
     if (result?.ok) setLobbyChatDraft("");
     return result;
   }
