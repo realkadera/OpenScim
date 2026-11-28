@@ -17370,13 +17370,13 @@ function Spe({
   });
 }
 // The welcome is a module (client/account/welcomeWindow.js), shown in the lobby to a player signed out while the
-// server offers Discord sign-in, and only while no other window is open (canShow); a static site has no providers,
-// so no welcome. Until a choice is made: Discord, a guest name, or "Continue without an account" for this page load.
+// server offers sign-in, and only while no other window is open (canShow); a static site has no providers, so no
+// welcome. Until a choice is made: Discord or GitHub, a guest name, or "Continue without an account" for this page load.
 // It has no close: Escape stops at it, so no window under it closes either.
 function WelcomeGate({ canShow: canShow }) {
   const { user: user, loading: loading, providers: providers, signIn: signIn, setUser: setUser } = Lye();
   const [dismissed, setDismissed] = (0, React.useState)(false);
-  const isOpen = canShow && !dismissed && !loading && user === null && providers.includes("discord");
+  const isOpen = canShow && !dismissed && !loading && user === null && providers.length > 0;
   const cardRef = (0, React.useRef)(null);
   useCenteredModalSnap(cardRef, isOpen);
   dC(ESC_PRIORITY.ENCOUNTER_PICKER, isOpen, () => {});
@@ -17387,6 +17387,7 @@ function WelcomeGate({ canShow: canShow }) {
     overlayProps: sheet.overlay,
     cardProps: sheet.card,
     cardRef: cardRef,
+    providers: providers,
     signIn: signIn,
     setUser: setUser,
     onContinue: () => setDismissed(true),

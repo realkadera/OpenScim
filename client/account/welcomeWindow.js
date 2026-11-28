@@ -1,6 +1,6 @@
 // The welcome: the window the lobby shows a signed-out player when the
-// server offers Discord sign-in. Two ways in: Discord, which keeps the
-// account's progress, or a guest name ("Guest-<name>" on the server,
+// server offers sign-in. Two ways in: Discord or GitHub (each that the server
+// offers), which keeps the account's progress, or a guest name ("Guest-<name>" on the server,
 // client/net/guest.js). It has no close: when the server cannot be reached
 // or refuses for a while, "Continue without an account" lets the player on.
 //
@@ -12,8 +12,9 @@
 //
 //   overlayProps, cardProps, cardRef   what the bundle's windows put on their
 //                                      backdrop and card
-//   signIn(provider)                   the account context's: Discord's page
-//   setUser(user)                      the account context's: the guest, signed in
+//   providers                          the account context's: "discord", "github"
+//   signIn(provider)                   the account context's: the provider's page
+//   setUser(user)                    the account context's: the guest, signed in
 //   onContinue()                       close it for this page load
 //   joinAsGuest(name)                  signInAsGuest; replaced in tests
 import React from "react";
@@ -31,17 +32,24 @@ export const WELCOME_ERRORS = Object.freeze({
 
 const FOCUSABLE = "button:not([disabled]), input:not([disabled]), a[href]";
 
-export function WelcomeWindow({ overlayProps, cardProps, cardRef, signIn, setUser, onContinue, joinAsGuest = signInAsGuest }) {
+// The sign-in buttons, in this order, for each provider the server offers.
+const PROVIDER_LABELS = [
+  ["discord", "Sign in with Discord"],
+  ["github", "Sign in with GitHub"],
+];
+
+export function WelcomeWindow({ overlayProps, cardProps, cardRef, providers = [], signIn, setUser, onContinue, joinAsGuest = signInAsGuest }) {
   const [name, setName] = useState("");
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const discordRef = useRef(null);
-  useEffect(() => discordRef.current?.focus(), []);
+  const firstRef = useRef(null);
+  useEffect(() => firstRef.current?.focus(), []);
+  const offered = PROVIDER_LABELS.filter(([provider]) => providers.includes(provider));
 
-  const discord = () => {
+  const startSignIn = (provider) => {
     setError(null);
     Promise.resolve()
-      .then(() => signIn("discord"))
+      .then(() => signIn(provider))
       .then((result) => result?.error && setError("network"))
       .catch(() => setError("network"));
   };
@@ -91,7 +99,9 @@ export function WelcomeWindow({ overlayProps, cardProps, cardRef, signIn, setUse
       h(
         "div",
         { style: { padding: "16px 20px 4px", display: "flex", flexDirection: "column", gap: 10 } },
-        h("button", { ref: discordRef, type: "button", className: "osrs-btn osrs-btn--primary ep-fight", style: { minHeight: 44 }, onClick: discord }, "Sign in with Discord"),
+        ...offered.map(([provider, label], i) =>
+          h("button", { key: provider, ref: i === 0 ? firstRef : undefined, type: "button", className: "osrs-btn osrs-btn--primary ep-fight", style: { minHeight: 44 }, onClick: () => startSignIn(provider) }, label),
+        ),
         h("p", { className: "ep-tagline", style: { margin: 0 } }, "Saves your account progress."),
         h("p", { className: "ep-label", style: { margin: "10px 0 0" } }, "Or play as a guest"),
         h(

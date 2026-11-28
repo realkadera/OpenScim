@@ -1,7 +1,7 @@
 // The welcome window (client/account/welcomeWindow.js): in the lobby, signed
-// out, when the server offers Discord sign-in. /api/auth/* answered here.
+// out, when the server offers sign-in. /api/auth/* answered here.
 //
-// 1. Shown, without GitHub; Discord focused; Escape and Tab keep it open and
+// 1. Shown, with Discord and GitHub; Discord focused; Escape and Tab keep it open and
 //    the focus in it; a guest name of 18 at most; "Bob" joins and closes it.
 // 2. The server down (503): the message, and "Continue without an account"
 //    closes it.
@@ -38,7 +38,7 @@ try {
   {
     const { page, errors, posted, dialog } = await open("/");
     await dialog.waitFor({ timeout: 15000 });
-    assert.equal(await dialog.getByRole("button", { name: /github/i }).count(), 0, "no GitHub button");
+    assert.equal(await dialog.getByRole("button", { name: "Sign in with GitHub" }).count(), 1, "a GitHub button");
     const discord = dialog.getByRole("button", { name: "Sign in with Discord" });
     await page.waitForFunction(() => document.activeElement?.textContent === "Sign in with Discord", null, { timeout: 5000 });
     await page.keyboard.press("Escape");
