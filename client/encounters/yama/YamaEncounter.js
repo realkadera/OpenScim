@@ -449,15 +449,19 @@ var YamaEncounter = class {
       return [];
     }
     const damages = [];
-    if (
-      mechanics.waves &&
-      context.tick !== this.state.fireballs.shadowWaveImmunityTick &&
-      isPlayerOnYamaWave(context.playerPos[0], context.playerPos[1], context.tick, this.state.run.waveConfig)
-    ) {
-      this.waveHit(context, damages);
+    // With two players (context.players) a wave hits each it touches.
+    for (const player of context.players ? context.players.filter((each) => each.alive) : [undefined]) {
+      const [x, y] = player ? player.position : context.playerPos;
+      if (
+        mechanics.waves &&
+        context.tick !== this.state.fireballs.shadowWaveImmunityTick &&
+        isPlayerOnYamaWave(x, y, context.tick, this.state.run.waveConfig)
+      ) {
+        this.waveHit(context, damages, player);
+      }
     }
     this.voidFlareCoordinator.resolvePendingImpacts(this.state.voidFlares, context, damages);
-    if (context.world.getPlayer()?.alive) {
+    if ((context.players ?? [context.world.getPlayer()]).some((player) => player?.alive)) {
       const definitionContext = this.buildNpcDefinitionContext(context);
       for (const npc of context.world.getNpcs()) {
         damages.push(...this.npcDefinitions.resolveLocalEffects(npc, definitionContext));

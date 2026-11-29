@@ -182,23 +182,28 @@ var VoidFlareCoordinator = class {
       }
     }
   }
+  // A blast hits every player (with two, each: context.players).
   resolvePendingImpacts(voidFlares, context, damages) {
-    const player = context.world.getPlayer();
-    if (player && player.alive) {
+    const players = (context.players ?? [context.world.getPlayer()]).filter((player) => player?.alive);
+    if (players.length > 0) {
       voidFlares.pendingImpacts = voidFlares.pendingImpacts.filter((impact) => {
         if (impact.impactTick > context.tick) {
           return true;
         }
-        context.tickEvents.emit({
-          type: "player_graphic_applied",
-          spotAnimId: voidFlareImpactSpotAnimId,
-        });
-        damages.push({
-          baseDamage: impact.damage,
-          attackType: "typeless",
-          source: "VoidFlare",
-          playerPosition: [player.position[0], player.position[1]],
-        });
+        for (const player of players) {
+          context.tickEvents.emit({
+            type: "player_graphic_applied",
+            spotAnimId: voidFlareImpactSpotAnimId,
+            ...(context.players ? { playerId: player.id } : {}),
+          });
+          damages.push({
+            baseDamage: impact.damage,
+            attackType: "typeless",
+            source: "VoidFlare",
+            playerPosition: [player.position[0], player.position[1]],
+            ...(context.players ? { targetPlayerId: player.id } : {}),
+          });
+        }
         return false;
       });
     }
@@ -210,7 +215,7 @@ var VoidFlareCoordinator = class {
     }
     const spawnTile = this.pickSpawnTile(
       voidFlares,
-      context.playerPos,
+      playerPositions(context),
       activeFlares.map((flare) => flare.position),
     );
     if (spawnTile) {
@@ -244,7 +249,7 @@ var VoidFlareCoordinator = class {
     }
     const flareTiles = activeFlares.map((flare) => flare.position);
     for (let i = 0; i < spawnCount; i++) {
-      const spawnTile = this.pickSpawnTile(voidFlares, context.playerPos, flareTiles);
+      const spawnTile = this.pickSpawnTile(voidFlares, playerPositions(context), flareTiles);
       if (spawnTile) {
         flareTiles.push(spawnTile);
         context.tickEvents.emit(
@@ -277,11 +282,12 @@ var VoidFlareCoordinator = class {
       variant: spawn.variant ?? "shadow",
     };
   }
-  pickSpawnTile(voidFlares, playerPos, flareTiles) {
+  // Not on a player's tile (`playerPositions`: every player's).
+  pickSpawnTile(voidFlares, playerPositions, flareTiles) {
     const spawnIndex = voidFlares.spawnIndex;
     for (let offset = 0; offset < voidFlareSpawnTiles.length; offset++) {
       const candidateTile = voidFlareSpawnTiles[(spawnIndex + offset) % voidFlareSpawnTiles.length];
-      if (!this.isOverlappingFlare(candidateTile, flareTiles) && (candidateTile[0] !== playerPos[0] || candidateTile[1] !== playerPos[1])) {
+      if (!this.isOverlappingFlare(candidateTile, flareTiles) && !playerPositions.some((position) => candidateTile[0] === position[0] && candidateTile[1] === position[1])) {
         voidFlares.spawnIndex = (spawnIndex + 1) % voidFlareSpawnTiles.length;
         return [candidateTile[0], candidateTile[1]];
       }
@@ -300,4 +306,8 @@ var VoidFlareCoordinator = class {
     );
   }
 };
+// The tiles of the players: slot 0's alone in a solo run, every living one's with two.
+function playerPositions(context) {
+  return context.players ? context.players.filter((player) => player.alive).map((player) => player.position) : [context.playerPos];
+}
 export { voidFlareNpcDefinition, VoidFlareCoordinator, destroyVoidFlare, getExplosionHeal };

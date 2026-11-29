@@ -248,6 +248,12 @@ export class YamaFullEncounter extends YamaEncounter {
     if (!context.players || !boss || living.length === 0) return;
     boss.combat.targetId = living[Math.floor(this.duoStream("aggro")() * living.length)].id;
   }
+  // With two players his magic and ranged attacks hit both, each with his own roll, prayer and poison (OBS: 80 of
+  // the 125 autos of the five duo kills put a hitsplat on both, whichever of them he faced).
+  autoTargets(context) {
+    if (!context.players) return undefined;
+    return livingPlayers(context).map((player) => ({ target: player, accuracyRandom: this.duoStream("accuracy", player, this.state.run.accuracyRng) }));
+  }
   // WIKI (Yama/Strategies): his melee "will hit everyone within three tiles of his main target".
   meleeTargets(context, boss) {
     if (!context.players) return undefined;
@@ -276,9 +282,9 @@ export class YamaFullEncounter extends YamaEncounter {
   }
   // A glyph takes a hit: the game's line, and its shield of 0 on the player (OBS: hitsplat type 44; the
   // interface draws "absorb", rendering.js).
-  absorb(context, element) {
+  absorb(context, element, player) {
     this.say(context, `The Glyph of ${glyphName[element]} absorbs the damage from the attack.`, glyphColor[element], "spam");
-    context.tickEvents.emit({ type: "hitsplat_spawned", targetId: "player", amount: 0, hitsplatType: "absorb" });
+    context.tickEvents.emit({ type: "hitsplat_spawned", targetId: player?.id ?? "player", amount: 0, hitsplatType: "absorb" });
   }
   // Running is off until `untilTick` (a meteor, a stomp), then as the player had it.
   holdRun(player, untilTick) {
@@ -453,8 +459,10 @@ export class YamaFullEncounter extends YamaEncounter {
     if (f.windup && tick >= f.windup.releaseTick) {
       // WIKI: a glyph also takes the attacks of its element.
       const element = elementOfStyle(f.windup.style);
-      if (this.glyphActive(element, tick)) this.absorb(context, element);
-      else attacks.push(buildYamaAttack(boss, f.windup, attackEnvironment));
+      for (const target of this.autoTargets(context) ?? [undefined]) {
+        if (this.glyphActive(element, tick)) this.absorb(context, element, target?.target);
+        else attacks.push(buildYamaAttack(boss, f.windup, { ...attackEnvironment, ...target }));
+      }
       f.windup = null;
     }
     const slot = fighting(f.phase) && f.queue[0]?.tick <= tick ? f.queue.shift() : null;
@@ -484,7 +492,8 @@ export class YamaFullEncounter extends YamaEncounter {
         state.latestAttackTick = tick;
         f.windup = { style: slot.style, attackKind, releaseTick: tick + autoWindupTicks };
         boss.combat.lastAttackTick = tick;
-        context.tickEvents.emit({ type: "attack_started", sourceId: boss.id, targetId: "player", style: slot.style, attackKind, impactDelayTicks: autoWindupTicks });
+        for (const target of this.autoTargets(context) ?? [undefined])
+          context.tickEvents.emit({ type: "attack_started", sourceId: boss.id, targetId: target?.target.id ?? "player", style: slot.style, attackKind, impactDelayTicks: autoWindupTicks });
       }
     } else if (slot.kind === "flares") {
       if (mechanics.voidFlares) {
@@ -523,8 +532,11 @@ export class YamaFullEncounter extends YamaEncounter {
       return [];
     }
     // OBS (solo 1, 339): the game's line a tick after the hit that poisons; the engine posts none.
-    const poison = context.world.getPlayer()?.poisonState;
-    if (poison?.poisonVarp > 0 && poison.startedTick === context.tick - 1) this.say(context, "You have been poisoned!");
+    // ponytail: a line has no reader; with two players each one's poisoning is said to both.
+    for (const player of context.players ? livingPlayers(context) : [context.world.getPlayer()]) {
+      const poison = player?.poisonState;
+      if (poison?.poisonVarp > 0 && poison.startedTick === context.tick - 1) this.say(context, "You have been poisoned!");
+    }
     if (f.phase === "p3") return super.resolveHazards(context, mechanics);
     f.tick = context.tick;
     const damages = [];
@@ -535,8 +547,10 @@ export class YamaFullEncounter extends YamaEncounter {
     this.runPending(context, mechanics, damages);
     if (f.phase === "p3") return damages;
     this.stepStreaks(context, damages);
-    const [x, y] = context.playerPos;
-    if (mechanics.waves && isPlayerOnYamaWave(x, y, context.tick, this.state.run.waveConfig)) this.waveHit(context, damages);
+    for (const player of context.players ? livingPlayers(context) : [undefined]) {
+      const [x, y] = player ? player.position : context.playerPos;
+      if (mechanics.waves && isPlayerOnYamaWave(x, y, context.tick, this.state.run.waveConfig)) this.waveHit(context, damages, player);
+    }
     this.stepFlares(context, damages);
     this.stepJudge(context, damages);
     return damages;
@@ -551,25 +565,28 @@ export class YamaFullEncounter extends YamaEncounter {
   // A wave touches the player, in every phase (YamaEncounter.resolveHazards in phase 3). OBS: a Glyph of Shadow
   // takes it; otherwise it turns his protection prayers off for a while (waves), and the offensive ones stay.
   // Nothing happens to a player who sinks out of the arena.
-  waveHit(context, damages) {
+  // `player`: the one it touches, with two (the engine then locks his prayers alone).
+  waveHit(context, damages, player) {
     const f = this.full;
     if (f.phase.endsWith("-end")) return;
-    if (this.glyphActive("shadow", context.tick)) return this.absorb(context, "shadow");
+    if (this.glyphActive("shadow", context.tick)) return this.absorb(context, "shadow", player);
     this.say(context, "You've been injured and can't use protection prayers!", warningColor);
-    damages.push({ baseDamage: this.resolvedConfig.waves.damage, attackType: "typeless", source: "Waves", disablesProtectionPrayersForTicks: waves.prayerLockTicks });
+    damages.push({ baseDamage: this.resolvedConfig.waves.damage, attackType: "typeless", source: "Waves", disablesProtectionPrayersForTicks: waves.prayerLockTicks, ...(player ? toPlayer(context, player) : {}) });
   }
   runEffect(effect, context, mechanics, damages) {
     const f = this.full;
     const tick = context.tick;
     const player = context.world.getPlayer();
     const boss = context.world.getNpc(yamaActorId);
-    const onPlayer = (spotAnimId, extra = {}) => this.visual(context, { graphics: [{ spotAnimId, actorId: "player", delayCycles: 0, ...extra }] });
-    const fromYama = (spotAnimId, endDelayCycles, flight) => boss && this.visual(context, {
+    const onPlayer = (target, spotAnimId, extra = {}) => this.visual(context, { graphics: [{ spotAnimId, actorId: target.id, delayCycles: 0, ...extra }] });
+    const fromYama = (target, spotAnimId, endDelayCycles, flight) => boss && this.visual(context, {
       projectiles: [{
         spotAnimId, sourcePosition: [boss.position[0] + 2, boss.position[1] + 2],
-        target: { kind: "actor", actorId: "player", size: 1, position: [...player.position] }, startDelayCycles: 0, endDelayCycles, ...flight,
+        target: { kind: "actor", actorId: target.id, size: 1, position: [...target.position] }, startDelayCycles: 0, endDelayCycles, ...flight,
       }],
     });
+    // His specials are at both of two players (inferred: they are said "at you" to each, OBS stomp 4 of 4 at both).
+    const targets = context.players ? livingPlayers(context) : [player];
     switch (effect.type) {
       case "throneSeq":
         f.flamesLit = true;
@@ -627,36 +644,51 @@ export class YamaFullEncounter extends YamaEncounter {
       }
       case "p1projectile":
         // OBS: 115 cycles (p1Special.flightCycles), from 2000 high.
-        return fromYama(effect.element === "shadow" ? spots.p1ShadowProjectile : spots.p1FireProjectile, this.early.p1Special.flightCycles, { slope: 60, startOffset: 100, startHeight: 2000, endHeight: 0 });
-      case "p1impact":
-        // OBS: its spot on the player whether it lands or a glyph takes it (solo 1: 3255 on 25, 3258 on 63).
-        onPlayer(effect.element === "shadow" ? spots.p1ShadowImpact : spots.p1FireImpact);
-        if (this.glyphActive(effect.element, tick)) return this.absorb(context, effect.element);
-        damages.push({ baseDamage: this.early.p1Special.damage, attackType: "typeless", source: effect.element === "shadow" ? "Yama's shadow" : "Yama's fire" });
-        if (effect.element === "shadow") this.drainPrayer(context, this.early.p1Special.shadowPrayerDrain);
-        else this.schedule(tick + p1Burn.delayTicks, { type: "burn", left: p1Burn.hits });
+        for (const target of targets) fromYama(target, effect.element === "shadow" ? spots.p1ShadowProjectile : spots.p1FireProjectile, this.early.p1Special.flightCycles, { slope: 60, startOffset: 100, startHeight: 2000, endHeight: 0 });
         return;
-      case "burn":
-        // A transition drops what is left of it (beginTransition).
+      case "p1impact":
+        for (const target of targets) {
+          // OBS: its spot on the player whether it lands or a glyph takes it (solo 1: 3255 on 25, 3258 on 63).
+          onPlayer(target, effect.element === "shadow" ? spots.p1ShadowImpact : spots.p1FireImpact);
+          if (this.glyphActive(effect.element, tick)) {
+            this.absorb(context, effect.element, target);
+            continue;
+          }
+          damages.push({ baseDamage: this.early.p1Special.damage, attackType: "typeless", source: effect.element === "shadow" ? "Yama's shadow" : "Yama's fire", ...toPlayer(context, target) });
+          if (effect.element === "shadow") this.drainPrayer(context, this.early.p1Special.shadowPrayerDrain, target);
+          else this.schedule(tick + p1Burn.delayTicks, { type: "burn", left: p1Burn.hits, ...(context.players ? { playerId: target.id } : {}) });
+        }
+        return;
+      case "burn": {
+        // A transition drops what is left of it (beginTransition). With two players, it burns the one it was set on.
+        const target = effect.playerId === undefined ? player : context.world.actors.get(effect.playerId);
+        if (!target?.alive) return;
         if (effect.left === p1Burn.hits) {
           this.say(context, "You have been set alight!", glyphColor.fire);
           this.hear(context, sounds.setAlight);
         }
-        damages.push({ baseDamage: p1Burn.damage, attackType: "typeless", source: "Burn", hitsplatType: "burn", noBlockAnimation: true }); // OBS: solo 1, 256, 260, 264: no block
-        if (effect.left > 1) this.schedule(tick + p1Burn.intervalTicks, { type: "burn", left: effect.left - 1 });
+        damages.push({ baseDamage: p1Burn.damage, attackType: "typeless", source: "Burn", hitsplatType: "burn", noBlockAnimation: true, ...toPlayer(context, target) }); // OBS: solo 1, 256, 260, 264: no block
+        if (effect.left > 1) this.schedule(tick + p1Burn.intervalTicks, { type: "burn", left: effect.left - 1, ...(effect.playerId === undefined ? {} : { playerId: effect.playerId }) });
         return;
+      }
       case "stompProjectile":
         this.say(context, "Yama conjures a shadow-based attack at you.", glyphColor.shadow); // OBS: 2 ticks after the slot
-        return fromYama(spots.stompProjectile, 90, { slope: 127, startOffset: 150, startHeight: 10, endHeight: 10 }); // OBS
+        for (const target of targets) fromYama(target, spots.stompProjectile, 90, { slope: 127, startOffset: 150, startHeight: 10, endHeight: 10 }); // OBS
+        return;
       case "stompImpact":
-        onPlayer(spots.stompImpact); // OBS: landing or taken by a glyph (solo 1: 380, 476)
-        if (this.glyphActive("shadow", tick)) return this.absorb(context, "shadow");
-        this.hear(context, sounds.bound);
-        this.say(context, "Yama briefly binds you!");
-        damages.push({ baseDamage: this.early.shadowStomp.damage, attackType: "typeless", source: "Shadow Stomp", noBlockAnimation: true }); // OBS: solo 1, 476: no block (one sample)
-        f.rootedUntil = tick + this.early.shadowStomp.rootTicks;
-        this.holdRun(player, tick + this.early.shadowStomp.runOffTicks);
-        this.drainPrayer(context, this.early.shadowStomp.prayerDrain);
+        for (const target of targets) {
+          onPlayer(target, spots.stompImpact); // OBS: landing or taken by a glyph (solo 1: 380, 476)
+          if (this.glyphActive("shadow", tick)) {
+            this.absorb(context, "shadow", target);
+            continue;
+          }
+          this.hear(context, sounds.bound);
+          this.say(context, "Yama briefly binds you!");
+          damages.push({ baseDamage: this.early.shadowStomp.damage, attackType: "typeless", source: "Shadow Stomp", noBlockAnimation: true, ...toPlayer(context, target) }); // OBS: solo 1, 476: no block (one sample)
+          f.rootedUntil = tick + this.early.shadowStomp.rootTicks;
+          this.holdRun(target, tick + this.early.shadowStomp.runOffTicks);
+          this.drainPrayer(context, this.early.shadowStomp.prayerDrain, target);
+        }
         return;
       case "meteorMark": {
         this.say(context, "Yama conjures a fire-based attack at you.", glyphColor.fire);
@@ -689,7 +721,8 @@ export class YamaFullEncounter extends YamaEncounter {
       case "teleportJudge":
         return this.arriveAtJudge(context);
       case "shake":
-        damages.push({ baseDamage: cavernShake.damage, attackType: "typeless", source: "Cavern", noBlockAnimation: true }); // OBS: no block, 8 of 8 in the two solo kills
+        // inferred: with two, each in his own room.
+        for (const target of targets) damages.push({ baseDamage: cavernShake.damage, attackType: "typeless", source: "Cavern", noBlockAnimation: true, ...toPlayer(context, target) }); // OBS: no block, 8 of 8 in the two solo kills
         return;
       case "judgeGone":
         for (const id of [judgeActorId, ...f.spells.map((spell) => spell.id)]) if (context.world.getNpc(id)) context.despawnNpc(id);
@@ -717,7 +750,6 @@ export class YamaFullEncounter extends YamaEncounter {
   stepGlyphs(context, damages) {
     const f = this.full;
     const tick = context.tick;
-    const player = context.world.getPlayer();
     const boss = context.world.getNpc(yamaActorId);
     for (const element of ["shadow", "fire"])
       if (f.protection[element] === tick) {
@@ -727,25 +759,27 @@ export class YamaFullEncounter extends YamaEncounter {
     for (const glyph of f.glyphs) {
       if (glyph.state === "fade" && tick > glyph.changedTick) Object.assign(glyph, { state: "dark", changedTick: tick });
       if (glyph.state === "dark" && glyph.relightTick !== null && tick >= glyph.relightTick) Object.assign(glyph, { state: "lit", changedTick: tick, relightTick: null });
-      if (glyph.state !== "lit" || !player?.alive || !boss || !sameTile(player.position, [glyph.tile[0] + 1, glyph.tile[1] + 1])) continue;
+      // WIKI (Yama/Strategies): with two, "only one player needs to stand on the glyphs for both to be protected".
+      const centre = [glyph.tile[0] + 1, glyph.tile[1] + 1];
+      const player = context.players ? livingPlayers(context).find((each) => sameTile(each.position, centre)) : context.world.getPlayer();
+      if (glyph.state !== "lit" || !player?.alive || !boss || !sameTile(player.position, centre)) continue;
       Object.assign(glyph, { state: "fade", changedTick: tick, relightTick: tick + this.early.glyphRelightTicks });
       f.protection[glyph.element] = tick + glyphProtectionTicks;
       this.say(context, `You absorb a Glyph of ${glyphName[glyph.element]}.`, glyphColor[glyph.element], "spam");
       const distance = getDistanceToFootprint(player.position[0], player.position[1], boss.position[0], boss.position[1], yamaSize);
-      if (glyph.element === "fire") damages.push({ baseDamage: glyphFireDamage(distance), attackType: "typeless", source: "Glyph of Fire" });
-      else this.drainPrayer(context, glyphShadowDrain(distance));
-      this.visual(context, { graphics: [{ spotAnimId: glyph.element === "fire" ? spots.glyphFire : spots.glyphShadow, actorId: "player", delayCycles: 0 }], sounds: sounds.glyphTaken });
+      if (glyph.element === "fire") damages.push({ baseDamage: glyphFireDamage(distance), attackType: "typeless", source: "Glyph of Fire", ...toPlayer(context, player) });
+      else this.drainPrayer(context, glyphShadowDrain(distance), player);
+      this.visual(context, { graphics: [{ spotAnimId: glyph.element === "fire" ? spots.glyphFire : spots.glyphShadow, actorId: player.id, delayCycles: 0 }], sounds: sounds.glyphTaken });
     }
   }
 
   // A drain of his prayer points. The engine switches prayers off only when its own drain empties them
   // (drainPrayerPoints): one that empties them here switches them off too, as Phosani's yawn does (specials.js).
-  drainPrayer(context, amount) {
-    const player = context.world.getPlayer();
+  drainPrayer(context, amount, player = context.world.getPlayer()) {
     const points = player.prayerState.points;
     const left = Math.max(0, points - amount);
     player.prayerState = { ...player.prayerState, points: left };
-    if (points > 0 && left === 0) context.deactivateAllPrayers?.();
+    if (points > 0 && left === 0) context.deactivateAllPrayers?.(...(context.players ? [player.id] : []));
   }
 
   // --- Fire streaks ------------------------------------------------------------
@@ -780,23 +814,27 @@ export class YamaFullEncounter extends YamaEncounter {
     const f = this.full;
     const tick = context.tick;
     const graphics = [];
-    let hit = false;
+    const players = context.players ? livingPlayers(context) : [{ position: context.playerPos }];
+    const hit = new Set();
     f.streaks = f.streaks.filter((streak) => {
       const tiles = streakTiles(streak, tick);
       // OBS: the graphic of a tile, half a tick after the one before it; the first step's single tile a tick in (streaks).
       const firstStep = tick - streak.startTick === streaks.warningTicks;
       tiles.forEach((position, index) => graphics.push({ spotAnimId: spots.streak, position, delayCycles: firstStep ? 30 : 15 * (index + 1) }));
-      if (!isStreakWarning(streak, tick) && tiles.some((tile) => sameTile(tile, context.playerPos))) hit = true;
+      for (const player of players) if (!isStreakWarning(streak, tick) && tiles.some((tile) => sameTile(tile, player.position))) hit.add(player);
       return tiles.length > 0;
     });
     const moving = f.streaks.some((streak) => !isStreakWarning(streak, tick));
     this.visual(context, { graphics, sounds: moving ? sounds.streak : undefined });
     // OBS: a Glyph of Fire takes it (duo 191, 1591).
-    if (hit && f.phase.endsWith("-end")) return; // nothing happens to a player who sinks out of the arena
-    if (hit && this.glyphActive("fire", tick)) this.absorb(context, "fire");
-    else if (hit && tick >= f.rootedUntil) {
-      damages.push({ baseDamage: this.early.streakHit.damage, attackType: "typeless", source: "Fire streak" });
-      f.rootedUntil = tick + this.early.streakHit.rootTicks;
+    if (hit.size > 0 && f.phase.endsWith("-end")) return; // nothing happens to a player who sinks out of the arena
+    for (const player of hit) {
+      const target = player.id === undefined ? undefined : player;
+      if (this.glyphActive("fire", tick)) this.absorb(context, "fire", target);
+      else if (tick >= f.rootedUntil) {
+        damages.push({ baseDamage: this.early.streakHit.damage, attackType: "typeless", source: "Fire streak", ...(target ? toPlayer(context, target) : {}) });
+        f.rootedUntil = tick + this.early.streakHit.rootTicks;
+      }
     }
   }
 
@@ -807,7 +845,7 @@ export class YamaFullEncounter extends YamaEncounter {
     const tick = context.tick;
     // One tile of each pair (earlyFlares), and which element gets which drawn too.
     const tiles = earlyFlares.tilePairs.map((pair) => {
-      const open = pair.filter((tile) => !sameTile(tile, context.playerPos));
+      const open = pair.filter((tile) => (context.players ? !livingPlayers(context).some((player) => sameTile(tile, player.position)) : !sameTile(tile, context.playerPos)));
       return open[Math.floor(f.random() * open.length)];
     });
     if (f.random() < 0.5) tiles.reverse();
@@ -827,8 +865,8 @@ export class YamaFullEncounter extends YamaEncounter {
   stepFlares(context, damages) {
     const f = this.full;
     const tick = context.tick;
-    const player = context.world.getPlayer();
-    if (!player?.alive) return;
+    const players = livingPlayers(context);
+    if (players.length === 0) return;
     const exploding = [];
     for (const npc of context.world.getNpcs()) {
       const state = voidFlareNpcDefinition.getState(npc);
@@ -840,13 +878,14 @@ export class YamaFullEncounter extends YamaEncounter {
     // takes one now, one that lands hits a tick later (earlyFlares).
     this.state.voidFlares.pendingImpacts.splice(0).forEach((impact, index) => {
       const variant = exploding[index] ?? "shadow";
-      this.visual(context, { graphics: [{ spotAnimId: variant === "fire" ? spots.flareHitFire : spots.flareHitShadow, actorId: "player", delayCycles: 30 }] });
-      if (this.glyphActive(variant, tick)) this.absorb(context, variant);
+      for (const player of players) this.visual(context, { graphics: [{ spotAnimId: variant === "fire" ? spots.flareHitFire : spots.flareHitShadow, actorId: player.id, delayCycles: 30 }] });
+      if (this.glyphActive(variant, tick)) for (const player of players) this.absorb(context, variant, player);
       else f.flareImpacts.push(impact);
     });
+    // A blast hits every player; it heals him once (inferred).
     f.flareImpacts = f.flareImpacts.filter((impact) => {
       if (impact.impactTick > tick) return true;
-      damages.push({ baseDamage: impact.damage, attackType: "typeless", source: "VoidFlare" });
+      for (const player of players) damages.push({ baseDamage: impact.damage, attackType: "typeless", source: "VoidFlare", ...toPlayer(context, player) });
       healNpc(context.world.getNpc(yamaActorId), getExplosionHeal(impact.damage), context.tickEvents);
       return false;
     });

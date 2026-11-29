@@ -116,7 +116,7 @@ var yamaNpcDefinition = defineNpc({
     // to "fireball" by the encounter when a snap burst starts.
     actor.state.latestAttackKind = null;
     actor.state.latestAttackTick = null;
-    if (!actor.alive || !context.world.getPlayer()?.alive) {
+    if (!actor.alive || !anyPlayerAlive(context)) {
       clearYamaAttackState(actor);
       return {
         environmentalDamages: [],
@@ -126,12 +126,16 @@ var yamaNpcDefinition = defineNpc({
     const windup = actor.state.windup;
     if (windup && context.tick >= windup.releaseTick) {
       actor.state.windup = null;
-      npcAttacks.push(
-        buildYamaAttack(actor, windup, {
-          config: config,
-          world: context.world,
-        }),
-      );
+      // With two players his magic and ranged attacks hit both, each rolled on its own (config.autoTargets).
+      for (const target of config.autoTargets?.(context) ?? [undefined]) {
+        npcAttacks.push(
+          buildYamaAttack(actor, windup, {
+            config: config,
+            world: context.world,
+            ...target,
+          }),
+        );
+      }
     }
     if (!queuedAttack) {
       return {
@@ -165,14 +169,16 @@ var yamaNpcDefinition = defineNpc({
           releaseTick: context.tick + 3,
         };
         actor.combat.lastAttackTick = context.tick;
-        context.tickEvents.emit({
-          type: "attack_started",
-          sourceId: actor.id,
-          targetId: "player",
-          style: queuedAttack.style,
-          attackKind: queuedAttack.attackKind,
-          impactDelayTicks: 3,
-        });
+        for (const target of config.autoTargets?.(context) ?? [undefined]) {
+          context.tickEvents.emit({
+            type: "attack_started",
+            sourceId: actor.id,
+            targetId: target?.target.id ?? "player",
+            style: queuedAttack.style,
+            attackKind: queuedAttack.attackKind,
+            impactDelayTicks: 3,
+          });
+        }
       }
       return {
         npcAttacks: npcAttacks,
@@ -186,7 +192,7 @@ var yamaNpcDefinition = defineNpc({
     }
   },
   postTick: ({ actor: actor, config: config, context: context }) => {
-    if (!actor.alive || !context.world.getPlayer()?.alive) {
+    if (!actor.alive || !anyPlayerAlive(context)) {
       clearYamaAttackState(actor);
       return [];
     }
@@ -265,6 +271,10 @@ var yamaNpcDefinition = defineNpc({
   },
   onDefeated: ({ actor: actor }) => clearYamaAttackState(actor),
 });
+// A player he can fight: the only one, or one of two (context.players, a duo's).
+function anyPlayerAlive(context) {
+  return (context.players ?? [context.world.getPlayer()]).some((player) => player?.alive);
+}
 function getYamaState(actor) {
   return yamaNpcDefinition.getState(actor);
 }
