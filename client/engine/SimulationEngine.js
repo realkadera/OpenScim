@@ -634,7 +634,8 @@ function resolveNpcAttackTimer(npc, engine, aliveTargetId) {
   );
 }
 function buildEngineState(worldState, engine) {
-  const player = worldState.getPlayer();
+  // The active player's (getStateOf); slot 0's, the only one, in a solo run.
+  const player = engine.player();
   const npcs = worldState.getNpcs();
   const primaryNpc = npcs.find((npc) => npc.role === "boss") ?? npcs[0] ?? null;
   if (!player) {
@@ -1441,6 +1442,11 @@ var SimulationEngine = class {
       this.setEquipment(equipment);
       if (combatSupplies) this.setCombatSupplies(combatSupplies);
     });
+  }
+  // Whose event it is, for one of several players' events that name no actor (a consume, a self-cast); nothing
+  // in a solo run, whose events stay as they were.
+  actorField() {
+    return this.playerSlots ? { actorId: this.player().id } : {};
   }
   // The tile a player other than slot 0 walks to; slot 0's is advanceTick's.
   setWalkTarget(tile, playerId) {
@@ -2855,6 +2861,7 @@ var SimulationEngine = class {
       player.combatTimers = activatedTimers;
       this.tickEvents.emit({
         type: "spell_self_cast",
+        ...this.actorField(),
         animationId: 8970,
         spotAnimId: 1852,
       });
@@ -2871,6 +2878,7 @@ var SimulationEngine = class {
       player.combatTimers = activatedTimers;
       this.tickEvents.emit({
         type: "spell_self_cast",
+        ...this.actorField(),
         animationId: 8970,
         spotAnimId: doubleDeathCharge ? DEATH_CHARGE_UPGRADE_SPOT_ANIM_ID : DEATH_CHARGE_SPOT_ANIM_ID,
       });
@@ -2895,7 +2903,7 @@ var SimulationEngine = class {
     if (activatedTimers) {
       player.combatTimers = activatedTimers;
       this.tickEvents.emit({ type: "vengeance_cast" });
-      this.tickEvents.emit({ type: "spell_self_cast", ...vengeanceCast });
+      this.tickEvents.emit({ type: "spell_self_cast", ...vengeanceCast, ...this.actorField() });
     }
   }
   // A resurrection of the Arceuus spellbook (thralls.js). Like Mark of
@@ -2919,6 +2927,7 @@ var SimulationEngine = class {
   emitTeleportCastEvent() {
     this.tickEvents.emit({
       type: "spell_self_cast",
+        ...this.actorField(),
       animationId: 714,
       spotAnimId: 111,
     });
@@ -3981,6 +3990,7 @@ var SimulationEngine = class {
       );
       this.tickEvents.emit({
         type: "item_consumed",
+        ...this.actorField(),
         track: track,
         itemId: itemRef.id,
       });
@@ -4438,6 +4448,11 @@ var SimulationEngine = class {
       spotAnimId: REDEMPTION_SPOT_ANIM_ID,
     });
     this.syncVitalsToStats();
+  }
+  // The state as one player of a multi-player run sees it: his own vitals,
+  // prayers, inventory and place where getState() has slot 0's, and his id.
+  getStateOf(playerId) {
+    return this.withPlayer(playerId, () => ({ ...this.getState(), localPlayerId: playerId }));
   }
   getState() {
     const player = this.player();

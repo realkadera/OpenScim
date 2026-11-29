@@ -346,15 +346,16 @@ export const soundIds = [...new Set(Object.values(sounds).flat().map((sound) => 
 const pass = { kind: "pass" };
 const play = (heard) => (heard.length ? { kind: "play", sound: heard.map((sound) => ({ ...sound, channel: "sfx" })) } : { kind: "silent" });
 const rule = (heard, resolve = () => play(heard)) => ({ preloadIds: [...new Set(heard.map((sound) => sound.id))], resolve });
-// The player this client plays. ponytail: slot 0 until a run has a local
-// player of its own (lockstep, docs plan item 10).
-export const localPlayerId = "player";
+// The player this client plays: the state's localPlayerId in a run of more than
+// one (engine getStateOf), slot 0's otherwise. The scene sets it each frame
+// (presentation.js) for the sound rules, which are not handed the state.
+export const localPlayer = { id: "player" };
 export const yamaFullAudio = {
   layerName: "yama_full",
   rules: {
     colosseum_visual: { preloadIds: soundIds, resolve: (event) => (event.sounds?.length ? play(event.sounds) : pass) },
     // A burst of another player's is his own (the owner's account): not heard here.
-    fireball_spawned: rule(sounds.p3Fireball, (event) => (event.ownerId !== undefined && event.ownerId !== localPlayerId ? { kind: "silent" } : play(sounds.p3Fireball))),
+    fireball_spawned: rule(sounds.p3Fireball, (event) => (event.ownerId !== undefined && event.ownerId !== localPlayer.id ? { kind: "silent" } : play(sounds.p3Fireball))),
     wave_activated: rule(sounds.wave, (event) => (event.nearWaves === undefined ? pass : play(Array(event.nearWaves).fill(sounds.wave).flat()))),
   },
 };

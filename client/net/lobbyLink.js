@@ -244,7 +244,10 @@ export const setSiteSessionActive = (active) => lobbyLink.setSiteActive(active);
 export const resumeSiteSession = () => lobbyLink.resume();
 export const lobbyBeforeTick = (kind, state) => lobbyLink.beforeTick(kind, state);
 export const lobbyAfterTick = (kind, before, after, appearance, combat) => lobbyLink.afterTick(kind, before, after, appearance, combat);
-export const followRemotePlayer = (id) => lobbyLink.follow.start(id);
+// A fight of several players (duoLink.js) follows its own players: it sets the override while its run is shown.
+let followOverride = null;
+export const setFollowOverride = (fn) => (followOverride = fn);
+export const followRemotePlayer = (id) => (followOverride ? followOverride(id) : lobbyLink.follow.start(id));
 // The renderer turns the follower to its leader every frame (remotePlayers.js localFaceAngle).
 setLocalFaceTarget(() => lobbyLink.follow.leaderId);
 // While following: the angle from our tile (`after`) to the leader's, for the engine's facing after each

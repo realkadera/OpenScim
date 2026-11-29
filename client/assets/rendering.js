@@ -36396,10 +36396,11 @@ var VoidFlareController = class {
   }
 };
 function KW(e) {
+  // "player:k": another player of a multi-player fight (Yama duo: an auto hits both, OBS), drawn on him.
   if (
     e.type !== "attack_started" ||
     e.sourceId !== "yama" ||
-    e.targetId !== "player"
+    (e.targetId !== "player" && !/^player:\d+$/.test(e.targetId ?? ""))
   ) {
     return;
   }
@@ -36420,6 +36421,7 @@ function KW(e) {
   }
   const n = e.tick * 30;
   return {
+    ...(e.targetId === "player" ? {} : { targetId: e.targetId }),
     npcCast: {
       spotAnimId: a,
       startCycle: n + 30,
@@ -36442,6 +36444,8 @@ var YamaAttackController = class {
     ce(this, "activeNpcCastEffect", null);
     ce(this, "activePlayerImpactEffect", null);
     ce(this, "terrainHeights", null);
+    // The impacts on the other players of a multi-player fight, by their ids (KW's targetId).
+    ce(this, "otherImpactEffects", new Map());
   }
   setTerrainHeights(e) {
     this.terrainHeights = e;
@@ -36456,9 +36460,22 @@ var YamaAttackController = class {
   }
   consumeDescriptor(e) {
     this.activeNpcCastEffect = e.npcCast;
-    this.activePlayerImpactEffect = e.playerImpact;
+    if (e.targetId) {
+      this.otherImpactEffects.set(e.targetId, e.playerImpact);
+    } else {
+      this.activePlayerImpactEffect = e.playerImpact;
+    }
   }
-  update(e, a, t, n, s, r, i) {
+  // `resolveOther(id)`: where another player is drawn ([x, y]), or null (SceneCompositor.remotePlayerTile).
+  update(e, a, t, n, s, r, i, resolveOther = null) {
+    for (const [id, effect] of this.otherImpactEffects) {
+      const tile = resolveOther?.(id);
+      const at = tile && [tile[0] + 0.5, tile[1] + 0.5, -Nb(this.terrainHeights, tile[0], tile[1]) / 128];
+      if (!at || !this.renderEffect(e, effect, t, "attack-player-impact-" + id, at, 71, i)) {
+        this.otherImpactEffects.delete(id);
+        e.despawn("attack-player-impact-" + id);
+      }
+    }
     const [l, o, d] = s;
     const g = n[0] + 0.5;
     const c = n[1] + 0.5;
@@ -36497,6 +36514,8 @@ var YamaAttackController = class {
     this.activePlayerImpactEffect = null;
     e.despawn("attack-npc-cast");
     e.despawn("attack-player-impact");
+    for (const id of this.otherImpactEffects.keys()) e.despawn("attack-player-impact-" + id);
+    this.otherImpactEffects.clear();
   }
   renderEffect(e, a, t, n, s, r, i) {
     if (!a) {
@@ -36644,6 +36663,7 @@ function SR(e) {
     const s = `event-${n.eventId}`;
     if (
       n.type === "spell_self_cast" &&
+      (n.actorId === undefined || n.actorId === "player") &&
       typeof n.spotAnimId == "number" &&
       n.spotAnimId >= 0 &&
       typeof n.animationId == "number"
@@ -36656,12 +36676,17 @@ function SR(e) {
         height: 0,
       };
     }
+    // Another player's (a fight of several): from where he is drawn (e.otherPlayerTile); his cast graphic is not
+    // ours, so it is not kept (t).
+    const otherTile = n.sourceId !== "player" ? (e.otherPlayerTile?.(n.sourceId) ?? null) : null;
     if (
       (!mB(n, "attack_started") && !mB(n, "spell_targeted")) ||
-      n.sourceId !== "player"
+      (n.sourceId !== "player" && !otherTile)
     ) {
       continue;
     }
+    const keptGraphic = t;
+    const sourceTile = otherTile ?? e.state.playerPosition;
     const r = e.state.npcs.find((e) => e.id === n.targetId);
     const i = {
       position: r?.position ?? e.state.primaryNpcPosition,
@@ -36674,7 +36699,7 @@ function SR(e) {
       if (l) {
         const r =
           l.impactTiming || mB(n, "spell_targeted") ? n.spellCast : undefined;
-        const o = r?.sourcePosition ?? e.state.playerPosition;
+        const o = r?.sourcePosition ?? sourceTile;
         const d = {
           ...i,
           position: r?.targetPosition ?? i.position,
@@ -36788,7 +36813,7 @@ function SR(e) {
             kind: "projectile",
             key: s,
             tick: n.tick,
-            source: e.state.playerPosition,
+            source: sourceTile,
             target: i,
             weaponId: n.weaponId ?? 0,
             visuals: d,
@@ -36836,6 +36861,9 @@ function SR(e) {
           });
         }
       }
+    }
+    if (otherTile) {
+      t = keptGraphic;
     }
   }
   for (const n of e.events) {
@@ -44034,7 +44062,8 @@ var UIOverlayRenderer = class e {
       level: -Nb(this.terrainHeights, s[0], s[1]) / 128 + ((posedModelHeight || playerLogicalHeight) + lift) / 128,
     });
   }
-  SL(a, t, n, s, posedModelHeight) {
+  // `key`: another player of a multi-player fight (SceneCompositor.drawRemotePlayers's extras), "player" by default.
+  SL(a, t, n, s, posedModelHeight, key = "player") {
     const r = e.bL(n);
     if (!r) {
       return;
@@ -44049,13 +44078,13 @@ var UIOverlayRenderer = class e {
       screenX: l.x,
       screenY: l.y - OSRS_OVERHEAD_ICON_SIZE2 / 2,
       iconPath: r,
-      key: "prayer-overhead-player",
+      key: "prayer-overhead-" + key,
       width: OSRS_OVERHEAD_ICON_SIZE2,
       height: OSRS_OVERHEAD_ICON_SIZE2,
     });
   }
-  yL(a, t, n, s, r) {
-    const i = this.actorHitsplatState.get("player");
+  yL(a, t, n, s, r, key = "player") {
+    const i = this.actorHitsplatState.get(key);
     if (!i) {
       return;
     }
@@ -44084,7 +44113,7 @@ var UIOverlayRenderer = class e {
           screenY: o.y + d.dy,
           amount: n.amount,
           type: n.type,
-          key: `hitsplat-slot-${t}`,
+          key: key === "player" ? `hitsplat-slot-${t}` : `${key}-hitsplat-slot-${t}`,
           progress: l,
           width: e.OSRS_HITSPLAT_SIZE,
           height: e.OSRS_HITSPLAT_SIZE,
@@ -44093,8 +44122,8 @@ var UIOverlayRenderer = class e {
       }
     }
   }
-  zL(a, t, n, s, r, posedModelHeight) {
-    const i = this.actorHitsplatState.get("player");
+  zL(a, t, n, s, r, posedModelHeight, key = "player") {
+    const i = this.actorHitsplatState.get(key);
     if (!i || r >= i.healthBarVisibleUntilTick) {
       return;
     }
@@ -44112,7 +44141,7 @@ var UIOverlayRenderer = class e {
       ratio: c,
       width: e.OSRS_HEALTHBAR_WIDTH,
       height: e.OSRS_HEALTHBAR_HEIGHT,
-      key: "player-healthbar",
+      key: key === "player" ? "player-healthbar" : key + "-healthbar",
       progress: g,
     });
   }
@@ -46823,6 +46852,27 @@ var SceneCompositor = class e {
     }
     return null;
   }
+  // What a player's attack_started plays on him: its spell's cast or its weapon's (special) attack.
+  playerAttackOf(e) {
+    const s = e.spellId !== undefined ? vB(e.spellId, e) : undefined;
+    if (e.spellId !== undefined && !s) {
+      return { kind: "spell", castAnimationId: 1162, fallbackAnimationId: undefined };
+    }
+    if (s) {
+      return { kind: "spell", castAnimationId: s.castAnimationId, fallbackAnimationId: s.fallbackAnimationId };
+    }
+    const a = e.weaponId;
+    const t = (
+      e.usingSpecialAttack === true && (e.specialAttackItemId ?? a) !== undefined ? getSpecialAttackDefinition(e.specialAttackItemId ?? a) : undefined
+    )?.animationId;
+    return {
+      kind: "weapon",
+      weaponId: a,
+      attackKind: e.attackKind,
+      ...(e.attackAnimationId !== undefined ? { attackAnimationId: e.attackAnimationId } : {}),
+      ...(t !== undefined ? { specAnimationId: t } : {}),
+    };
+  }
   _D() {
     if (!this.playerAnimController || !this.pendingPlayerAttack) {
       return;
@@ -47070,7 +47120,20 @@ var SceneCompositor = class e {
     this.npcInstanceManager.SA(o, d);
   }
   createActorVisualPositionResolver(e) {
-    return (a) => (a === "player" ? e : this.npcInstanceManager.VA(this.getNpcRenderInstanceId(a)));
+    return (a) => (a === "player" ? e : this.remotePlayerTile(a) ?? this.npcInstanceManager.VA(this.getNpcRenderInstanceId(a)));
+  }
+  // Another player of a multi-player fight by his engine id, "player:k" (the client of a player other than slot
+  // 0 has slot 0's events as "player:0"): where he is drawn this frame (drawRemotePlayers, id k + 1), or null.
+  // Another player's rig controller (his attack, block, consume sequences), found as remotePlayerTile finds him.
+  remoteControllerOf(actorId) {
+    const match = typeof actorId === "string" ? /^player:(\d+)$/.exec(actorId) : null;
+    if (!match) return null;
+    return this.drawnRemotePlayers?.find((drawn) => drawn.id === Number(match[1]) + 1)?.rig?.controller ?? null;
+  }
+  remotePlayerTile(actorId) {
+    const match = typeof actorId === "string" ? /^player:(\d+)$/.exec(actorId) : null;
+    if (!match) return null;
+    return this.drawnRemotePlayers?.find((drawn) => drawn.id === Number(match[1]) + 1)?.position ?? null;
   }
   eH(e, a) {
     return e;
@@ -47271,7 +47334,9 @@ var SceneCompositor = class e {
   // lobby's by default (LobbySceneCompositor), a fight's from its presentation (Yama duo). Each has its own
   // rig, built as the local player's is (buildPlayerRig), its own mesh ids, tracker and model matrix, and is
   // drawn and sorted as the local player is. A scene that calls it sets remotePlayerLoader first.
-  drawRemotePlayers(n, e, a, source = getRemotePlayersSource()) {
+  // `extras` (a fight's): drawn id -> { key, state, tick }, his hitsplats (the events' targetId `key`), health bar
+  // and overhead prayer from `state` ({ activePrayer, playerHP, maxHP, currentTick }), as the local player's.
+  drawRemotePlayers(n, e, a, source = getRemotePlayersSource(), extras = null) {
     if (!source || !this.remotePlayerLoader || !this.playerAnimationSystem) {
       this.remotePlayers?.clear();
       return [];
@@ -47309,15 +47374,33 @@ var SceneCompositor = class e {
       // One remote that fails is dropped (remotePlayers.js markBroken), never the frame.
       try {
         this.drawRemotePlayer(n, r, camera, uiCamera, deltaMs, standingTiles);
+        const extra = extras?.get(r.id);
+        // A player who died: his death sequence, once (the fight's extras say which).
+        if (extra?.deathSeqId !== undefined && r.deathSeqId !== extra.deathSeqId) {
+          const sequence = this.BD(extra.deathSeqId);
+          if (sequence) {
+            r.rig.controller?.triggerAttackWithSequence(sequence);
+            r.deathSeqId = extra.deathSeqId;
+          }
+        }
+        if (extra && uiCamera && !r.covered) {
+          const height = r.rig.controller?.posedModelHeight;
+          this.uiOverlayRenderer.SL(n, uiCamera, extra.state, r.position, height, extra.key);
+          this.uiOverlayRenderer.yL(n, uiCamera, extra.state, r.position, extra.tick, extra.key);
+          this.uiOverlayRenderer.zL(n, uiCamera, extra.state, r.position, extra.tick, height, extra.key);
+        }
       } catch (error) {
         this.remotePlayers.markBroken(r.id, error);
       }
     }
+    this.drawnRemotePlayers = drawn;
     return drawn;
   }
   // The lobby's public chat above the speakers' heads (client/net/lobbyChat.js): ours and the drawn remote
   // players', as the overlay's other overhead texts, each frame; none without the lobby's chat.
-  drawLobbyChat(n, e, a, drawn) {
+  // `byName` (a fight of several): another player's text by his name (lobbyChatOverheadTextByName), his rig's
+  // id being his slot's, not his lobby id.
+  drawLobbyChat(n, e, a, drawn, { byName = false } = {}) {
     const uiCamera = overlayCamera(a, n, e.options?.overlayGameScale);
     if (!uiCamera) {
       return;
@@ -47338,7 +47421,7 @@ var SceneCompositor = class e {
     };
     // OBS (the game's client): the other players' texts first, then our own; a later one that overlaps is pushed up.
     for (const r of drawn) {
-      push("lobby-chat-" + r.id, r.chatAnchor, lobbyChatOverheadText(r.id, now));
+      push("lobby-chat-" + r.id, r.chatAnchor, byName ? lobbyChatOverheadTextByName(r.name, now) : lobbyChatOverheadText(r.id, now));
     }
     const own = lobbyChatOverheadText(null, now);
     const center = this.lastPlayerVisualCenter;
@@ -47814,17 +47897,20 @@ var SceneCompositor = class e {
         this._introAnimPlaying = false;
         this._introAnimComplete = true;
       }
+      // `own`: the controller of the player an event is of, the local one's or another's (a fight of several).
+      const own = (id) => (id === undefined || id === "player" ? this.playerAnimController : this.remoteControllerOf(id));
       if (!replayHistory3 && e.type === "item_consumed") {
-        this.playerAnimController?.VL();
+        own(a.actorId)?.VL();
       }
       if (
         !replayHistory3 &&
         e.type === "hit_applied" &&
-        a.targetId === "player" &&
         // An encounter's hit the player does not raise his guard for (Yama's cavern shake, SimulationEngine.js).
         !a.noBlockAnimation
       ) {
-        this.playerAnimController?.KL();
+        // Ours, or another player's of a fight of several.
+        if (a.targetId === "player") this.playerAnimController?.KL();
+        else this.remoteControllerOf(a.targetId)?.KL();
       }
       const animationId2 = a.animationId;
       const spotAnimId2 = a.spotAnimId;
@@ -47836,49 +47922,25 @@ var SceneCompositor = class e {
       ) {
         const e = this.BD(animationId2);
         if (e) {
-          this.playerAnimController?.triggerAttackWithSequence(e);
+          own(a.actorId)?.triggerAttackWithSequence(e);
+        }
+      }
+      // Another player's attack (a fight of several): its sequence on his rig, as ours below.
+      if (!replayHistory3 && mB(e, "attack_started") && e.sourceId !== "player") {
+        const ctrl = this.remoteControllerOf(e.sourceId);
+        if (ctrl) {
+          const attack = this.playerAttackOf(e);
+          const sequence = this.createFirstAvailableSequence(CR(attack));
+          if (sequence) ctrl.triggerAttackWithSequence(sequence);
+          else if (attack.kind === "weapon") ctrl.triggerAttack();
         }
       }
       if (mB(e, "attack_started") && e.sourceId === "player") {
-        const targetId3 = e.targetId;
-        const spellId2 = e.spellId;
-        const weaponId2 = e.weaponId;
-        this.projectileTargetId = targetId3;
+        this.projectileTargetId = e.targetId;
         if (replayHistory3) {
           continue;
         }
-        const s = spellId2 !== undefined ? vB(spellId2, e) : undefined;
-        if (spellId2 !== undefined && !s) {
-          this.pendingPlayerAttack = {
-            kind: "spell",
-            castAnimationId: 1162,
-            fallbackAnimationId: undefined,
-          };
-          continue;
-        }
-        if (s) {
-          this.pendingPlayerAttack = {
-            kind: "spell",
-            castAnimationId: s.castAnimationId,
-            fallbackAnimationId: s.fallbackAnimationId,
-          };
-        } else {
-          const a = weaponId2;
-          const t = (
-            e.usingSpecialAttack === true && (e.specialAttackItemId ?? a) !== undefined ? getSpecialAttackDefinition(e.specialAttackItemId ?? a) : undefined
-          )?.animationId;
-          this.pendingPlayerAttack = {
-            kind: "weapon",
-            weaponId: a,
-            attackKind: e.attackKind,
-            ...(e.attackAnimationId !== undefined ? { attackAnimationId: e.attackAnimationId } : {}),
-            ...(t !== undefined
-              ? {
-                  specAnimationId: t,
-                }
-              : {}),
-          };
-        }
+        this.pendingPlayerAttack = this.playerAttackOf(e);
       }
     }
     if (
@@ -47923,6 +47985,7 @@ var SceneCompositor = class e {
       : SR({
           state: simulationState,
           events: A,
+          otherPlayerTile: (id) => this.remotePlayerTile(id),
         });
     for (const e of D) {
       switch (e.kind) {
@@ -56941,8 +57004,9 @@ var YamaSceneCompositor = class extends SceneCompositor {
     if (played) this.advanceNpcAnimationClock(cycle);
     // Their graphics, where an NPC or the player is drawn now (as Sol Heredit's scene finds them).
     this.visuals.render(cycle, this.terrainHeights, (actorId) => {
-      if (actorId === "player") {
-        const tile = this.otherVisualsPlayerTile;
+      const other = actorId === "player" ? null : this.remotePlayerTile(actorId);
+      if (actorId === "player" || other) {
+        const tile = other ?? this.otherVisualsPlayerTile;
         return tile ? { position: [tile[0] + 0.5, tile[1] + 0.5, -Nb(this.terrainHeights, tile[0] + 0.5, tile[1] + 0.5) / 128] } : null;
       }
       if (!e.npcs.some((npc) => npc.id === actorId && TR(npc, this.primaryCycle))) return null;
@@ -56969,6 +57033,7 @@ var YamaSceneCompositor = class extends SceneCompositor {
         this.DM(n),
         s,
         r,
+        (id) => this.remotePlayerTile(id),
       );
     }
   }
@@ -58450,7 +58515,7 @@ import { presentationBuilders } from "../encounters/presentations.js";
 import {scaleToaAccuracyRoll} from "/toa/zebak/rules.js";
 import {gatewayMeshes, gatewayPortals, gatewayCovers, gatewayFloor, extendLobbyArena, loadGatewayObjects, drawGatewayObjects} from "/lobby/gateways.js";
 import {createRemotePlayers, getRemotePlayersSource, localFaceAngle} from "/net/remotePlayers.js";
-import {lobbyChatOverheadText} from "/net/lobbyChat.js";
+import {lobbyChatOverheadText, lobbyChatOverheadTextByName} from "/net/lobbyChat.js";
 import {drawOverheadBitmapTexts} from "/net/overheadBitmap.js";
 import {toaFragmentShader} from "/toa/shader.js";
 import {getAttackRangeOverlay} from "/plugins/attackRanges.js";
@@ -65054,6 +65119,9 @@ function PZ(e) {
 }
 export {
   PK,
+  // Yama's auto as the scene draws it, for test/test-yama-duo-autos.mjs.
+  KW as yamaAutoDescriptor,
+  YamaAttackController,
   isSupportedCombatSpell,
   Um,
   setNpcDefenceDrain,

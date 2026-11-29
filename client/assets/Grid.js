@@ -5,10 +5,11 @@ import { projectileOverrideDefaults, readProjectileOverrideSettings } from "/plu
 import { getDefenceTrackerInfoboxes } from "/plugins/defenceTracker.js";
 import { pickLobbyObject } from "/lobby/gateways.js";
 import { lobbyBeforeTick, lobbyAfterTick, followRemotePlayer, lobbyLink, lobbyFollowFacing } from "/net/lobbyLink.js";
+import { duoActive, duoAttach, duoEngine, duoLeave, duoNpcOptions, duoSendWalk, duoTickDue } from "/net/duoLink.js";
 import { startBackgroundBeat } from "/net/backgroundBeat.js";
 import { isChatLocked, setChatTyping, subscribeChatLock, unlocksChat, LOCKED_CHAT_TEXT, LOCKED_CHAT_COLOR, wasdCameraStore } from "/plugins/wasdCamera.js";
 const wasdCameraOn = () => wasdCameraStore.getState().enabled;
-import { subscribeLobbyChat, getLobbyChatSnapshot, setLobbyChatDraft, sendLobbyChat, chatKeyStartsTyping, createChatboxMerge, PUBLIC_CHAT_MODES, setLobbyChatFilter, CLAN_CHAT_MODES, setClanChatFilter, CHAT_VIEW_TABS, setLobbyChatTab, chatboxTabLines, clearLobbyChatHistory } from "/net/lobbyChat.js";
+import { subscribeLobbyChat, getLobbyChatSnapshot, setLobbyChatDraft, sendLobbyChat, cancelChatPrompt, chatKeyStartsTyping, createChatboxMerge, PUBLIC_CHAT_MODES, setLobbyChatFilter, CLAN_CHAT_MODES, setClanChatFilter, CHAT_VIEW_TABS, setLobbyChatTab, chatboxTabLines, clearLobbyChatHistory } from "/net/lobbyChat.js";
 import { combatLevelColor } from "/util/combatLevelColor.js";
 import { ClanPanel } from "/ui/clanPanel.js";
 import { replayMarkerStore, findUndoFrameIndex, addMarker, isOnTimeline, pickMarker, pickAutoMarker, nameNewAutoMarkers, describeMarker, isRollbackHeld, holdAfterRollback, releaseRollback, showReplayMessage } from "/replay/markers.js";
@@ -20745,7 +20746,8 @@ function useSimulationWiring({
   };
   // In the lobby with the other players (client/net/lobbyLink.js) the game goes on unfocused or hidden: the others
   // still see this player. Read when the focus changes, which is when this renders.
-  const fg = Iae(pauseWhenUnfocused) && !lobbyLink.active;
+  // So does a fight of several players (client/net/duoLink.js): the others' game does not wait.
+  const fg = Iae(pauseWhenUnfocused) && !lobbyLink.active && !duoActive();
   const fh = (0, pn.useRef)(fg);
   fh.current = fg;
   (0, pn.useLayoutEffect)(() => {
@@ -20880,7 +20882,8 @@ function useSimulationWiring({
         hF >= current30 &&
         current31.canAdvanceTick() &&
         !current31.isTutorialPaused();
-      if (hG <= hF && !hK && gd.current.pending === 0) {
+      // In a run of others (client/net/duoLink.js) an input goes at once: the server's tick is its only wait.
+      if (duoActive() || (hG <= hF && !hK && gd.current.pending === 0)) {
         hE();
       } else {
         gd.current.push(hG, aZ() ? () => e6(hE) : hE);
@@ -21516,7 +21519,8 @@ function useSimulationWiring({
     gU,
   ]);
   const [gY, gZ] = (0, pn.useState)("entry");
-  fm.current = fj;
+  // A run of two (client/net/duoLink.js): its engine while it is shown, else the application's own.
+  fm.current = duoEngine(fj);
   const h0 = (0, pn.useCallback)(
     (hE, hF) => {
       hE.boundaryMs = hF + (hE.frozenRemainingMs ?? hE.intervalMs);
@@ -22125,7 +22129,7 @@ function useSimulationWiring({
       const i0 = performance.now();
       lobbyBeatAt = i0;
       // Hidden, the game waits; not in the lobby with the other players, where the beat below runs it.
-      if ("hidden" === document.visibilityState && !lobbyLink.active) {
+      if ("hidden" === document.visibilityState && !lobbyLink.active && !duoActive()) {
         hH = null;
         hK = dF.request(hW);
         return;
@@ -22134,6 +22138,10 @@ function useSimulationWiring({
       hH = i0;
       const i2 = dF.clock.now(i0);
       const current44 = fm.current;
+      // A run of others (client/net/duoLink.js): a walk goes the moment it is clicked, and the tick is the
+      // server's, played the frame it comes (duoTickDue; null outside a run, where the clock below decides).
+      duoSendWalk(fE.current);
+      const duoDue = duoTickDue();
       if (
         !(null === hV.countdownKey) &&
         (gR.current !== current43 ||
@@ -22150,7 +22158,7 @@ function useSimulationWiring({
       if (
         current44 === hV.engine &&
         hV.frozenRemainingMs === null &&
-        i2 >= hV.boundaryMs
+        (duoDue ?? i2 >= hV.boundaryMs)
       ) {
         const i4 = hV.countdownKey !== null ? i2 : hV.boundaryMs;
         fF.current.n$();
@@ -22315,7 +22323,7 @@ function useSimulationWiring({
     // In the lobby with the other players (client/net/lobbyLink.js) the game goes on in a window that is hidden or
     // covered, where the browser sends no frames: a beat runs the loop when no frame has for a quarter of a second.
     const stopLobbyBeat = startBackgroundBeat(() => {
-      if (!hL || !lobbyLink.active || dF.suspended || performance.now() - lobbyBeatAt < 250) {
+      if (!hL || !(lobbyLink.active || duoActive()) || dF.suspended || performance.now() - lobbyBeatAt < 250) {
         return;
       }
       if (null !== hK) {
@@ -22519,6 +22527,7 @@ function useSimulationWiring({
     }
   };
   const hj = (hE, hF, hG, hH, hJ = false) => {
+    duoLeave(); // a restart leaves a fight of others (client/net/duoLink.js): the solo fight's engine is back
     fF.current.reset();
     gd.current.clear();
     ERe.reset();
@@ -22605,6 +22614,7 @@ function useSimulationWiring({
     return true;
   };
   const hm = (hE) => {
+    duoLeave(); // before the start is planned: on the solo fight's engine
     const hF = hE
       ? hE.startPosition
       : (fm.current.planRestartStart() ?? undefined);
@@ -22723,6 +22733,8 @@ function useSimulationWiring({
     window.addEventListener("vardorvis-command",handle);
     return () => window.removeEventListener("vardorvis-command",handle);
   },[fo.encounter.kind,hs]);
+  // A fight of two (client/net/duoLink.js): the engine ref, the state setter and the live tick, for its run.
+  pn.useEffect(() => duoAttach({ engineRef: fm, setState: fp, kind: fo.encounter.kind, liveTick: gh }), [fo.encounter.kind]);
   // An NPC's option that its encounter takes (cLe, acceptsNpcOption), of any kind.
   pn.useEffect(() => {
     acceptsNpcOption = (actorId, option) => !gM.replayMode && fm.current.acceptsInput({ kind: "npcOption", actorId, option });
@@ -27474,6 +27486,28 @@ function EOe(ez) {
 // hotkey of the page sees them.
 // WASD Camera (client/plugins/wasdCamera.js): while the chat is locked the line reads "Press Enter to Chat...",
 // and only Enter, "/" or ":" starts typing; Escape clears the line, and leaving the input locks it again.
+// A prompt of the chatbox (client/net/lobbyChat.js startChatPrompt; Yama duo's "Enter name"), as the game draws
+// its name entry: over the whole chatbox, the label centred, the typed text under it in blue with the star. A
+// press outside the chatbox answers nothing.
+function ChatPromptView({ prompt: prompt, scale: scale, ink: ink = OPAQUE_INK }) {
+  (0, pn.useEffect)(() => {
+    const onDown = (event) => {
+      if (!event.target?.closest?.(".chatbox__scrollarea, .chatbox__input, .chatbox__controls")) cancelChatPrompt();
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    return () => window.removeEventListener("pointerdown", onDown, true);
+  }, []);
+  return (0, wn.jsxs)("div", {
+    className: "chatbox__prompt",
+    style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2 * scale, fontSize: 16 * scale, lineHeight: scale * 14 + "px", textShadow: textShadow(ink, Math.max(1, Math.round(scale))) ?? "none" },
+    children: [
+      // The chatbox's own ink (OPAQUE_INK: the game's black and blue on its stone; TRANSPARENT_INK: white and light
+      // blue with a shadow, readable over the scene).
+      (0, wn.jsx)("div", { className: "chatbox__prompt-label", style: { color: ink.message }, children: prompt.label + ":" }),
+      (0, wn.jsxs)("div", { className: "chatbox__prompt-text", style: { color: ink.publicText }, children: [(0, wn.jsx)("bdi", { children: prompt.draft }), "*"] }),
+    ],
+  });
+}
 function LobbyChatInput({ chat: chat, ink: ink, width: width }) {
   const input = (0, pn.useRef)(null);
   const latest = (0, pn.useRef)(chat);
@@ -27483,6 +27517,10 @@ function LobbyChatInput({ chat: chat, ink: ink, width: width }) {
     setLocked(isChatLocked());
     return subscribeChatLock(() => setLocked(isChatLocked()));
   }, []);
+  // A prompt of the chatbox (ChatPromptView) takes the keys as it opens.
+  (0, pn.useEffect)(() => {
+    if (chat.prompt) input.current?.focus();
+  }, [Boolean(chat.prompt)]);
   (0, pn.useEffect)(() => {
     if (!chat.available) {
       return;
@@ -27530,6 +27568,8 @@ function LobbyChatInput({ chat: chat, ink: ink, width: width }) {
     children: [
       (0, wn.jsxs)("span", {
         className: "chatbox__typing-line",
+        // Under a prompt the line is the prompt's (ChatPromptView); its field still takes the keys.
+        style: chat.prompt ? { visibility: "hidden" } : undefined,
         children: [
           (0, wn.jsx)("bdi", { children: chat.name }),
           ": ",
@@ -27570,6 +27610,7 @@ function LobbyChatInput({ chat: chat, ink: ink, width: width }) {
               event.currentTarget.blur();
             } else if (event.key === "Escape") {
               event.preventDefault();
+              cancelChatPrompt(); // a prompt of the chatbox (lobbyChat.js): Escape answers nothing
               if (wasdCameraOn()) {
                 setLobbyChatDraft("");
               }
@@ -28059,10 +28100,13 @@ var Chatbox = (0, pn.memo)(function ({
             height: XCe.height * scale,
           },
           onWheel: fm,
-          children: (0, wn.jsx)("div", {
+          children: [
+          lobbyChat?.prompt && (0, wn.jsx)(ChatPromptView, { prompt: lobbyChat.prompt, scale: scale, ink: eK }, "prompt"),
+          (0, wn.jsx)("div", {
             ref: fh,
             className: "chatbox__lines",
             style: {
+              visibility: lobbyChat?.prompt ? "hidden" : undefined,
               left: 3 * scale,
               width: (XCe.width - 3) * scale,
               bottom: fe.linesBottom * scale,
@@ -28082,7 +28126,8 @@ var Chatbox = (0, pn.memo)(function ({
                 fB.key,
               ),
             ),
-          }),
+          }, "lines"),
+          ],
         }),
       visible &&
         (0, wn.jsxs)("div", {
@@ -31185,6 +31230,10 @@ function cLe(ez, eA, eB, eC, eD, eE = false, actorId) {
       onClick: eG.Xglhi(eB, eO) ? () => eO(eB) : undefined,
       clickType: eG.Xglhi(eB, eO) ? "red" : undefined,
     });
+  }
+  // A party's options on Yama's throne (client/net/duoLink.js): Travel, Join.
+  for (const extra of duoNpcOptions(actorId)) {
+    eH.push({ action: extra.option, target: eM, targetColor: color, onClick: eB ? () => extra.onClick() : undefined, clickType: eB ? "red" : undefined });
   }
   eH.push({
     action: "Examine",

@@ -227,6 +227,15 @@ export function createChatStore({ now = Date.now, storage = defaultStorage(), is
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    // The text above a player known by his name (a party's member in a fight, drawn by his slot, not his id).
+    overheadForName(name, at = now()) {
+      let found = null;
+      for (const line of overhead.values()) if (line.name === name && (!found || line.at > found.at)) found = line;
+      return found ? this.overheadFor(found.id, at) : null;
+    },
+    get ownId() {
+      return ownId;
+    },
     overheadFor(id, at = now()) {
       const line = overhead.get(id);
       if (!line || at - line.at >= OVERHEAD_MS || at < line.at) return null;

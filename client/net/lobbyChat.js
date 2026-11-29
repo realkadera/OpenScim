@@ -26,6 +26,13 @@
 //                                          as the overlay draws it, or null
 //   createChatboxMerge(now?)               the chatbox's lines and ours, in time order
 //   setClanChatFilter(mode)                the Clan stone: "on" or "off" (snapshot.clanFilter)
+//   startChatPrompt(label, onSubmit)       the game's chatbox prompt ("Enter name"): the input line
+//                                          reads "<label>: <typed>*" and Enter hands the text to
+//                                          onSubmit, not to the chat; an empty Enter cancels
+//   cancelChatPrompt()                     Escape: the prompt goes, nothing is sent
+//   setPartyChat({ chat, send, name } | null) duoLink.js, in a party of a fight: outside the lobby the
+//                                          public chat is the party's (its lines and Enter's line)
+//   lobbyChatOverheadTextByName(name, now?) the text above the party member of that name
 //
 // The clan's chat (clanStore.js) is in the chatbox on every page, the
 // lobby's or not: its lines merged in by time ({ kind: "clan", channel }),
@@ -49,6 +56,21 @@ let heldChat = null;
 let unsubscribe = [];
 let draft = "";
 let snapshot = null;
+let chatPrompt = null; // { label, onSubmit } while the chatbox asks for a text
+let partyChat = null; // { chat, send(text) } while in a party of a fight (duoLink.js)
+let partyUnsubscribe = null;
+export function setPartyChat(next) {
+  partyUnsubscribe?.();
+  partyChat = next ?? null;
+  partyUnsubscribe = partyChat?.chat?.subscribe?.(notify) ?? null;
+  notify();
+}
+// The chat store outside the lobby: the party's in a fight of several, else the lobby's kept.
+const outsideChat = () => partyChat?.chat ?? heldChat;
+let promptView = null; // { base, value }: the snapshot under the prompt, the same object while nothing changes
+// The chatbox draws it over its whole lines area (Grid.js ChatPromptView, from snapshot.prompt); the input line
+// keeps its field for the keys.
+const PROMPT_MAX_CHARS = 24;
 const listeners = new Set();
 // Entries by line object: the same line gives the same entry, so the
 // chatbox's memoised lines are not drawn again.
@@ -59,15 +81,20 @@ const notify = () => {
   for (const listener of [...listeners]) listener();
 };
 subscribeClan(notify);
-// Our own game lines outside the lobby (the lobby's go to its chat store).
+// Our own game lines outside the lobby (the lobby's go to its chat store); duoLink.js adds the party's.
 let notices = [];
 let noticeSeq = 0;
-function addNotice(text) {
+export function addNotice(text) {
   notices = [...notices, Object.freeze({ key: `notice:${++noticeSeq}`, kind: "game", segments: Object.freeze([Object.freeze({ text })]), at: Date.now() })].slice(-CHAT_LOG_MAX);
   notify();
 }
 // Ours, not the game's: a public line typed outside the lobby.
 export const PUBLIC_CHAT_LOBBY_ONLY = "Public chat works only in the lobby. Start a line with // to talk to your clan.";
+
+export function lobbyChatOverheadTextByName(name, now = Date.now()) {
+  const line = partyChat?.chat?.overheadForName?.(name, now);
+  return line ? overheadChatText(line.display, now - line.at, now) : null;
+}
 
 export function setLobbyChatSource(next) {
   next = next ?? null;
@@ -135,17 +162,37 @@ function byTime(...lists) {
   return lists.flat().sort((a, b) => a.at - b.at); // stable: equal times keep their list's order
 }
 
+export function startChatPrompt(label, onSubmit) {
+  chatPrompt = { label, onSubmit };
+  draft = "";
+  notify();
+}
+export function cancelChatPrompt() {
+  if (!chatPrompt) return false;
+  chatPrompt = null;
+  draft = "";
+  notify();
+  return true;
+}
 export function getLobbyChatSnapshot() {
+  const base = getChatSnapshot();
+  if (!chatPrompt) return base;
+  // Keyed by the draft too: outside the lobby with nothing to show the base is the one EMPTY, without the draft.
+  if (promptView?.base !== base || promptView.draft !== draft)
+    promptView = { base, draft, value: Object.freeze({ ...base, available: true, name: chatPrompt.label, maxChars: PROMPT_MAX_CHARS, draft, prompt: Object.freeze({ label: chatPrompt.label, draft }) }) };
+  return promptView.value;
+}
+function getChatSnapshot() {
   if (snapshot) return snapshot;
   const clan = getClanSnapshot();
   // The Clan stone set to "off": the clan's lines (its refusals included) are not shown.
   const clanLines = clanFilter === "off" ? [] : clan.lines.map((line) => entryOf(line, clan.name ?? ""));
   if (!source) {
-    const name = clan.members.find((member) => member.id === clan.you)?.name ?? null;
-    const heldLines = (heldChat?.getSnapshot?.().lines ?? []).map((line) => entryOf(line));
+    const name = clan.members.find((member) => member.id === clan.you)?.name ?? partyChat?.name ?? null;
+    const heldLines = (outsideChat()?.getSnapshot?.().lines ?? []).map((line) => entryOf(line));
     if (name === null && !clanLines.length && !notices.length && !heldLines.length)
       return (snapshot = tab === "all" && clanFilter === "on" ? EMPTY : Object.freeze({ ...EMPTY, tab, clanFilter }));
-    return (snapshot = Object.freeze({ ...EMPTY, available: name !== null && clan.available, name, draft, lines: Object.freeze(byTime(heldLines, clanLines, notices)), tab, clanFilter }));
+    return (snapshot = Object.freeze({ ...EMPTY, available: name !== null && (clan.available || partyChat !== null), name, draft, lines: Object.freeze(byTime(heldLines, clanLines, notices)), tab, clanFilter }));
   }
   const session = source.session?.getSnapshot?.() ?? null;
   const lines = source.chat?.getSnapshot?.().lines ?? [];
@@ -234,12 +281,30 @@ export function setLobbyChatDraft(text) {
 // Outside the lobby any other line stays typed, with a game line of ours.
 const CLAN_PREFIX = /^(?:\/\/|\/gc(?:\s+|$))/i;
 export function sendLobbyChat() {
+  if (chatPrompt) {
+    const { onSubmit } = chatPrompt;
+    const text = draft.trim();
+    cancelChatPrompt();
+    if (text) onSubmit(text);
+    return { ok: text !== "" };
+  }
   if (!getLobbyChatSnapshot().available) return { ok: false, reason: "chat_off" };
   if (draft.trim() === "") return { ok: false, reason: "empty" };
   const prefix = CLAN_PREFIX.exec(draft)?.[0];
   if (prefix !== undefined || tab === "clan") {
     const result = sendClanChat(draft.slice(prefix?.length ?? 0));
     if (result?.ok) setLobbyChatDraft("");
+    return result;
+  }
+  if (!source && partyChat) {
+    let result;
+    try {
+      result = partyChat.send(draft);
+    } catch {
+      result = { ok: false, reason: "not_sent" };
+    }
+    if (result?.ok) setLobbyChatDraft("");
+    else if (result?.reason !== "empty") partyChat.chat?.addSystemLine?.(result?.reason ?? "not_sent");
     return result;
   }
   if (!source) {
@@ -275,11 +340,12 @@ export function chatKeyStartsTyping(event) {
 // overheadTexts take it ({ text, textColor, segments?, transform?,
 // clipPath? }), or null: none, past its time, or filtered out.
 export function lobbyChatOverheadText(id, now = Date.now()) {
-  if (!source?.chat) return null;
+  const chat = source?.chat ?? partyChat?.chat;
+  if (!chat) return null;
   const own = id === null;
-  if (own) id = source.session?.getSnapshot?.().you?.id ?? null;
+  if (own) id = source ? (source.session?.getSnapshot?.().you?.id ?? null) : (chat.ownId ?? null);
   if (id === null || id === undefined) return null;
-  const line = source.chat.overheadFor(id, now);
+  const line = chat.overheadFor(id, now);
   if (!line) return null;
   return overheadChatText(line.display, now - line.at, now);
 }

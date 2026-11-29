@@ -1266,6 +1266,9 @@ export class YamaFullEncounter extends YamaEncounter {
     return true;
   }
   processPostTick(context, mechanics) {
+    // With two players, the tick each one is first dead after (the scene draws his death from it, a replay's frame
+    // as the live one). ponytail: one killed by this tick's own post-tick damage is counted a tick late.
+    if (context.players) for (const player of context.players) if (!player.alive) (this.duo().deaths ??= {})[player.id] ??= context.tick;
     if (this.full.phase === "p3") {
       // OBS (3 of 3): from his second cycle on, beat 3 is an attack and a burst ("overlay", beatClock.js); beats 0
       // and 7 stay bursts alone.
@@ -1315,13 +1318,12 @@ export class YamaFullEncounter extends YamaEncounter {
         // With two players, every other one's (the scene draws slot 0's from playerAnimation).
         ...(f.duo ? { otherPlayerAnimations: Object.fromEntries(Object.entries(f.duo.players).map(([id, mine]) => [id, mine.playerAnimation])) } : {}),
         // With two players, the others as the scene draws them (presentation.js): where each stands and walks,
-        // his look; slot 0 is the engine state's own player.
+        // his look; every player, the scene leaves out its own (presentation.js).
         ...(request.world?.getPlayers().length > 1
           ? {
               otherPlayers: request.world
                 .getPlayers()
-                .filter((player) => player.id !== "player")
-                .map((player) => ({ id: player.id, alive: player.alive, position: [...player.position], movementPath: player.movementPath.map((tile) => [...tile]), isRunning: player.isRunning, facing: player.facing, equipment: { ...player.equipment } })),
+                .map((player) => ({ id: player.id, alive: player.alive, position: [...player.position], movementPath: player.movementPath.map((tile) => [...tile]), isRunning: player.isRunning, facing: player.facing, equipment: { ...player.equipment }, hp: player.vitals.hp, maxHp: player.vitals.maxHp, activePrayer: player.activePrayer, ...(player.alive ? {} : { deathTick: f.duo?.deaths?.[player.id] ?? f.tick }) })),
             }
           : {}),
         // OBS (solo 1, ticks 274-279, cycles 29320-29469): the drawn model covers a jump of 2 or 3 tiles in the 30

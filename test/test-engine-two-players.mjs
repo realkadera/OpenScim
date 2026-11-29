@@ -25,6 +25,12 @@ const run = await runScenario(scenario, {
     context.teleportPlayer([30, 33], 0, "player:1");
     assert.deepEqual(second.position, [30, 33], "a teleport for player:1 moves him");
     assert.notDeepEqual(first.position, [30, 33], "and not slot 0");
+    // Each player's own view of the state: his place and his hitpoints, and who he is.
+    const view = engine.getStateOf("player:1");
+    assert.equal(view.localPlayerId, "player:1");
+    assert.deepEqual(view.playerPosition, second.position, "player:1's view is his place");
+    assert.equal(view.playerHP, second.vitals.hp, "and his hitpoints");
+    assert.deepEqual(engine.getState().playerPosition, first.position, "getState() is still slot 0's");
     context.setProtectionPrayer(null, "player:1");
     assert.equal(second.activePrayer, null, "a prayer for player:1 is his");
     const history = (id) => engine.withPlayer(id, () => engine.getDamageHistory());

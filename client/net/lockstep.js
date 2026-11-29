@@ -14,6 +14,14 @@
 //   run.getSnapshot()       { state: "waiting" | "running" | "ended", tick,
 //                             desynced, endReason }
 //   run.stop()              stops listening
+//   run.drain()             plays the ticks that came and are in order
+//   run.playOne()           plays the next tick if it came: true when it did
+//   run.hasTick()           whether the next tick has come and waits
+//
+// autoPlay() (true by default): play a tick as it comes; false, the ticks
+// wait for drain() (the application's own tick, which draws each one; a
+// hidden tab's ticks play as they come). onTicked(engine) after each tick
+// played.
 //
 // buildEngine(runConfig) makes the engine of a run config as a replay's
 // rebuild does (client/engine/replay.js; the config's other players are
@@ -59,7 +67,7 @@ export function runConfigOf(start) {
   };
 }
 
-export function createLockstepSession({ session, buildEngine }) {
+export function createLockstepSession({ session, buildEngine, autoPlay = () => true, onTicked = () => {} }) {
   let engine = null, runner = null, slot = null;
   let next = 1;
   let pending = new Map();
@@ -77,14 +85,22 @@ export function createLockstepSession({ session, buildEngine }) {
     if (snapshot.state !== "running" || msg.n < next) return;
     pending.set(msg.n, msg.c);
     if (pending.size > PENDING_TICKS_MAX) return update({ state: "ended", endReason: "lost_tick" });
-    while (pending.has(next)) {
-      const commands = pending.get(next).map(({ slot: from, c }) => ({ playerId: playerIdOfSlot(from), ...c }));
-      pending.delete(next);
-      runner.tick(commands);
-      if (next % HASH_EVERY_TICKS === 0) session.sendGame(buildLsHash(next, stateHash(engine)));
-      next++;
-    }
+    if (autoPlay()) drain();
+  };
+  const hasTick = () => snapshot.state === "running" && pending.has(next);
+  const playOne = () => {
+    if (!hasTick()) return false;
+    const commands = pending.get(next).map(({ slot: from, c }) => ({ playerId: playerIdOfSlot(from), ...c }));
+    pending.delete(next);
+    runner.tick(commands);
+    onTicked(engine);
+    if (next % HASH_EVERY_TICKS === 0) session.sendGame(buildLsHash(next, stateHash(engine)));
+    next++;
     update({ tick: next - 1 });
+    return true;
+  };
+  const drain = () => {
+    while (playOne());
   };
   const unsubscribe = session.onRoomEvent((event) => {
     if (event.type !== "message") return;
@@ -104,6 +120,9 @@ export function createLockstepSession({ session, buildEngine }) {
     },
     sendCommand: (command) => snapshot.state === "running" && session.sendGame(buildLsCmd(command)),
     getSnapshot: () => snapshot,
+    drain,
+    playOne,
+    hasTick,
     stop: unsubscribe,
   };
 }

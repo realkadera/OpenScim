@@ -18,11 +18,16 @@ import {
   lobbyChatOverheadText,
   sendLobbyChat,
   setLobbyChatDraft,
+  startChatPrompt,
+  cancelChatPrompt,
+  setPartyChat,
+  lobbyChatOverheadTextByName,
   setLobbyChatSource,
   subscribeLobbyChat,
   PUBLIC_CHAT_LOBBY_ONLY,
 } from "../client/net/lobbyChat.js";
 import { clan } from "../client/net/clanStore.js";
+import { createChatStore } from "../client/net/chatStore.js";
 import { createClock, fixtureBody } from "./net-fakes.mjs";
 
 // A socket that answers as the server would: welcome, joined, and every chat
@@ -327,6 +332,46 @@ assert.equal(clampDraft(5, 2), "");
   off();
   detach();
   assert.equal(getLobbyChatSnapshot().name, null);
+}
+
+// The chatbox's prompt (duoLink.js's "Enter name"): the input line asks, Enter answers the prompt and not the chat,
+// an empty Enter and Escape answer nothing.
+{
+  const answers = [];
+  startChatPrompt("Enter name", (text) => answers.push(text));
+  assert.equal(getLobbyChatSnapshot().name, "Enter name", "the input line reads the prompt");
+  assert.equal(getLobbyChatSnapshot().available, true);
+  assert.equal(getLobbyChatSnapshot(), getLobbyChatSnapshot(), "the same snapshot while nothing changes");
+  setLobbyChatDraft("Guest-Bob ");
+  assert.equal(sendLobbyChat().ok, true);
+  assert.deepEqual(answers, ["Guest-Bob"], "Enter hands the text to the prompt");
+  assert.notEqual(getLobbyChatSnapshot().name, "Enter name", "and the prompt is gone");
+  startChatPrompt("Enter name", (text) => answers.push(text));
+  assert.equal(sendLobbyChat().ok, false, "an empty Enter cancels");
+  startChatPrompt("Enter name", (text) => answers.push(text));
+  setLobbyChatDraft("x");
+  assert.equal(cancelChatPrompt(), true);
+  assert.equal(getLobbyChatSnapshot().draft, "", "Escape drops what was typed");
+  assert.deepEqual(answers, ["Guest-Bob"]);
+}
+
+// In a party of a fight (duoLink.js) the public chat outside the lobby is the party's: Enter sends there, its
+// lines are in the chatbox, a member's text is found above him by his name.
+{
+  assert.equal(getLobbyChatSource(), null, "outside the lobby");
+  const chat = createChatStore({ storage: null });
+  const sent = [];
+  setPartyChat({ chat, name: "Guest-Bob", send: (text) => (sent.push(text), { ok: true, text }) });
+  assert.equal(getLobbyChatSnapshot().available, true, "the input line is there in a party");
+  setLobbyChatDraft("hi bob");
+  assert.equal(sendLobbyChat().ok, true);
+  assert.deepEqual(sent, ["hi bob"], "Enter sends to the party");
+  chat.handle({ type: "message", msg: { t: "chat", id: 41, name: "Guest-Alice", text: "hi bob", tick: 3 } });
+  assert.ok(getLobbyChatSnapshot().lines.some((line) => line.speaker === "Guest-Alice" || JSON.stringify(line).includes("hi bob")), "its line in the chatbox");
+  assert.ok(lobbyChatOverheadTextByName("Guest-Alice"), "and above Alice");
+  assert.equal(lobbyChatOverheadTextByName("Guest-Bob"), null);
+  setPartyChat(null);
+  assert.equal(lobbyChatOverheadTextByName("Guest-Alice"), null, "none once the party is left");
 }
 
 console.log("lobbyChat passed");

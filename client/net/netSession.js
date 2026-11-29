@@ -560,7 +560,8 @@ export function createNetSession({
 
   // One chat line of either kind; both share chat on, the interval and the rids.
   const sendLine = (kind, raw) => {
-    if (kind === "clan" ? !snapshot.inClan : snapshot.state !== "joined") return { ok: false, reason: "not_joined" };
+    // "party": public chat in a fight of several, to the party (the server refuses it outside one).
+    if (kind === "clan" ? !snapshot.inClan : kind === "public" && snapshot.state !== "joined") return { ok: false, reason: "not_joined" };
     if (!snapshot.chatEnabled) return { ok: false, reason: "chat_off" };
     const prepared = prepareOutgoing(raw, snapshot.limits);
     if (!prepared.ok) return prepared;
@@ -608,6 +609,7 @@ export function createNetSession({
       return true;
     },
     sendChat: (raw) => sendLine("public", raw),
+    sendPartyChat: (raw) => sendLine("party", raw),
     sendGame: (msg) => welcomed && send(msg),
     sendClanChat: (raw) => sendLine("clan", raw),
     joinLobby() {
