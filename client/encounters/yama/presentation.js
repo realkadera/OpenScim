@@ -6,7 +6,7 @@
 // objects. Phase 3 itself has no presentation here: rendering.js holds it.
 import { yamaNpcTypeId } from "./constants.js";
 import { yamaActorId } from "./YamaEncounter.js";
-import { yamaFullKind, npcTypeIds, throneActorId, yamaClips, throneClips, spots, entranceFlames, yamaFullAudio } from "./fullFightData.js";
+import { yamaFullKind, npcTypeIds, throneActorId, yamaClips, throneClips, spots, entranceFlames, yamaFullAudio, localPlayerId } from "./fullFightData.js";
 
 // CACHE: 12153 is the throne's own sequence, 4675 and 11456 those of the
 // Judge and of a fire spell. OBS: the Judge attacks with 69 and dies with
@@ -92,6 +92,33 @@ const withEarlyPhases = (renderConfig) => ({
   createSceneObjectController: () => glyphController(renderConfig.createSceneObjectController?.()),
 });
 
+// Phase 3's bursts are each player's own (the owner's account): the scene draws this client's player's only.
+// A solo run's have no ownerId and are all drawn.
+const onlyLocalBursts = (encounter) => {
+  const bursts = encounter?.visuals?.fireballStates;
+  if (!bursts?.some((burst) => burst.ownerId !== undefined && burst.ownerId !== localPlayerId)) return encounter;
+  return { ...encounter, visuals: { ...encounter.visuals, fireballStates: bursts.filter((burst) => burst.ownerId === undefined || burst.ownerId === localPlayerId) } };
+};
+// The other players as SceneCompositor.drawRemotePlayers takes them (client/net/remotePlayers.js, which the
+// simulation may not import): a number for an id ("player:1" is 1), a move once a tick, the look as the wire
+// has it (the client's fields in snake_case) and the local player's (the engine has no other; inferred), the
+// equipment by the engine's slots, which are the wire's.
+const lookToWire = (look) => Object.fromEntries(Object.entries(look ?? {}).map(([field, value]) => [field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), value]));
+const otherPlayerRecords = (others, tick, compositor) =>
+  others
+    .filter((other) => other.alive)
+    .map((other) => ({
+      id: Number(other.id.slice("player:".length)),
+      name: `Player ${Number(other.id.slice("player:".length)) + 1}`,
+      tile: other.position,
+      steps: other.movementPath,
+      run: other.isRunning,
+      facing: other.facing,
+      lastTick: tick,
+      appearance: lookToWire(compositor?.playerAppearance),
+      equipment: other.equipment,
+    }));
+
 export const presentation = (BaseScene, packHsl, { presentationOf } = {}) => {
   const host = () => presentationOf?.("yama_p3");
   let renderConfig = null;
@@ -107,15 +134,26 @@ export const presentation = (BaseScene, packHsl, { presentationOf } = {}) => {
       scene.setEncounterRenderConfig?.(ownRenderConfig());
       // Phase 3's scene has its primary NPC from the first frame. Here he is
       // on his throne until he is challenged: no Yama in the arena before.
+      // With two players the other is drawn as the lobby draws its players (SceneCompositor.drawRemotePlayers),
+      // with a loader of his own, as LobbySceneBuilder.loadPlayer makes it.
+      const loadPlayer = scene.loadPlayer.bind(scene);
+      scene.loadPlayer = (loader, ...rest) => {
+        if (scene.compositor && loader?.objTypeLoader) scene.compositor.remotePlayerLoader = new loader.constructor(loader.objTypeLoader, loader.identKitLoader, loader.modelLoader);
+        return loadPlayer(loader, ...rest);
+      };
       const build = scene.build.bind(scene);
       scene.build = (input, ...rest) => {
         const state = input.simulationState;
         if (!state.npcs.some((npc) => npc.id === yamaActorId)) scene.compositor?.npcInstanceManager?.removeInstance("primary-npc");
         playOnPlayer(scene.compositor, state.encounter?.state?.playerAnimation);
         const shadowFlares = state.encounter?.state?.shadowFlareIds ?? [];
-        if (shadowFlares.length === 0) return build(input, ...rest);
-        const npcs = state.npcs.map((npc) => (shadowFlares.includes(npc.id) ? { ...npc, npcTypeId: shadowFlareType } : npc));
-        return build({ ...input, simulationState: { ...state, npcs } }, ...rest);
+        const npcs = shadowFlares.length === 0 ? state.npcs : state.npcs.map((npc) => (shadowFlares.includes(npc.id) ? { ...npc, npcTypeId: shadowFlareType } : npc));
+        const encounter = onlyLocalBursts(state.encounter);
+        const drawn = npcs === state.npcs && encounter === state.encounter ? input : { ...input, simulationState: { ...state, npcs, encounter } };
+        const queue = build(drawn, ...rest);
+        const others = state.encounter?.state?.otherPlayers;
+        if (others) scene.compositor?.drawRemotePlayers?.(queue, drawn, rest[0], { list: () => otherPlayerRecords(others, state.currentTick, scene.compositor) });
+        return queue;
       };
       // The throne is one NPC whose type changes (YamaFullEncounter): a drawn NPC keeps the type it was made
       // with, so it is made again (as araxxor/presentation.js does). OBS: its sequence (12154) goes on across the

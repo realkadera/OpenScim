@@ -1314,6 +1314,16 @@ export class YamaFullEncounter extends YamaEncounter {
         playerAnimation: f.playerAnimation,
         // With two players, every other one's (the scene draws slot 0's from playerAnimation).
         ...(f.duo ? { otherPlayerAnimations: Object.fromEntries(Object.entries(f.duo.players).map(([id, mine]) => [id, mine.playerAnimation])) } : {}),
+        // With two players, the others as the scene draws them (presentation.js): where each stands and walks,
+        // his look; slot 0 is the engine state's own player.
+        ...(request.world?.getPlayers().length > 1
+          ? {
+              otherPlayers: request.world
+                .getPlayers()
+                .filter((player) => player.id !== "player")
+                .map((player) => ({ id: player.id, alive: player.alive, position: [...player.position], movementPath: player.movementPath.map((tile) => [...tile]), isRunning: player.isRunning, facing: player.facing, equipment: { ...player.equipment } })),
+            }
+          : {}),
         // OBS (solo 1, ticks 274-279, cycles 29320-29469): the drawn model covers a jump of 2 or 3 tiles in the 30
         // client cycles of the jump's tick, in the stand pose under 12196. Read by the scene's path follower
         // (rendering.js, PlayerVisualTracker); null on every other tick.
