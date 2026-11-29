@@ -1497,7 +1497,9 @@ var SimulationEngine = class {
       fn(this.player());
       return;
     }
-    for (const id of order) this.withPlayer(id, () => fn(this.player()));
+    for (const id of order) {
+      if (this.worldState.actors.get(id)?.alive) this.withPlayer(id, () => fn(this.player()));
+    }
   }
   logEvent(event) {
     this.eventLog.push(event);
@@ -1916,7 +1918,8 @@ var SimulationEngine = class {
     const mechanics = this.snapshotMechanicsConfig();
     // ponytail: the encounter's hooks get slot 0's inputs only; the other
     // players' equipment slot clicks and item uses reach no hook yet.
-    const { equipmentSlotClicks, itemUses } = turns.get(player.id);
+    // A dead slot 0 (another player fights on) has no turn: no inputs.
+    const { equipmentSlotClicks, itemUses } = turns.get(player.id) ?? { equipmentSlotClicks: [], itemUses: [] };
     const inputs = {
       equipmentSlotClicks: equipmentSlotClicks,
       // Only on a tick with one, so that the inputs of every other tick stay as they were.
@@ -1930,6 +1933,7 @@ var SimulationEngine = class {
     for (const hazardDamage of this.encounter.resolveHazards(tickContext, mechanics)) {
       this.applyEnvironmentalDamage(hazardDamage, tick);
     }
+    if (this.playerSlots) this.retargetNpcsOffDeadPlayers();
     this.runNpcBand(tickContext, mechanics, npcMovements);
     // ponytail: one pass lands the hits on every player, in the combat
     // system's order; handleDamageApplied makes each hit's player active.
@@ -2645,7 +2649,8 @@ var SimulationEngine = class {
     });
     if (!this.mechanicsConfig.infiniteHealth && player.vitals.hp <= 0) {
       player.alive = false;
-      this.failedCondition = "Death";
+      // With more than one player the run goes on while one of them lives.
+      if (!this.anyPlayerAlive()) this.failedCondition = "Death";
       this.logEvent({
         tick: hit.tick,
         type: LogEventType.DEATH,
@@ -4565,7 +4570,7 @@ var SimulationEngine = class {
   }
   canAdvanceTick() {
     return (
-      this.player().alive &&
+      this.anyPlayerAlive() &&
       !this._introActive &&
       this.encounter.getOutcome().phase !== "victory"
     );
@@ -4828,7 +4833,8 @@ var SimulationEngine = class {
     });
     if (!this.mechanicsConfig.infiniteHealth && player.vitals.hp <= 0) {
       player.alive = false;
-      this.failedCondition = "Death";
+      // With more than one player the run goes on while one of them lives.
+      if (!this.anyPlayerAlive()) this.failedCondition = "Death";
       this.logEvent({
         tick: tick,
         type: LogEventType.DEATH,
@@ -4873,18 +4879,43 @@ var SimulationEngine = class {
   isPlayerPrayingAgainst(attackType) {
     return isCorrectProtectionPrayer(attackType, this.player().activePrayer);
   }
+  // A failed run ends for every player.
   failRun(failedCondition, tick) {
-    this.player().alive = false;
+    for (const player of this.allPlayers()) player.alive = false;
     this.failedCondition = failedCondition;
     this.logEvent({
       tick: tick,
       type: LogEventType.DEATH,
       cause: failedCondition,
     });
-    this.tickEvents.emit({
-      type: "actor_died",
-      actorId: this.player().id,
-    });
+    for (const player of this.allPlayers()) {
+      this.tickEvents.emit({
+        type: "actor_died",
+        actorId: player.id,
+      });
+    }
+  }
+  // Every player of the run, slot 0 first.
+  allPlayers() {
+    return this.playerSlots ? [...this.playerSlots.keys()].map((id) => this.worldState.actors.get(id)).filter(Boolean) : [this.player()];
+  }
+  anyPlayerAlive() {
+    return this.allPlayers().some((player) => player.alive);
+  }
+  // A player who dies leaves the fight to the others (owner's account, Yama
+  // duo; WIKI Yama: sent back to the Voice of Yama): an NPC that had him as
+  // its target takes the first living player, slot 0 first.
+  retargetNpcsOffDeadPlayers() {
+    const living = this.allPlayers().filter((player) => player.alive);
+    if (living.length === 0) {
+      return;
+    }
+    for (const npc of this.worldState.getNpcs()) {
+      const target = npc.combat?.targetId == null ? undefined : this.worldState.actors.get(npc.combat.targetId);
+      if (target?.kind === "player" && !target.alive) {
+        npc.combat.targetId = living[0].id;
+      }
+    }
   }
   syncVitalsToStats() {
     const player = this.player();
