@@ -36,7 +36,7 @@ import {
   slotTicks, yamaWalk, autoWindupTicks, earlyAutoDamage, earlyMeleePrayerReduction,
   earlyRangedMagicPrayerReduction, autoPoison, phaseEndHp, p2SpecialLines, glyphSpots, glyphProtectionTicks, glyphRelightTicks, glyphFireDamage, glyphShadowDrain,
   otherElement, elementOfStyle, p1Special, p1Burn, shadowStomp, meteor, meteorDamage, earlyFlares, streaks, streakHit, waves,
-  transitionTeleportTicks, glyphFadeTicks, judgeArrivalTile, judgeTile, stoneRows, startPlatform, judgePlatform, fireSpells,
+  transitionTeleportTicks, glyphFadeTicks, judgeArrivalTile, judgeTile, duoRoomOffsetX, stoneRows, startPlatform, judgePlatform, fireSpells,
   judgeTiming, judgeFireball, cavernShake, judgeDeath, returnTiles, spots, sounds, waveSoundTiles, playerSeqs, stoneJump, landOf, judgeRiseTicks, jumpMove, jumpMoveSteps, streakTiles, isStreakWarning,
   createSlotPlan, nextSlotBlock,
   throneChallengeCycles, inRect, earlyFight, contractEarlyFight, forfeitBreathEarlyFight,
@@ -193,13 +193,16 @@ export class YamaFullEncounter extends YamaEncounter {
     const walkableTiles = new Set([...arena.walkableTiles].filter((tile) => !isYamaSealedRow(Number(tile.slice(tile.indexOf(",") + 1)))));
     // The platforms are the tiles of their squares that the map leaves open (a cross and a diamond).
     const open = (x, y) => !arena.collisionMap || !arena.collisionMap.hasFlag(x, y, CollisionFlag.FLOOR_BLOCKED | CollisionFlag.OBJECT);
-    for (const rect of [startPlatform, judgePlatform])
-      for (let x = rect.minX; x <= rect.maxX; x++) for (let y = rect.minY; y <= rect.maxY; y++) if (open(x, y)) walkableTiles.add(key([x, y]));
-    for (const row of stoneRows) for (const x of row.xs) walkableTiles.add(key([x, row.y]));
+    // The second player of a duo has the same room 50 tiles east (duoRoomOffsetX).
+    for (const offset of [0, duoRoomOffsetX]) {
+      for (const rect of [startPlatform, judgePlatform])
+        for (let x = rect.minX + offset; x <= rect.maxX + offset; x++) for (let y = rect.minY; y <= rect.maxY; y++) if (open(x, y)) walkableTiles.add(key([x, y]));
+      for (const row of stoneRows) for (const x of row.xs) walkableTiles.add(key([x + offset, row.y]));
+    }
     if (!arena.bounds) return { ...arena, walkableTiles };
     // The player's steps are kept within the bounds. The waves are not drawn or dealt by them: their diamond
     // (shadowWaves.js) is the arena's.
-    const bounds = { ...arena.bounds, minX: Math.min(arena.bounds.minX, judgePlatform.minX), maxY: Math.max(arena.bounds.maxY, judgePlatform.maxY) };
+    const bounds = { ...arena.bounds, minX: Math.min(arena.bounds.minX, judgePlatform.minX), maxX: Math.max(arena.bounds.maxX, judgePlatform.maxX + duoRoomOffsetX), maxY: Math.max(arena.bounds.maxY, judgePlatform.maxY) };
     return { ...arena, walkableTiles, bounds: { ...bounds, width: bounds.maxX - bounds.minX + 1, height: bounds.maxY - bounds.minY + 1 } };
   }
   createNpcs() {
@@ -218,17 +221,21 @@ export class YamaFullEncounter extends YamaEncounter {
       ...(contractRules.onPlayerDamageTaken && { onPlayerDamageTaken: whileHeld(contractRules.onPlayerDamageTaken) }),
       // WIKI: the Judge prays against two styles: ranged always, and melee until a magic hit, then magic until a melee one.
       isPlayerAttackProtected: (style, target) =>
-        target.id === judgeActorId && (style === "range" || style === (this.full.judge?.magicProtection ? "magic" : "melee")),
+        this.isJudge(target.id) && (style === "range" || style === (this.judgeHost(target.id)?.judge?.magicProtection ? "magic" : "melee")),
       // inferred: he cannot die before phase 3. OBS: 7 of 7 kills went through every phase; the wiki's "not a
       // hard cap" lets him go below a phase's mark before it ends, not skip it. Every hit of the player's on him
       // comes here: his own, his thrall's, a recoil, a poison or burn he set.
-      playerDamageOnNpc: (damage, { target }) => (target.id === yamaActorId && this.full.phase !== "p3" ? Math.min(damage, target.vitals.hp - 1) : damage),
+      playerDamageOnNpc: (damage, { target }) => {
+        if (target.id === yamaActorId && this.full.phase !== "p3") return Math.min(damage, target.vitals.hp - 1);
+        if (this.isJudge(target.id)) this.shareJudgeDamage(target, damage);
+        return damage;
+      },
       // The same at launch, which the experience and the XP drop are given from (as the Alchemical Hydra's shield).
       predictPlayerDamageOnNpc: (damage, { target }) => (target.id === yamaActorId && this.full.phase !== "p3" ? Math.min(damage, Math.max(0, target.vitals.hp - 1)) : damage),
     };
   }
   duo() {
-    return (this.full.duo ??= { streams: {}, players: {} });
+    return (this.full.duo ??= { streams: {}, players: {}, rooms: {}, judgeActors: {} });
   }
   // What the fight keeps of one player: slot 0's (and a solo run's) is `this.full` itself; another's is his own.
   mine(player) {
@@ -423,7 +430,7 @@ export class YamaFullEncounter extends YamaEncounter {
     if (f.phase === "p3") return super.moveNpc(npc, context, mechanics);
     const tick = context.tick;
     // A fire spell walks a tile south a tick, drawn smoothly (fireSpells); it is gone before it would leave y 22.
-    const spell = f.spells.find((candidate) => candidate.id === npc.id);
+    const spell = this.allSpells().find((candidate) => candidate.id === npc.id);
     if (spell) return tick - spell.spawnTick >= fireSpells.waitTicks ? [{ npcId: npc.id, path: [[npc.position[0], npc.position[1] - 1]] }] : [];
     if (npc.id !== yamaActorId || !fighting(f.phase) || f.windup || !canNpcActAtTick(npc, tick)) return [];
     // He comes to melee a player who has not attacked him this phase or last attacked him with melee, and walks
@@ -440,10 +447,11 @@ export class YamaFullEncounter extends YamaEncounter {
     if (attack.targetId === yamaActorId && (!context.players || attack.sourceId === context.world.getNpc(yamaActorId)?.combat.targetId)) f.lastPlayerStyle = attack.attackType;
     // OBS: the Judge's prayers change as the attack starts; the attack was judged unprotected before this
     // (playerAttack/launch.js), so it still lands.
-    if (!f.judge || attack.targetId !== judgeActorId || (attack.attackType !== "magic" && attack.attackType !== "melee")) return;
-    f.judge.magicProtection = attack.attackType === "magic";
-    const actor = context.world.getNpc(judgeActorId);
-    if (actor) actor.overheadPrayers = ["range", f.judge.magicProtection ? "magic" : "melee"];
+    const judge = this.isJudge(attack.targetId) ? this.judgeHost(attack.targetId)?.judge : null;
+    if (!judge || (attack.attackType !== "magic" && attack.attackType !== "melee")) return;
+    judge.magicProtection = attack.attackType === "magic";
+    const actor = context.world.getNpc(attack.targetId);
+    if (actor) actor.overheadPrayers = ["range", judge.magicProtection ? "magic" : "melee"];
   }
   processNpcTick(npc, context, mechanics) {
     if (this.full.phase === "p3") return super.processNpcTick(npc, context, mechanics);
@@ -740,9 +748,11 @@ export class YamaFullEncounter extends YamaEncounter {
         for (const target of targets) damages.push({ baseDamage: cavernShake.damage, attackType: "typeless", source: "Cavern", noBlockAnimation: true, ...toPlayer(context, target) }); // OBS: no block, 8 of 8 in the two solo kills
         return;
       case "judgeGone":
-        for (const id of [judgeActorId, ...f.spells.map((spell) => spell.id)]) if (context.world.getNpc(id)) context.despawnNpc(id);
+        for (const id of [judgeActorId, ...Object.keys(f.duo?.judgeActors ?? {}).filter((id) => id !== judgeActorId), ...this.allSpells().map((spell) => spell.id)]) if (context.world.getNpc(id)) context.despawnNpc(id);
         f.spells = [];
         f.fireballs = [];
+        for (const host of Object.values(f.duo?.rooms ?? {})) Object.assign(host, { spells: [], fireballs: [] });
+        if (f.duo) f.duo.judgeActors = {};
         // WIKI, OBS: he stands in the middle of the arena again.
         if (boss) {
           boss.position = [...yamaBasePosition];
@@ -944,30 +954,97 @@ export class YamaFullEncounter extends YamaEncounter {
     this.restoreRunOfAll(context);
     this.state.run.waveConfig = { ...this.state.run.waveConfig, startDelay: never };
     if (context.world.getNpc(meteorActorId)) context.despawnNpc(meteorActorId);
-    context.teleportPlayer(judgeArrivalTile, north);
+    // Each player to his own room (duoRoomOffsetX); a dead one stays where he fell.
+    const rooms = this.judgeRooms(context).filter((room) => !context.players || room.player?.alive);
+    for (const room of rooms) context.teleportPlayer([judgeArrivalTile[0] + room.offset, judgeArrivalTile[1]], north, ...this.idArgument(context, room.player));
     f.judgeRiseUntil = tick + judgeRiseTicks;
     this.animateAll(context, playerSeqs.rise, tick);
     this.visual(context, { graphics: this.playerIds(context).map((actorId) => ({ spotAnimId: spots.playerTeleport, actorId, delayCycles: 0, height: 638 })), sounds: sounds.teleport }); // OBS: the height
-    context.spawnNpc(propActor({
-      id: judgeActorId, npcTypeId: npcTypeIds.judge, size: 3, position: judgeTile, tick, hp: 400, // TABLE; WIKI: 400
-      extra: {
-        untargetable: false, blocksNpcMovement: true, passThruNpcs: false, overheadPrayers: ["range", "melee"],
-        // WIKI: "Attacks made on the judge always land as both successful and maximum hits."
-        formulaStats: { ...getMonsterFormulaStats(npcTypeIds.judge), alwaysMaximumPlayerHit: true, alwaysAccuratePlayerHit: true },
-      },
-    }));
-    f.judge = { nextAttackTick: tick + this.early.judgeTiming.firstAttackTicks, attacks: 0, magicProtection: false };
+    for (const room of rooms) {
+      const actor = propActor({
+        id: room.actorId, npcTypeId: npcTypeIds.judge, size: 3, position: [judgeTile[0] + room.offset, judgeTile[1]], tick, hp: 400, // TABLE; WIKI: 400
+        extra: {
+          untargetable: false, blocksNpcMovement: true, passThruNpcs: false, overheadPrayers: ["range", "melee"],
+          // WIKI: "Attacks made on the judge always land as both successful and maximum hits."
+          formulaStats: { ...getMonsterFormulaStats(npcTypeIds.judge), alwaysMaximumPlayerHit: true, alwaysAccuratePlayerHit: true },
+        },
+      });
+      context.spawnNpc(actor);
+      room.host.judge = { nextAttackTick: tick + this.early.judgeTiming.firstAttackTicks, attacks: 0, magicProtection: false };
+      if (context.players) this.duo().judgeActors[room.actorId] = actor;
+    }
+  }
+  // The Judge's rooms, one a player: slot 0's (and a solo run's) is the solo fight's, its Judge, spells and fireballs
+  // on this.full; another player's is the same room 50 tiles east (duoRoomOffsetX), its own in this.full.duo.rooms,
+  // with streams of its own for the Judge's lanes and fireball tiles.
+  judgeRooms(context) {
+    const f = this.full;
+    const first = { player: context.players ? context.world.actors.get("player") : context.world.getPlayer(), host: f, actorId: judgeActorId, offset: 0, lanes: f.random, tiles: f.random };
+    if (!context.players) return [first];
+    return [
+      first,
+      ...context.players
+        .filter((player) => player.id !== "player")
+        .map((player) => ({
+          player,
+          host: (this.duo().rooms[player.id] ??= { actorId: this.judgeIdOf(player), judge: null, spells: [], fireballs: [] }),
+          actorId: this.judgeIdOf(player),
+          offset: this.roomOffset(player),
+          lanes: this.duoStream("lanes", player, f.random),
+          tiles: this.duoStream("judgeTiles", player, f.random),
+        })),
+    ];
+  }
+  roomOffset(player) {
+    return !player || player.id === "player" ? 0 : duoRoomOffsetX * slotOf(player.id);
+  }
+  judgeIdOf(player) {
+    return !player || player.id === "player" ? judgeActorId : `${judgeActorId}:${slotOf(player.id)}`;
+  }
+  isJudge(actorId) {
+    return actorId === judgeActorId || (typeof actorId === "string" && actorId.startsWith(`${judgeActorId}:`));
+  }
+  // Where a Judge's state is: slot 0's on this.full, another's in his room.
+  judgeHost(actorId) {
+    return actorId === judgeActorId ? this.full : Object.values(this.full.duo?.rooms ?? {}).find((host) => host.actorId === actorId);
+  }
+  allSpells() {
+    return [...this.full.spells, ...Object.values(this.full.duo?.rooms ?? {}).flatMap((host) => host.spells)];
+  }
+  // The player's id last, for the engine's hooks, with two players; nothing in a solo run.
+  idArgument(context, player) {
+    return context.players && player ? [player.id] : [];
+  }
+  // OBS (three visits added up): the two Judges of a duo have one pool of hitpoints, 400 between them (212 + 188,
+  // 224 + 176, 224 + 176): a hit on one takes as much from the other.
+  shareJudgeDamage(target, damage) {
+    const actors = this.full.duo?.judgeActors;
+    if (!actors) return;
+    const dealt = Math.min(damage, target.vitals.hp);
+    for (const actor of Object.values(actors)) {
+      if (actor === target || !actor.alive) continue;
+      actor.vitals.hp = Math.max(0, actor.vitals.hp - dealt);
+      if (actor.vitals.hp === 0) actor.untargetable = true;
+    }
   }
   stepJudge(context, damages) {
+    // inferred: the cavern shakes on the attacks of one Judge, for both rooms (it hits each player, runEffect "shake").
+    let shakes = true;
+    for (const room of this.judgeRooms(context)) {
+      if (!room.host.judge || !room.player?.alive) continue;
+      this.stepJudgeRoom(context, damages, room, shakes);
+      shakes = false;
+    }
+  }
+  stepJudgeRoom(context, damages, room, shakes) {
     const f = this.full;
-    const judge = f.judge;
-    if (!judge) return;
+    const host = room.host;
+    const judge = host.judge;
     const tick = context.tick;
-    const player = context.world.getPlayer();
-    if (!player?.alive) return;
+    const player = room.player;
     // The spells walk south in their turns (moveNpc). Here, before anyone moves, the tiles are those the last tick
     // ended on: one that ended on the player's tile, or passed him, burns him now and walks on (fireSpells).
-    f.spells = f.spells.filter((spell) => {
+    host.spells = host.spells.filter((spell) => {
       if (tick - spell.spawnTick >= fireSpells.lifeTicks) {
         context.despawnNpc(spell.id);
         return false;
@@ -977,58 +1054,61 @@ export class YamaFullEncounter extends YamaEncounter {
       // inferred: once a spell, and no prayer answers it (the recording's players prayed none).
       if (met && !spell.spent) {
         spell.spent = true;
-        damages.push({ baseDamage: fireSpells.damage, attackType: "typeless", source: "Fire spell" });
-        this.visual(context, { graphics: [{ spotAnimId: spots.fireSpellHit, actorId: "player", delayCycles: 0 }] });
+        damages.push({ baseDamage: fireSpells.damage, attackType: "typeless", source: "Fire spell", ...toPlayer(context, player) });
+        this.visual(context, { graphics: [{ spotAnimId: spots.fireSpellHit, actorId: player.id, delayCycles: 0 }] });
       }
       return true;
     });
-    f.fireballs = f.fireballs.filter((fireball) => {
+    host.fireballs = host.fireballs.filter((fireball) => {
       if (fireball.landTick > tick) return true;
-      if (sameTile(player.position, fireball.tile)) damages.push({ baseDamage: this.early.judgeFireball.damage, attackType: "typeless", source: "Judge of Yama" }); // ponytail: one under the Judge does not hurt him (WIKI: 13 to 18)
+      if (sameTile(player.position, fireball.tile)) damages.push({ baseDamage: this.early.judgeFireball.damage, attackType: "typeless", source: "Judge of Yama", ...toPlayer(context, player) }); // ponytail: one under the Judge does not hurt him (WIKI: 13 to 18)
       return false;
     });
-    const actor = context.world.getNpc(judgeActorId);
+    const actor = context.world.getNpc(room.actorId);
     if (actor?.alive) faceActorToward(actor, player); // OBS: he turns to the player every tick (29 and 36 facings, solo 1 and 2)
     if (!actor?.alive || tick < judge.nextAttackTick) return;
     judge.attacks += 1;
-    const animations = [{ actorId: judgeActorId, clipId: "attack", delayCycles: 0 }];
+    const animations = [{ actorId: room.actorId, clipId: "attack", delayCycles: 0 }];
     // The player's tile is still the one the last tick ended on (judgeTiming, judgeFireball).
     if (judge.attacks > this.early.judgeTiming.spellAttacks && player.position[1] >= judgeFireball.fromY) {
-      const tiles = this.judgeFireballTiles(player.position);
-      for (const tile of tiles) f.fireballs.push({ tile, landTick: tick + judgeFireball.flightTicks });
+      const tiles = this.judgeFireballTiles(player.position, room);
+      for (const tile of tiles) host.fireballs.push({ tile, landTick: tick + judgeFireball.flightTicks });
+      const source = [judgeFireball.source[0] + room.offset, judgeFireball.source[1]];
       this.visual(context, {
         animations,
         graphics: tiles.flatMap((tile) => [{ spotAnimId: spots.judgeFireballMark, position: tile, delayCycles: 30 }, { spotAnimId: spots.judgeFireballLanding, position: tile, delayCycles: 120 }]), // OBS
-        projectiles: tiles.map((tile) => ({ spotAnimId: spots.judgeFireball, sourcePosition: judgeFireball.source, target: { kind: "tile", position: tile }, startDelayCycles: 0, endDelayCycles: 120, slope: 30, startOffset: 128, startHeight: 345, endHeight: 0 })), // OBS
+        projectiles: tiles.map((tile) => ({ spotAnimId: spots.judgeFireball, sourcePosition: source, target: { kind: "tile", position: tile }, startDelayCycles: 0, endDelayCycles: 120, slope: 30, startOffset: 128, startHeight: 345, endHeight: 0 })), // OBS
         sounds: sounds.judgeFireball,
       });
       judge.nextAttackTick = tick + this.early.judgeTiming.fireballGapTicks;
     } else {
-      const lanes = new Set(Array.from({ length: this.early.judgeTiming.lanesPerAttack }, () => fireSpells.lanes[Math.floor(f.random() * fireSpells.lanes.length)]));
+      const lanes = new Set(Array.from({ length: this.early.judgeTiming.lanesPerAttack }, () => fireSpells.lanes[Math.floor(room.lanes() * fireSpells.lanes.length)]));
       for (const x of lanes) {
         const id = `yama-fire-spell-${f.spellCount++}`;
-        context.spawnNpc(propActor({ id, npcTypeId: npcTypeIds.fireSpell, size: 1, position: [x, fireSpells.startY], tick })); // ponytail: cannot be put out with a water spell
-        f.spells.push({ id, spawnTick: tick });
+        context.spawnNpc(propActor({ id, npcTypeId: npcTypeIds.fireSpell, size: 1, position: [x + room.offset, fireSpells.startY], tick })); // ponytail: cannot be put out with a water spell
+        host.spells.push({ id, spawnTick: tick });
       }
       this.visual(context, { animations });
       judge.nextAttackTick = tick + this.early.judgeTiming.spellGapTicks;
     }
-    if (cavernShake.attacks.includes(judge.attacks)) {
+    if (shakes && cavernShake.attacks.includes(judge.attacks)) {
       this.schedule(tick + cavernShake.delayTicks, { type: "shake" });
       this.hear(context, sounds.cavernShake);
     }
   }
   // The tiles of one fireball attack: the player's, then under a contract (judgeFireball.perAttack) one drawn
-  // within 2 tiles of it on his platform, not his own (OBS, FB); on the last stone, his tile again.
-  judgeFireballTiles(position) {
+  // within 2 tiles of it on his platform, not his own (OBS, FB); on the last stone, his tile again. `room`: the
+  // room's offset and stream (judgeRooms); none, slot 0's.
+  judgeFireballTiles(position, room = { offset: 0, tiles: this.full.random }) {
+    const onPlatform = (tile) => inRect([tile[0] - room.offset, tile[1]], judgePlatform);
     const tiles = [[...position]];
     while (tiles.length < this.early.judgeFireball.perAttack) {
-      if (!inRect(position, judgePlatform)) {
+      if (!onPlatform(position)) {
         tiles.push([...position]);
         continue;
       }
-      const tile = [position[0] + Math.floor(this.full.random() * 5) - 2, position[1] + Math.floor(this.full.random() * 5) - 2];
-      if (inRect(tile, judgePlatform) && !tiles.some((other) => sameTile(other, tile))) tiles.push(tile);
+      const tile = [position[0] + Math.floor(room.tiles() * 5) - 2, position[1] + Math.floor(room.tiles() * 5) - 2];
+      if (onPlatform(tile) && !tiles.some((other) => sameTile(other, tile))) tiles.push(tile);
     }
     return tiles;
   }
@@ -1047,8 +1127,11 @@ export class YamaFullEncounter extends YamaEncounter {
       this.schedule(defeat.tick + yamaDeath.lineTicks, { type: "defeatLine" });
       return;
     }
-    if (defeat.npcId !== judgeActorId) return super.onNpcDefeated(defeat, context, completionOwnership);
+    if (!this.isJudge(defeat.npcId)) return super.onNpcDefeated(defeat, context, completionOwnership);
     if (!f.phase.startsWith("judge") || f.phase.endsWith("-end")) return;
+    // The pool is empty (shareJudgeDamage): the other room's Judge goes too (inferred: at once; neither player sees
+    // the other's room).
+    for (const id of Object.keys(f.duo?.judgeActors ?? {})) if (id !== defeat.npcId && context.world.getNpc(id)) context.despawnNpc(id);
     f.phase = `${f.phase}-end`;
     f.pending = [];
     this.hear(context, sounds.judgeDies);
@@ -1066,8 +1149,14 @@ export class YamaFullEncounter extends YamaEncounter {
     const boss = context.world.getNpc(yamaActorId);
     const second = f.phase === "judge2-end";
     f.judge = null;
+    for (const host of Object.values(f.duo?.rooms ?? {})) host.judge = null;
     boss.untargetable = false;
-    context.teleportPlayer(returnTiles[Math.floor(f.random() * returnTiles.length)], north);
+    // OBS: each lands on a tile of his own (returnTiles), slot 0's drawn first.
+    for (const room of this.judgeRooms(context)) {
+      if (context.players && !room.player?.alive) continue;
+      const random = room.offset === 0 ? f.random : this.duoStream("returnTile", room.player, f.random);
+      context.teleportPlayer(returnTiles[Math.floor(random() * returnTiles.length)], north, ...this.idArgument(context, room.player));
+    }
     this.animateAll(context, playerSeqs.rise, tick);
     this.visual(context, { graphics: this.playerIds(context).map((actorId) => ({ spotAnimId: spots.playerTeleport, actorId, delayCycles: 0, height: 638 })), sounds: sounds.teleport });
     this.pickAggro(context, boss);
@@ -1120,17 +1209,22 @@ export class YamaFullEncounter extends YamaEncounter {
     else if (!player.attackTarget) return hold();
     mine.lastTargetTile = targetTile ? [...targetTile] : null;
     if (f.phase !== "p3" && f.tick < mine.rootedUntil) return hold();
-    const onJudgeSide = player.position[0] < 14;
+    // His room is his slot's (duoRoomOffsetX); the stones and platforms below are those of slot 0's.
+    const offset = this.roomOffset(player);
+    const local = (tile) => [tile[0] - offset, tile[1]];
+    const judgeSide = (x) => (offset === 0 ? x < 14 : x >= offset && x - offset < 14);
+    const onJudgeSide = judgeSide(player.position[0]);
     // A tile clicked on the other side (the interface keeps the last click over a teleport) is not walked to.
-    const target = player.attackTarget === judgeActorId ? judgeTile : targetTile;
-    if (!target || target[0] < 14 !== onJudgeSide) return player.attackTarget ? undefined : hold();
+    const target = player.attackTarget === this.judgeIdOf(player) ? [judgeTile[0] + offset, judgeTile[1]] : targetTile;
+    if (!target || judgeSide(target[0]) !== onJudgeSide) return player.attackTarget ? undefined : hold();
     if (!onJudgeSide) return undefined;
     if (f.tick < f.judgeRiseUntil) return hold();
     // A clicked stone in reach: he jumps onto it (stoneJump). Otherwise he walks on his own platform, or off the
     // first or last stone onto the one beside it (landOf); the lava, a stone out of reach, or the Judge from the
     // stones keep him where he is (he still attacks what is in range).
-    const next = player.attackTarget ? null : stoneJump(player.position, target);
-    if (!next) return landOf(player.position) !== null && landOf(player.position) === landOf(target) ? undefined : hold();
+    const stone = player.attackTarget ? null : stoneJump(local(player.position), local(target));
+    if (!stone) return landOf(local(player.position)) !== null && landOf(local(player.position)) === landOf(local(target)) ? undefined : hold();
+    const next = [stone[0] + offset, stone[1]];
     const [dx, dy] = [next[0] - player.position[0], next[1] - player.position[1]];
     // OBS (solo 1, ticks 274-279): he turns to the stone he jumps to (o 1024, then towards 919 for [7, 31] to
     // [6, 34]): the angle of the jump, 0 south, 512 west, 1024 north.

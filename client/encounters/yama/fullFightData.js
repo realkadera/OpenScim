@@ -191,6 +191,11 @@ export const transitionTeleportTicks = 6;
 export const glyphFadeTicks = 2;
 export const judgeArrivalTile = [7, 29];
 export const judgeTile = [6, 50];
+// OBS (five duo kills, 10 of 10 visits): the second player of a duo lands on
+// [57, 29] as the first lands on [7, 29], and fights his own Judge there: the
+// same room 50 tiles east, in the same map square (its stones and platforms
+// those of the first, x 54 to 60), which neither sees of the other.
+export const duoRoomOffsetX = 50;
 // OBS (object 56246, "Stone"): the rows of stones across the lava, south to
 // north. A jump takes one tick.
 export const stoneRows = [
