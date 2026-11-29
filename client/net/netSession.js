@@ -62,6 +62,11 @@
 //                                rate of messages would not take it). The
 //                                server is the authority: what it refuses
 //                                comes back as chat_rejected.
+//   session.sendGame(msg)        a party or lockstep message, built by
+//                                protocol.js (buildPartyTravel, buildLsCmd...):
+//                                sent once welcomed, as the rate allows; true
+//                                when sent. What the server sends of a party
+//                                or a run comes to onRoomEvent like the rest.
 //   session.sendClanChat(raw)    one clan chat line, the same way: sent while
 //                                in the clan ("not_joined" before clan_joined),
 //                                with the same chat on, the same interval
@@ -603,6 +608,7 @@ export function createNetSession({
       return true;
     },
     sendChat: (raw) => sendLine("public", raw),
+    sendGame: (msg) => welcomed && send(msg),
     sendClanChat: (raw) => sendLine("clan", raw),
     joinLobby() {
       lobbyWanted = true;
