@@ -48,6 +48,27 @@ function deriveFireballSeed(seed) {
   const random = createSeededRandom(seed ^ 3287234336);
   return Math.floor(random() * 4294967296) >>> 0;
 }
+// The state of the fireball bursts: the fight's, or (Yama duo) one player's.
+function createFireballState(fireballSeed) {
+  return {
+    seed: fireballSeed,
+    // Fireball id -> the centre of its impact: the player's tile in the
+    // post-tick before the fireball's start tick. A scheduled fireball
+    // without an entry never started.
+    startPositions: new Map(),
+    pendingSpawnEvents: [],
+    impactDealt: new Set(),
+    impactEmitted: new Set(),
+    explosionDealt: new Set(),
+    registeredIds: new Set(),
+    burstShapes: new Map(),
+    perfectDodgeTriggered: new Set(),
+    shadowWaveImmunityTick: null,
+    manual: new Map(),
+    manualNextId: 0,
+    manualBurstCount: 0,
+  };
+}
 function createYamaEncounterState(config, seeding) {
   const seeds = seeding.source === "reset" ? seeding.seeds : undefined;
   const encounterSeed =
@@ -86,24 +107,7 @@ function createYamaEncounterState(config, seeding) {
       // snapshot, and `openingStyle` in Yama's own state.
       openingStyleSeed: openingStyle,
     },
-    fireballs: {
-      seed: fireballSeed,
-      // Fireball id -> the centre of its impact: the player's tile in the
-      // post-tick before the fireball's start tick. A scheduled fireball
-      // without an entry never started.
-      startPositions: new Map(),
-      pendingSpawnEvents: [],
-      impactDealt: new Set(),
-      impactEmitted: new Set(),
-      explosionDealt: new Set(),
-      registeredIds: new Set(),
-      burstShapes: new Map(),
-      perfectDodgeTriggered: new Set(),
-      shadowWaveImmunityTick: null,
-      manual: new Map(),
-      manualNextId: 0,
-      manualBurstCount: 0,
-    },
+    fireballs: createFireballState(fireballSeed),
     voidFlares: {
       seed: voidFlareSeed,
       spawnIndex: voidFlareSeed % voidFlareSpawnTiles.length,
@@ -454,7 +458,7 @@ var YamaEncounter = class {
       const [x, y] = player ? player.position : context.playerPos;
       if (
         mechanics.waves &&
-        context.tick !== this.state.fireballs.shadowWaveImmunityTick &&
+        context.tick !== this.fireballStateOf(context, player).shadowWaveImmunityTick &&
         isPlayerOnYamaWave(x, y, context.tick, this.state.run.waveConfig)
       ) {
         this.waveHit(context, damages, player);
@@ -467,11 +471,25 @@ var YamaEncounter = class {
         damages.push(...this.npcDefinitions.resolveLocalEffects(npc, definitionContext));
       }
     }
-    this.fireballRuntime.resolveHazards(this.state.fireballs, context, {
-      mechanics: mechanics,
-      damages: damages,
-    });
+    for (const slot of this.fireballSlots(context)) {
+      this.fireballRuntime.resolveHazards(slot.fireballs, context, {
+        mechanics: mechanics,
+        damages: damages,
+        owner: slot.owner,
+      });
+    }
     return damages;
+  }
+  // The bursts' states and whose they are: the fight's own, on the only player (the whole fight gives each of two
+  // players his own, YamaFullEncounter.js).
+  fireballSlots() {
+    return [{ fireballs: this.state.fireballs, owner: undefined }];
+  }
+  fireballStateOf() {
+    return this.state.fireballs;
+  }
+  fireballStateList() {
+    return [this.state.fireballs];
   }
   // A wave touches the player (the whole fight, YamaFullEncounter.js, has its own).
   waveHit(context, damages) {
@@ -527,14 +545,16 @@ var YamaEncounter = class {
     if (mechanics.waves) {
       this.emitWaveActivated(context);
     }
-    if (
-      this.fireballRuntime.processPostTick(this.state.fireballs, context, {
+    // The snap of a burst is his: the first state's says whether one started.
+    const snaps = this.fireballSlots(context).map((slot) =>
+      this.fireballRuntime.processPostTick(slot.fireballs, context, {
         beatInfo: beatInfo,
         didPlanMelee: bossState?.didPlanMelee === true,
         mechanics: mechanics,
-      }) &&
-      boss
-    ) {
+        owner: slot.owner,
+      }),
+    );
+    if (snaps[0] && boss) {
       recordFireballAsLatestAttack(boss, context.tick);
     }
     this.voidFlareCoordinator.processPostTick(this.state.voidFlares, context, {
@@ -577,19 +597,22 @@ var YamaEncounter = class {
         waveConfig: this.state.run.waveConfig,
         attackPattern: this.resolvedConfig.attackPattern,
       },
-      visuals: this.fireballRuntime.buildVisuals(this.state.fireballs, {
-        tick: request.tick,
-        defeated: this.state.lifecycle.defeated,
-        mechanics: request.mechanics,
-      }),
+      visuals: this.buildFireballVisuals(request),
     };
+  }
+  buildFireballVisuals(request) {
+    return this.fireballRuntime.buildVisuals(this.state.fireballs, {
+      tick: request.tick,
+      defeated: this.state.lifecycle.defeated,
+      mechanics: request.mechanics,
+    });
   }
   onNpcDefeated(defeat, context, completionOwnership) {
     if (defeat.npcId !== yamaActorId || this.state.lifecycle.defeated) {
       return;
     }
     this.state.lifecycle.defeated = true;
-    this.fireballRuntime.clearFireballs(this.state.fireballs);
+    for (const fireballs of this.fireballStateList()) this.fireballRuntime.clearFireballs(fireballs);
     this.voidFlareCoordinator.clearFlares(this.state.voidFlares, context, defeat.tick);
     context.world.removePendingHitsFromSource(yamaActorId);
     this.emitDefeatLine(context);
@@ -739,4 +762,4 @@ var YamaEncounter = class {
     };
   }
 };
-export { YamaEncounter, createYamaActor, isPlayerOnYamaWave, yamaActorId, yamaPursuitMovement };
+export { YamaEncounter, createYamaActor, createFireballState, isPlayerOnYamaWave, yamaActorId, yamaPursuitMovement };

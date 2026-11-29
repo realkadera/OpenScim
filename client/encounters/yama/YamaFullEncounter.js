@@ -29,7 +29,7 @@ import { buildYamaControls } from "./controls.js";
 import { healNpc, faceActorToward } from "../shared/npcHelpers.js";
 import { createYamaAttackPolicyState, getYamaState, buildYamaAttack } from "./boss.js";
 import { voidFlareNpcDefinition, destroyVoidFlare, getExplosionHeal } from "./voidFlares.js";
-import { YamaEncounter, createYamaActor, isPlayerOnYamaWave, yamaActorId, yamaPursuitMovement } from "./YamaEncounter.js";
+import { YamaEncounter, createYamaActor, createFireballState, isPlayerOnYamaWave, yamaActorId, yamaPursuitMovement } from "./YamaEncounter.js";
 import {
   yamaFullKind, npcTypeIds, throneActorId, judgeActorId, meteorActorId, throneTile,
   challengeLine, lineToThroneSeqTicks, lineToArrivalTicks, arrivalToEmptyThroneTicks, arrivalToGlyphsTicks, yamaDeath, fightDuration,
@@ -235,7 +235,7 @@ export class YamaFullEncounter extends YamaEncounter {
     };
   }
   duo() {
-    return (this.full.duo ??= { streams: {}, players: {}, rooms: {}, judgeActors: {} });
+    return (this.full.duo ??= { streams: {}, players: {}, rooms: {}, judgeActors: {}, fireballs: {} });
   }
   // What the fight keeps of one player: slot 0's (and a solo run's) is `this.full` itself; another's is his own.
   mine(player) {
@@ -1010,6 +1010,37 @@ export class YamaFullEncounter extends YamaEncounter {
   }
   allSpells() {
     return [...this.full.spells, ...Object.values(this.full.duo?.rooms ?? {}).flatMap((host) => host.spells)];
+  }
+  // Phase 3's bursts with two players: each has his own (WIKI, Yama/Strategies: "Each crash is individual to the
+  // player themselves"; the owner's account: seen by him and dealt to him alone), centred on him (OBS: 42 of the
+  // 43 bursts the recording's client saw were on its own player's tile), with his side's angles
+  // (fireballAnglesByDuoSide: slot 0 "player1", slot 1 "player2"). Alone, the fight's own.
+  fireballSlots(context) {
+    if (!context.players) return super.fireballSlots(context);
+    return livingPlayers(context).map((player) => ({ owner: player, fireballs: this.fireballStateOf(context, player) }));
+  }
+  fireballStateOf(context, player) {
+    if (!context.players || !player) return this.state.fireballs;
+    if (player.id === "player") {
+      this.state.fireballs.side ??= "player1";
+      return this.state.fireballs;
+    }
+    return (this.duo().fireballs[player.id] ??= { ...createFireballState(this.state.fireballs.seed), side: `player${slotOf(player.id) + 1}` });
+  }
+  fireballStateList() {
+    return [this.state.fireballs, ...Object.values(this.full?.duo?.fireballs ?? {})];
+  }
+  // With two players, every player's bursts, each marked with whose it is (the scene draws its own player's).
+  buildFireballVisuals(request) {
+    const visuals = super.buildFireballVisuals(request);
+    const others = Object.entries(this.full?.duo?.fireballs ?? {});
+    if (!this.full?.duo) return visuals;
+    const options = { tick: request.tick, defeated: this.state.lifecycle.defeated, mechanics: request.mechanics };
+    const fireballStates = [
+      ...visuals.fireballStates.map((state) => ({ ...state, ownerId: "player" })),
+      ...others.flatMap(([ownerId, fireballs]) => this.fireballRuntime.buildVisuals(fireballs, options).fireballStates.map((state) => ({ ...state, ownerId }))),
+    ];
+    return { fireballState: fireballStates[0] ?? visuals.fireballState, fireballStates };
   }
   // The player's id last, for the engine's hooks, with two players; nothing in a solo run.
   idArgument(context, player) {

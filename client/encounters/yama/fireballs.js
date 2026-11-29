@@ -2,11 +2,14 @@ import { logger } from "../../util/logger.js";
 import { LogEventType } from "../../engine/logEventTypes.js";
 import { getFireballPhase, getFireballImpactTiles, getFireballExplosionTiles, fireballLifetimeTicks } from "./fireballGeometry.js";
 import { fireballBurstTickOffsets, isDuoSide, isFireballBurstVertical, getFireballAngle, getFireballInstanceId, getScheduledFireballs, isFireballPerfectDodgeTile } from "./fireballBursts.js";
+// `resolution.owner`: with two players, the one the bursts are his (each has
+// his own: YamaFullEncounter.fireballSlots); without one, the only player.
 function resolveFireballHazards(fireballs, resolution) {
   if (resolution.activeFireballs.length === 0) {
     return;
   }
-  const player = resolution.ctx.world.getPlayer();
+  const owner = resolution.owner;
+  const player = owner ?? resolution.ctx.world.getPlayer();
   if (!player) {
     return;
   }
@@ -17,6 +20,7 @@ function resolveFireballHazards(fireballs, resolution) {
       attackType: "typeless",
       source: "Fireball",
       playerPosition: [...playerPosition],
+      ...(owner ? { targetPlayerId: owner.id } : {}),
     });
   };
   for (const fireball of resolution.activeFireballs) {
@@ -38,6 +42,7 @@ function resolveFireballHazards(fireballs, resolution) {
           sourceId: resolution.sourceActorId,
           targetPosition: center,
           fireballIndex: fireball.instanceId, // the fireball's id, not an index
+          ...(owner ? { ownerId: owner.id } : {}),
         });
       }
       if (!fireballs.impactDealt.has(fireball.instanceId)) {
@@ -108,7 +113,7 @@ var FireballRuntime = class {
     this.allowDuoSide = allowDuoSide;
   }
   spawnManualBurst(fireballs, spawnRequest) {
-    const configuredShape = this.getBurstShapeFromMechanics(spawnRequest.mechanics);
+    const configuredShape = this.getBurstShapeFromMechanics(spawnRequest.mechanics, fireballs);
     const burstIndex = fireballs.manualBurstCount++;
     for (let indexInBurst = 0; indexInBurst < fireballBurstTickOffsets.length; indexInBurst++) {
       const startTick = spawnRequest.tick + 2 + fireballBurstTickOffsets[indexInBurst];
@@ -129,7 +134,7 @@ var FireballRuntime = class {
       tickInfo.beatInfo.isFireballBeat &&
       !tickInfo.didPlanMelee;
     if (startsBurst) {
-      this.registerScheduledBurst(fireballs, tickInfo.beatInfo, this.getBurstShapeFromMechanics(tickInfo.mechanics));
+      this.registerScheduledBurst(fireballs, tickInfo.beatInfo, this.getBurstShapeFromMechanics(tickInfo.mechanics, fireballs));
     }
     this.emitPendingSpawnEvents(fireballs, context);
     if (scheduledEnabled || fireballs.manual.size > 0) {
@@ -137,6 +142,7 @@ var FireballRuntime = class {
         tick: context.tick + 1,
         scheduledEnabled: scheduledEnabled,
         shapeForBurst: this.createBurstShapeLookup(fireballs, tickInfo.mechanics),
+        owner: tickInfo.owner,
       });
     }
     this.removeExpiredManualFireballs(fireballs, context.tick);
@@ -155,6 +161,7 @@ var FireballRuntime = class {
       sourceActorId: this.sourceActorId,
       damage: this.damage,
       damages: hazards.damages,
+      owner: hazards.owner,
     });
   }
   buildVisuals(fireballs, snapshotRequest) {
@@ -202,18 +209,20 @@ var FireballRuntime = class {
     fireballs.manualNextId = 0;
     fireballs.manualBurstCount = 0;
   }
-  getBurstShapeFromMechanics(mechanics) {
+  // `fireballs.side`: a duo player's own side (YamaFullEncounter.fireballSlots),
+  // over the toggle "Practice As".
+  getBurstShapeFromMechanics(mechanics, fireballs) {
     const fireballStart = mechanics.fireballStart;
     return {
       start:
         fireballStart === "random" || fireballStart === "vertical" || fireballStart === "horizontal"
           ? mechanics.fireballStart
           : "random",
-      side: this.allowDuoSide && isDuoSide(mechanics.duoSide) ? mechanics.duoSide : "player1",
+      side: fireballs?.side ?? (this.allowDuoSide && isDuoSide(mechanics.duoSide) ? mechanics.duoSide : "player1"),
     };
   }
   createBurstShapeLookup(fireballs, mechanics) {
-    const configuredShape = this.getBurstShapeFromMechanics(mechanics);
+    const configuredShape = this.getBurstShapeFromMechanics(mechanics, fireballs);
     return (burstIndex) => fireballs.burstShapes.get(burstIndex) ?? configuredShape;
   }
   getActiveFireballs(fireballs, query) {
@@ -274,7 +283,7 @@ var FireballRuntime = class {
       if (!fireballs.registeredIds.has(fireball.instanceId)) {
         continue;
       }
-      const center = [...context.playerPos];
+      const center = query.owner ? [...query.owner.position] : [...context.playerPos];
       // Despite the key's name, the centre of the impact: the player's tile in
       // the post-tick before the fireball's start tick.
       fireballs.startPositions.set(fireball.instanceId, center);
@@ -289,6 +298,7 @@ var FireballRuntime = class {
         startTick: fireball.startTick,
         instanceId: fireball.instanceId,
         center: center,
+        ...(query.owner ? { ownerId: query.owner.id } : {}),
       });
     }
   }
@@ -307,6 +317,7 @@ var FireballRuntime = class {
           sourceId: this.sourceActorId,
           targetPosition: pendingSpawnEvent.center,
           fireballIndex: pendingSpawnEvent.instanceId,
+          ...(pendingSpawnEvent.ownerId ? { ownerId: pendingSpawnEvent.ownerId } : {}),
         });
       }
     }
