@@ -950,13 +950,28 @@ var SimulationEngine = class {
     return {
       tick: this.worldState.tick,
       player: this.player(),
+      ...this.playersField(),
       world: this.worldState,
     };
   }
+  // A context's `players`: every player of the run, slot 0 first; only in a
+  // run with more than one. ponytail: absent in solo because an encounter
+  // that keeps a context in its state would digest the new key; read it as
+  // `context.players ?? [context.world.getPlayer()]`.
+  playersField() {
+    return this.playerSlots ? { players: [...this.playerSlots.keys()].map((id) => this.worldState.actors.get(id)).filter(Boolean) } : {};
+  }
+  // fn() for the player `playerId`, or for the active one without an id.
+  asPlayer(playerId, fn) {
+    return playerId === undefined ? fn() : this.withPlayer(playerId, fn);
+  }
   buildTickContext(tick, playerPosition, inputs, npcMovements, setProtectionPrayer) {
+    // `playerPos` is slot 0's; `players` all of them (playersField). The hooks
+    // below act on slot 0 unless they are given another player's id last.
     return {
       tick: tick,
       playerPos: playerPosition,
+      ...this.playersField(),
       world: this.worldState,
       tickEvents: this.tickEvents,
       logEvent: (event) => this.logEvent(event),
@@ -966,11 +981,11 @@ var SimulationEngine = class {
       despawnNpc: (npcId) => this.despawnNpc(npcId),
       queueNpcHit: (attack) => this.queueNpcHit(attack),
       inputs: inputs,
-      getPlayerWeaponState: () => ({
+      getPlayerWeaponState: (playerId) => this.asPlayer(playerId, () => ({
         range: resolvePlayerCombatParams(this.player(), {world:this.worldState,encounterRules:this.getEncounterRules()}).attackRange,
         cooldown:this.getPlayerAttackCooldown(this.player().id,tick)
-      }),
-      attackObject: (target) => {
+      })),
+      attackObject: (target, playerId) => this.asPlayer(playerId, () => {
         const player = this.player();
         const weaponId = player.equipment.weapon;
         const styleIndex = player.selectedAttackStyleIndex;
@@ -991,13 +1006,13 @@ var SimulationEngine = class {
           }} : {}),
         });
         return delay;
-      },
+      }),
       npcMovements: npcMovements,
-      setProtectionPrayer: setProtectionPrayer,
-      deactivateAllPrayers: () => this.deactivateAllPrayers(tick),
-      disableProtectionPrayersUntil: (untilTick) =>
-        this.disableProtectionPrayersUntil(untilTick),
-      teleportPlayer: (position, facing) => this.teleportPlayer(position, facing),
+      setProtectionPrayer: (prayer, playerId) => this.asPlayer(playerId, () => setProtectionPrayer(prayer)),
+      deactivateAllPrayers: (playerId) => this.asPlayer(playerId, () => this.deactivateAllPrayers(tick)),
+      disableProtectionPrayersUntil: (untilTick, playerId) =>
+        this.asPlayer(playerId, () => this.disableProtectionPrayersUntil(untilTick)),
+      teleportPlayer: (position, facing, playerId) => this.asPlayer(playerId, () => this.teleportPlayer(position, facing)),
     };
   }
   teleportPlayer(position, facing) {
@@ -1120,7 +1135,7 @@ var SimulationEngine = class {
     for (const hitsplat of ruleOutcome.playerHitsplats ?? []) {
       this.tickEvents.emit({
         type: "hitsplat_spawned",
-        targetId: PLAYER_ACTOR_ID,
+        targetId: this.player().id,
         ...hitsplat,
       });
     }
@@ -3945,7 +3960,7 @@ var SimulationEngine = class {
       clearPowerOfDeathIfWeaponRemoved(player, selfDamage);
       this.tickEvents.emit({
         type: "hitsplat_spawned",
-        targetId: PLAYER_ACTOR_ID,
+        targetId: this.player().id,
         amount: selfDamage,
         hitsplatType: selfDamage > 0 ? "damage" : "block",
       });
@@ -4710,7 +4725,12 @@ var SimulationEngine = class {
   applyPlayerPrayerReduction(damage, attackType, prayerReduction) {
     return applyPrayerReduction(damage, attackType, this.player().activePrayer, prayerReduction);
   }
+  // `targetPlayerId`: the player it lands on, slot 0 without one.
   applyEnvironmentalDamage(hit, tick) {
+    if (hit.targetPlayerId !== undefined && hit.targetPlayerId !== this.activePlayerId) {
+      this.withPlayer(hit.targetPlayerId, () => this.applyEnvironmentalDamage(hit, tick));
+      return;
+    }
     // `hitsplatType` draws the hit with a hitsplat of its own (Vardorvis' bleed).
     this.applyDirectDamageToPlayer(
       hit.baseDamage,
@@ -4763,7 +4783,7 @@ var SimulationEngine = class {
     this.damageHistory.push({
       tick: tick,
       source: source,
-      targetId: PLAYER_ACTOR_ID,
+      targetId: this.player().id,
       baseDamage: rolledDamage,
       attackType: attackType,
       activePrayer: player.activePrayer,
@@ -4785,7 +4805,7 @@ var SimulationEngine = class {
     });
     this.tickEvents.emit({
       type: "hit_applied",
-      targetId: PLAYER_ACTOR_ID,
+      targetId: this.player().id,
       targetPosition: [...(playerPosition ?? player.position)],
       damage: effectiveDamage,
       blocked: effectiveDamage === 0,
@@ -4802,7 +4822,7 @@ var SimulationEngine = class {
     });
     this.tickEvents.emit({
       type: "hitsplat_spawned",
-      targetId: PLAYER_ACTOR_ID,
+      targetId: this.player().id,
       amount: effectiveDamage,
       hitsplatType: damageOverTime ?? (effectiveDamage > 0 ? "damage" : "block"),
     });
@@ -4816,7 +4836,7 @@ var SimulationEngine = class {
       });
       this.tickEvents.emit({
         type: "actor_died",
-        actorId: PLAYER_ACTOR_ID,
+        actorId: this.player().id,
       });
     }
     if ("poison" !== damageOverTime && "venom" !== damageOverTime) {
@@ -4863,7 +4883,7 @@ var SimulationEngine = class {
     });
     this.tickEvents.emit({
       type: "actor_died",
-      actorId: PLAYER_ACTOR_ID,
+      actorId: this.player().id,
     });
   }
   syncVitalsToStats() {

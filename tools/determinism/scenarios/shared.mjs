@@ -576,7 +576,7 @@ function npcMovement(rendering) {
     const giant = npc("giant", [9, 9], 3);
     const context = (actors, extra) => ({
       tick: 1, random: rendering.createSeededRandom(3),
-      world: { actors: new Map(actors.map((actor) => [actor.id, actor])), getPlayer: () => actors.find((actor) => actor.kind === "player") ?? null, occupancy: new rendering.OccupancyMap().syncActors(actors.filter((actor) => actor.kind === "npc")) },
+      world: { actors: new Map(actors.map((actor) => [actor.id, actor])), getPlayer: () => actors.find((actor) => actor.kind === "player") ?? null, getPlayers: () => actors.filter((actor) => actor.kind === "player"), occupancy: new rendering.OccupancyMap().syncActors(actors.filter((actor) => actor.kind === "npc")) },
       ...extra,
     });
     // Where an NPC of each size steps from every tile around a player, and around a 3x3 NPC it was told to chase.
@@ -659,7 +659,7 @@ function npcDefinitions(rendering) {
   const created = copy([blobActor, bareActor, statueActor, stateless]);
 
   const player = { id: "player", kind: "player", alive: true, position: [6, 5], size: 1, attackTarget: null, attackInteractionActive: false };
-  const world = { actors: new Map([[player.id, player]]), getPlayer: () => player, occupancy: new rendering.OccupancyMap() };
+  const world = { actors: new Map([[player.id, player]]), getPlayer: () => player, getPlayers: () => [player], occupancy: new rendering.OccupancyMap() };
   const context = (tick) => ({ tick, world, random: rendering.createSeededRandom(tick) });
   const registry = new rendering.NpcDefinitionRegistry([blob.register("blob settings"), bare.register("bare settings"), statue.register("statue settings")]);
   const empty = new rendering.NpcDefinitionRegistry();

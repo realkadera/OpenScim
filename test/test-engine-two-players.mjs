@@ -14,6 +14,19 @@ const run = await runScenario(scenario, {
     seen.orders.add(engine.pidOrder?.join(" "));
   },
   onRecorded({ engine }) {
+    // The encounter's hooks act on the player they are given: damage, a teleport, a prayer, the context's players.
+    const first = engine.worldState.actors.get("player"), second = engine.worldState.actors.get("player:1");
+    const [firstHp, secondHp] = [first.vitals.hp, second.vitals.hp];
+    engine.applyEnvironmentalDamage({ baseDamage: 5, attackType: "typeless", source: "Test", targetPlayerId: "player:1" }, engine.currentTick);
+    assert.equal(second.vitals.hp, secondHp - 5, "damage for player:1 lands on him");
+    assert.equal(first.vitals.hp, firstHp, "and not on slot 0");
+    const context = engine.buildTickContext(engine.currentTick, first.position, {}, new Map(), (prayer) => engine.setProtectionPrayer(prayer));
+    assert.deepEqual(context.players.map(({ id }) => id), ["player", "player:1"], "the context has both players, slot 0 first");
+    context.teleportPlayer([30, 33], 0, "player:1");
+    assert.deepEqual(second.position, [30, 33], "a teleport for player:1 moves him");
+    assert.notDeepEqual(first.position, [30, 33], "and not slot 0");
+    context.setProtectionPrayer(null, "player:1");
+    assert.equal(second.activePrayer, null, "a prayer for player:1 is his");
     const history = (id) => engine.withPlayer(id, () => engine.getDamageHistory());
     const onPartner = (id) => history(id).filter((hit) => hit.source === "PlayerAttack" && hit.targetId === "sparring-partner").length;
     seen.hitsBySecond = onPartner("player:1");

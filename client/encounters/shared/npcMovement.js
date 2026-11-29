@@ -258,7 +258,10 @@ function getNpcPursuitMoves(actor, context, targetOverride) {
       ? undefined
       : context.world.actors.get(actor.combat.targetId);
   const target = targetOverride ?? (combatTarget?.alive ? combatTarget : undefined);
-  if (!target || isNpcHeldInPlace(actor, context.world.getPlayer(), context.tick)) {
+  // inferred: with more than one player, any player attacking it from under it holds it.
+  const players = context.world.getPlayers();
+  const heldInPlace = players.length === 0 ? isNpcHeldInPlace(actor, null, context.tick) : players.some((player) => isNpcHeldInPlace(actor, player, context.tick));
+  if (!target || heldInPlace) {
     return [];
   }
   const isOverlappingTarget = areFootprintsOverlapping(actor, target);
