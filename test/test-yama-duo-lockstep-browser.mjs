@@ -121,8 +121,11 @@ async function openPage(index, name) {
 
 
 // Waits until fn (run in the page) is true; on a timeout says what it waited for, and where the server is.
+// Each page plays one run tick a frame: under npm test's load (16 at a time) frames come slowly, and a wait that
+// counts ticks takes longer in real time. A wait is given three times its timeout; it ends as soon as it holds.
+const LOAD = 3;
 async function until(page, what, fn, arg, timeout = 30000) {
-  const end = Date.now() + timeout;
+  const end = Date.now() + timeout * LOAD;
   while (Date.now() < end) {
     if (await page.evaluate(fn, arg)) return;
     await new Promise((resolve) => setTimeout(resolve, 200));
