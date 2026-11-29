@@ -705,7 +705,12 @@ var YamaEncounter = class {
           this.resolvedConfig.autoAttacks.rangedMagicPrayerReduction,
         wretchedStrength: this.resolvedConfig.autoAttacks.wretchedStrength,
         accuracyRandom: this.state.run.accuracyRng,
-        autoPoison: () => this.autoPoison?.(), // the whole fight's (YamaFullEncounter.js); none here
+        autoPoison: (target) => this.autoPoison?.(target), // the whole fight's (YamaFullEncounter.js); none here
+        // Two players (the whole fight's, YamaFullEncounter.js): whom he is after, and whom a melee or an auto
+        // is rolled on. Undefined here and in a solo run: the only player.
+        aggroTarget: (context, actor) => this.aggroTarget?.(context, actor),
+        meleeTargets: (context, actor) => this.meleeTargets?.(context, actor),
+        autoTargets: (context) => this.autoTargets?.(context),
         getMechanics: () => this.attackMechanics,
       }),
       voidFlareNpcDefinition.register({

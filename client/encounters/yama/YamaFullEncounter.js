@@ -50,6 +50,18 @@ const sameTile = (a, b) => a[0] === b[0] && a[1] === b[1];
 const fighting = (phase) => phase === "p1" || phase === "p2";
 
 const challengeCommand = { encounter: yamaFullKind, type: "challenge" };
+
+// --- Two players (Yama duo) ----------------------------------------------------
+// The engine hands a run with more than one player `context.players` (slot 0, "player", first); a solo run's
+// context has none. Every helper below is then the solo fight's own, so that a solo run's state, its draws and
+// its events stay as they were: what only a duo needs lives in `this.full.duo`, made on first use.
+const livingPlayers = (context) => (context.players ?? [context.world.getPlayer()]).filter((player) => player?.alive);
+// The field that sends damage to one player of several; none in a solo run (it lands on the only one).
+const toPlayer = (context, player) => (context.players ? { targetPlayerId: player.id } : {});
+const slotOf = (playerId) => (playerId === "player" ? 0 : Number(playerId.slice("player:".length)));
+const chebyshev = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+// The salts of the duo's own streams (mixSeed with the encounter seed).
+const duoSalts = { aggro: 1095190354, poison: 1347373385, accuracy: 1094927189, lanes: 1279348293, judgeTiles: 1246973011, returnTile: 1380275285 };
 const glyphName = { fire: "Fire", shadow: "Shadow" };
 // The game's highlight colours for his fire, his shadow and a warning (the colours of phase 3's glyph note, controls.js).
 const glyphColor = { fire: "#dd8d4b", shadow: "#b58cd9" };
@@ -215,12 +227,42 @@ export class YamaFullEncounter extends YamaEncounter {
       predictPlayerDamageOnNpc: (damage, { target }) => (target.id === yamaActorId && this.full.phase !== "p3" ? Math.min(damage, Math.max(0, target.vitals.hp - 1)) : damage),
     };
   }
+  // A stream of the duo's own: `name`'s, or one player's (slot 0 keeps `solo`, the solo fight's stream).
+  duoStream(name, player, solo) {
+    if (solo && (!player || player.id === "player")) return solo;
+    const duo = (this.full.duo ??= { streams: {} });
+    const key = player ? `${name}:${player.id}` : name;
+    return (duo.streams[key] ??= createSeededRandom(mixSeed(this.state.run.encounterSeed, duoSalts[name] + (player ? slotOf(player.id) : 0))));
+  }
+  // The player he is after: with two, one picked at the start of each phase (pickAggro; OBS: he keeps him the
+  // whole phase, whatever is done to him, 15 picks in the five duo kills), and the engine hands him the other
+  // when that one dies; alone, the only one.
+  aggroTarget(context, boss) {
+    if (!context.players) return context.world.getPlayer();
+    const target = context.world.actors.get(boss?.combat.targetId);
+    return target?.alive ? target : livingPlayers(context)[0];
+  }
+  // inferred: at random (7 of one player, 8 of the other in the 15 picks).
+  pickAggro(context, boss) {
+    const living = livingPlayers(context);
+    if (!context.players || !boss || living.length === 0) return;
+    boss.combat.targetId = living[Math.floor(this.duoStream("aggro")() * living.length)].id;
+  }
+  // WIKI (Yama/Strategies): his melee "will hit everyone within three tiles of his main target".
+  meleeTargets(context, boss) {
+    if (!context.players) return undefined;
+    const target = this.aggroTarget(context, boss);
+    if (!target) return [];
+    return livingPlayers(context)
+      .filter((player) => player === target || chebyshev(player.position, target.position) <= 3)
+      .map((player) => ({ target: player, accuracyRandom: this.duoStream("accuracy", player, this.state.run.accuracyRng) }));
+  }
   glyphActive(element, tick) {
     return element !== null && tick < this.full.protection[element];
   }
   // The poison of a magic or ranged auto, in every phase (buildYamaAttack; phase 3's through YamaEncounter).
-  autoPoison() {
-    return this.full.random() < autoPoison.chance ? autoPoison.severity : undefined;
+  autoPoison(target) {
+    return this.duoStream("poison", target, this.full.random)() < autoPoison.chance ? autoPoison.severity : undefined;
   }
   schedule(tick, effect) {
     this.full.pending.push({ tick, ...effect });
@@ -323,6 +365,7 @@ export class YamaFullEncounter extends YamaEncounter {
       sounds: sounds.arrive,
     });
     this.schedule(tick + arrivalToGlyphsTicks, { type: "glyphsLight" });
+    this.pickAggro(context, boss);
     this.beginPhase("p1", tick + this.early.slotTicks);
   }
 
@@ -367,13 +410,16 @@ export class YamaFullEncounter extends YamaEncounter {
     if (npc.id !== yamaActorId || !fighting(f.phase) || f.windup || !canNpcActAtTick(npc, tick)) return [];
     // He comes to melee a player who has not attacked him this phase or last attacked him with melee, and walks
     // towards one too far off (yamaWalk).
-    const far = getDistanceToFootprint(context.playerPos[0], context.playerPos[1], npc.position[0], npc.position[1], yamaSize) > yamaWalk.keepWithinTiles;
+    const position = context.players ? this.aggroTarget(context, npc)?.position : context.playerPos;
+    if (!position) return [];
+    const far = getDistanceToFootprint(position[0], position[1], npc.position[0], npc.position[1], yamaSize) > yamaWalk.keepWithinTiles;
     if (!far && f.lastPlayerStyle !== null && f.lastPlayerStyle !== "melee") return [];
-    return getBossPursuitMoves(npc, context.playerPos, this.state.run.pursuitRng, yamaPursuitMovement);
+    return getBossPursuitMoves(npc, position, this.state.run.pursuitRng, yamaPursuitMovement);
   }
   onPlayerAttackStarted(attack, context) {
     const f = this.full;
-    if (attack.targetId === yamaActorId) f.lastPlayerStyle = attack.attackType;
+    // With two, the style of the one he is after.
+    if (attack.targetId === yamaActorId && (!context.players || attack.sourceId === context.world.getNpc(yamaActorId)?.combat.targetId)) f.lastPlayerStyle = attack.attackType;
     // OBS: the Judge's prayers change as the attack starts; the attack was judged unprotected before this
     // (playerAttack/launch.js), so it still lands.
     if (!f.judge || attack.targetId !== judgeActorId || (attack.attackType !== "magic" && attack.attackType !== "melee")) return;
@@ -393,7 +439,7 @@ export class YamaFullEncounter extends YamaEncounter {
     // What the scene animates him by (rendering.js reads the snapshot).
     state.latestAttackKind = null;
     state.latestAttackTick = null;
-    const player = context.world.getPlayer();
+    const player = this.aggroTarget(context, boss);
     if (!boss.alive || !player?.alive) return [];
     const attacks = [];
     const attackEnvironment = {
@@ -430,7 +476,8 @@ export class YamaFullEncounter extends YamaEncounter {
       if (adjacent && mechanics.yamaMelee) {
         state.latestAttackKind = "melee_crush";
         state.latestAttackTick = tick;
-        attacks.push(buildYamaAttack(boss, { style: "melee", attackKind: "melee_crush" }, attackEnvironment));
+        for (const target of this.meleeTargets(context, boss) ?? [undefined])
+          attacks.push(buildYamaAttack(boss, { style: "melee", attackKind: "melee_crush" }, { ...attackEnvironment, ...target }));
       } else if (mechanics.yamaMageRange) {
         const attackKind = getYamaAttackKind(slot.style);
         state.latestAttackKind = attackKind;
@@ -613,21 +660,25 @@ export class YamaFullEncounter extends YamaEncounter {
         return;
       case "meteorMark": {
         this.say(context, "Yama conjures a fire-based attack at you.", glyphColor.fire);
-        const centre = [...player.position];
+        // WIKI: at his target; with two, a glyph the other takes covers him (Yama/Strategies, phase 2).
+        const target = this.aggroTarget(context, boss) ?? player;
+        const centre = [...target.position];
         context.spawnNpc(propActor({ id: meteorActorId, npcTypeId: npcTypeIds.meteor, size: 7, position: [centre[0] - 3, centre[1] - 3], tick }));
         this.visual(context, { graphics: [{ spotAnimId: spots.meteorFall, actorId: meteorActorId, delayCycles: 0 }] });
         // WIKI: the target cannot run until it lands.
         const slotTick = tick - meteor.markTicks;
-        this.holdRun(player, slotTick + meteor.impactTicks);
-        this.schedule(slotTick + meteor.impactTicks, { type: "meteorImpact", centre });
+        this.holdRun(target, slotTick + meteor.impactTicks);
+        this.schedule(slotTick + meteor.impactTicks, { type: "meteorImpact", centre, ...(context.players ? { targetId: target.id } : {}) });
         this.schedule(slotTick + meteor.goneTicks, { type: "meteorGone" });
         return;
       }
       case "meteorImpact": {
         if (this.glyphActive("fire", tick)) return this.absorb(context, "fire");
-        const distance = Math.max(Math.abs(player.position[0] - effect.centre[0]), Math.abs(player.position[1] - effect.centre[1]));
+        const target = effect.targetId === undefined ? player : context.world.actors.get(effect.targetId);
+        if (!target?.alive) return;
+        const distance = Math.max(Math.abs(target.position[0] - effect.centre[0]), Math.abs(target.position[1] - effect.centre[1]));
         const damage = meteorDamage(distance);
-        if (damage !== 0) damages.push({ baseDamage: damage, attackType: "typeless", source: "Meteor Strike" }); // ponytail: no burn (WIKI: 8)
+        if (damage !== 0) damages.push({ baseDamage: damage, attackType: "typeless", source: "Meteor Strike", ...toPlayer(context, target) }); // ponytail: no burn (WIKI: 8)
         return;
       }
       case "meteorGone":
@@ -962,6 +1013,7 @@ export class YamaFullEncounter extends YamaEncounter {
     context.teleportPlayer(returnTiles[Math.floor(f.random() * returnTiles.length)], north);
     f.playerAnimation = { seqId: playerSeqs.rise, tick };
     this.visual(context, { graphics: [{ spotAnimId: spots.playerTeleport, actorId: "player", delayCycles: 0, height: 638 }], sounds: sounds.teleport });
+    this.pickAggro(context, boss);
     if (second) return this.startPhase3(boss, tick);
     this.schedule(tick + judgeDeath.glyphTicks - judgeDeath.returnTicks, { type: "glyphsLight" });
     this.beginPhase("p2", tick + judgeDeath.firstSlotTicks - judgeDeath.returnTicks);

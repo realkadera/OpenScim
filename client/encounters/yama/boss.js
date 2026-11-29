@@ -42,7 +42,7 @@ var yamaAttackPolicy = {
     openingStyle: "magic",
   }),
   onTick(policyInput, policyState) {
-    const player = policyInput.world.getPlayer();
+    const player = policyInput.target ?? policyInput.world.getPlayer();
     const beatInfo = getYamaBeatInfo(policyInput.tick, policyState.attackPattern);
     if (!player || !player.alive) {
       return {
@@ -148,12 +148,16 @@ var yamaNpcDefinition = defineNpc({
       actor.state.latestAttackKind = queuedAttack.attackKind;
       actor.state.latestAttackTick = context.tick;
       if (queuedAttack.style === "melee") {
-        npcAttacks.push(
-          buildYamaAttack(actor, queuedAttack, {
-            config: config,
-            world: context.world,
-          }),
-        );
+        // With two players: his target and everyone within 3 tiles of it (config.meleeTargets).
+        for (const target of config.meleeTargets?.(context, actor) ?? [undefined]) {
+          npcAttacks.push(
+            buildYamaAttack(actor, queuedAttack, {
+              config: config,
+              world: context.world,
+              ...target,
+            }),
+          );
+        }
       } else {
         actor.state.windup = {
           style: queuedAttack.style,
@@ -200,6 +204,8 @@ var yamaNpcDefinition = defineNpc({
         self: actor,
         world: context.world,
         tick: context.tick,
+        // With two players, the one he is after (config.aggroTarget); alone, the only one.
+        ...(config.aggroTarget ? { target: config.aggroTarget(context, actor) } : {}),
       },
       actor.state.attackPolicy,
     );
@@ -285,15 +291,18 @@ function queueAlternatingAttack(state) {
 // The severity of the poison of Yama's melee (the engine's
 // applyPoisonToPlayer takes `applyPoison` as a severity).
 var yamaMeleePoisonSeverity = 100;
+// `environment.target` and `environment.accuracyRandom`: the player it is
+// aimed at and the stream of his accuracy rolls, when there are two (Yama
+// duo); without them the only player and the fight's stream.
 function buildYamaAttack(actor, attack, environment) {
   const { config: config } = environment;
   const isMelee = attack.style === "melee";
   // `autoPoison`, set by the whole fight only (YamaFullEncounter.js): a magic or ranged attack's poison, or
   // undefined. It poisons whether the attack hits or not (fullFightData.js, autoPoison).
-  const autoPoison = isMelee ? undefined : config.autoPoison?.();
+  const autoPoison = isMelee ? undefined : config.autoPoison?.(environment.target);
   return {
     attackerId: actor.id,
-    targetId: "player",
+    targetId: environment.target?.id ?? "player",
     style: attack.style,
     attackKind: attack.attackKind,
     // A [minimum, maximum] range: the engine rolls it (resolveRolledDamage in
@@ -319,7 +328,7 @@ function rollYamaAccuracy(actor, style, environment) {
   if (!formulaStats) {
     throw new TypeError("Yama cannot roll accuracy without formula stats");
   }
-  const player = environment.world.getPlayer();
+  const player = environment.target ?? environment.world.getPlayer();
   if (!player) {
     throw new TypeError(
       "Yama cannot roll accuracy with no player in the world",
@@ -337,6 +346,6 @@ function rollYamaAccuracy(actor, style, environment) {
         player.equipmentStats,
         getPrayerMultipliers(player.activePrayer, player.offensivePrayer, player.independentPrayers),
       );
-  return environment.config.accuracyRandom() < hitChance;
+  return (environment.accuracyRandom ?? environment.config.accuracyRandom)() < hitChance;
 }
 export { createYamaAttackPolicyState, yamaNpcDefinition, getYamaState, buildYamaAttack };
