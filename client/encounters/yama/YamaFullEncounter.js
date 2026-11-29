@@ -227,10 +227,22 @@ export class YamaFullEncounter extends YamaEncounter {
       predictPlayerDamageOnNpc: (damage, { target }) => (target.id === yamaActorId && this.full.phase !== "p3" ? Math.min(damage, Math.max(0, target.vitals.hp - 1)) : damage),
     };
   }
+  duo() {
+    return (this.full.duo ??= { streams: {}, players: {} });
+  }
+  // What the fight keeps of one player: slot 0's (and a solo run's) is `this.full` itself; another's is his own.
+  mine(player) {
+    if (!player || player.id === "player") return this.full;
+    return (this.duo().players[player.id] ??= { runWasEnabled: null, runOffUntil: 0, rootedUntil: 0, playerAnimation: null, staleTile: null, lastTargetTile: null });
+  }
+  // A sequence the scene plays on every player (a sink, a rise).
+  animateAll(context, seqId, tick) {
+    for (const player of context.players ?? [undefined]) this.mine(player).playerAnimation = { seqId, tick };
+  }
   // A stream of the duo's own: `name`'s, or one player's (slot 0 keeps `solo`, the solo fight's stream).
   duoStream(name, player, solo) {
     if (solo && (!player || player.id === "player")) return solo;
-    const duo = (this.full.duo ??= { streams: {} });
+    const duo = this.duo();
     const key = player ? `${name}:${player.id}` : name;
     return (duo.streams[key] ??= createSeededRandom(mixSeed(this.state.run.encounterSeed, duoSalts[name] + (player ? slotOf(player.id) : 0))));
   }
@@ -288,7 +300,7 @@ export class YamaFullEncounter extends YamaEncounter {
   }
   // Running is off until `untilTick` (a meteor, a stomp), then as the player had it.
   holdRun(player, untilTick) {
-    const f = this.full;
+    const f = this.mine(player);
     if (f.runWasEnabled === null) f.runWasEnabled = player.isRunEnabled;
     player.isRunEnabled = false;
     f.runOffUntil = Math.max(f.runOffUntil, untilTick);
@@ -341,7 +353,7 @@ export class YamaFullEncounter extends YamaEncounter {
     } else if (context.tick > f.challengeTick && (nearest || (f.approachFrom && sameTile(f.approachFrom, player.position)))) {
       player.attackTarget = null;
       // He stays where he is: the interface still hands in the tile clicked before (moveDisplacedPlayer).
-      f.staleTile = f.lastTargetTile;
+      this.mine(player).staleTile = this.mine(player).lastTargetTile;
       f.phase = "rising";
       const contractName = this.contractName();
       // OBS (FB): the contract burns up as the throne says "Good luck." (the dialogue before it is left out).
@@ -540,7 +552,10 @@ export class YamaFullEncounter extends YamaEncounter {
     if (f.phase === "p3") return super.resolveHazards(context, mechanics);
     f.tick = context.tick;
     const damages = [];
-    if (f.runWasEnabled !== null && context.tick >= f.runOffUntil) this.restoreRun(context.world.getPlayer());
+    for (const player of context.players ?? [context.world.getPlayer()]) {
+      const mine = this.mine(player);
+      if (mine.runWasEnabled !== null && context.tick >= mine.runOffUntil) this.restoreRun(player);
+    }
     this.stepChallenge(context);
     // The glyph under the player first: it takes what lands on this same tick.
     this.stepGlyphs(context, damages);
@@ -624,7 +639,7 @@ export class YamaFullEncounter extends YamaEncounter {
         for (const glyph of f.glyphs) Object.assign(glyph, { state: "lit", changedTick: tick, relightTick: null });
         return;
       case "playerAnimation":
-        f.playerAnimation = { seqId: effect.seqId, tick };
+        this.animateAll(context, effect.seqId, tick);
         return;
       case "glyphsFade": {
         const lit = f.glyphs.filter((glyph) => glyph.state === "lit");
@@ -685,7 +700,7 @@ export class YamaFullEncounter extends YamaEncounter {
           this.hear(context, sounds.bound);
           this.say(context, "Yama briefly binds you!");
           damages.push({ baseDamage: this.early.shadowStomp.damage, attackType: "typeless", source: "Shadow Stomp", noBlockAnimation: true, ...toPlayer(context, target) }); // OBS: solo 1, 476: no block (one sample)
-          f.rootedUntil = tick + this.early.shadowStomp.rootTicks;
+          this.mine(target).rootedUntil = tick + this.early.shadowStomp.rootTicks;
           this.holdRun(target, tick + this.early.shadowStomp.runOffTicks);
           this.drainPrayer(context, this.early.shadowStomp.prayerDrain, target);
         }
@@ -739,10 +754,13 @@ export class YamaFullEncounter extends YamaEncounter {
     }
   }
   restoreRun(player) {
-    const f = this.full;
+    const f = this.mine(player);
     if (f.runWasEnabled !== null && player) player.isRunEnabled = f.runWasEnabled;
     f.runWasEnabled = null;
     f.runOffUntil = 0;
+  }
+  restoreRunOfAll(context) {
+    for (const player of context.players ?? [context.world.getPlayer()]) this.restoreRun(player);
   }
 
   // --- Glyphs ----------------------------------------------------------------
@@ -831,9 +849,9 @@ export class YamaFullEncounter extends YamaEncounter {
     for (const player of hit) {
       const target = player.id === undefined ? undefined : player;
       if (this.glyphActive("fire", tick)) this.absorb(context, "fire", target);
-      else if (tick >= f.rootedUntil) {
+      else if (tick >= this.mine(target).rootedUntil) {
         damages.push({ baseDamage: this.early.streakHit.damage, attackType: "typeless", source: "Fire streak", ...(target ? toPlayer(context, target) : {}) });
-        f.rootedUntil = tick + this.early.streakHit.rootTicks;
+        this.mine(target).rootedUntil = tick + this.early.streakHit.rootTicks;
       }
     }
   }
@@ -900,14 +918,14 @@ export class YamaFullEncounter extends YamaEncounter {
     f.windup = null;
     // What he had begun is dropped, the streaks and waves on their way stay.
     f.pending = f.pending.filter((effect) => effect.type === "streaks" || effect.type === "waves" || effect.type === "meteorGone");
-    this.restoreRun(context.world.getPlayer());
+    this.restoreRunOfAll(context);
     for (const glyph of f.glyphs) glyph.relightTick = null;
     boss.untargetable = true;
     // WIKI: the flares go without a blast.
     for (const npc of context.world.getNpcs()) if (voidFlareNpcDefinition.isActor(npc)) destroyVoidFlare(npc, { tick, tickEvents: context.tickEvents });
     this.visual(context, {
       animations: [{ actorId: yamaActorId, clipId: "begone", delayCycles: 0 }],
-      graphics: [{ spotAnimId: spots.yamaBegone, actorId: yamaActorId, delayCycles: 0 }, { spotAnimId: spots.playerBegone, actorId: "player", delayCycles: 0 }],
+      graphics: [{ spotAnimId: spots.yamaBegone, actorId: yamaActorId, delayCycles: 0 }, ...this.playerIds(context).map((actorId) => ({ spotAnimId: spots.playerBegone, actorId, delayCycles: 0 }))],
       sounds: sounds.begone,
     });
     this.overhead(context, yamaActorId, ["Begone", "Enough.", "You bore me."][Math.floor(f.random() * 3)]); // OBS: one of the three
@@ -922,14 +940,14 @@ export class YamaFullEncounter extends YamaEncounter {
     f.pending = [];
     f.streaks = [];
     f.flareImpacts = [];
-    f.rootedUntil = 0;
-    this.restoreRun(context.world.getPlayer());
+    for (const player of context.players ?? [undefined]) this.mine(player).rootedUntil = 0;
+    this.restoreRunOfAll(context);
     this.state.run.waveConfig = { ...this.state.run.waveConfig, startDelay: never };
     if (context.world.getNpc(meteorActorId)) context.despawnNpc(meteorActorId);
     context.teleportPlayer(judgeArrivalTile, north);
     f.judgeRiseUntil = tick + judgeRiseTicks;
-    f.playerAnimation = { seqId: playerSeqs.rise, tick };
-    this.visual(context, { graphics: [{ spotAnimId: spots.playerTeleport, actorId: "player", delayCycles: 0, height: 638 }], sounds: sounds.teleport }); // OBS: the height
+    this.animateAll(context, playerSeqs.rise, tick);
+    this.visual(context, { graphics: this.playerIds(context).map((actorId) => ({ spotAnimId: spots.playerTeleport, actorId, delayCycles: 0, height: 638 })), sounds: sounds.teleport }); // OBS: the height
     context.spawnNpc(propActor({
       id: judgeActorId, npcTypeId: npcTypeIds.judge, size: 3, position: judgeTile, tick, hp: 400, // TABLE; WIKI: 400
       extra: {
@@ -1035,7 +1053,7 @@ export class YamaFullEncounter extends YamaEncounter {
     f.pending = [];
     this.hear(context, sounds.judgeDies);
     // OBS (solo 1, 549): the player's sink shows 3274 90 cycles after the death (its 10243 is in judgeDies).
-    this.visual(context, { graphics: [{ spotAnimId: spots.playerBegone, actorId: "player", delayCycles: 90 }] });
+    this.visual(context, { graphics: this.playerIds(context).map((actorId) => ({ spotAnimId: spots.playerBegone, actorId, delayCycles: 90 })) });
     this.schedule(defeat.tick + judgeDeath.goneTicks, { type: "judgeGone" });
     this.schedule(defeat.tick + judgeDeath.sinkTicks, { type: "playerAnimation", seqId: playerSeqs.sink });
     this.schedule(defeat.tick + judgeDeath.returnTicks, { type: "return" });
@@ -1050,8 +1068,8 @@ export class YamaFullEncounter extends YamaEncounter {
     f.judge = null;
     boss.untargetable = false;
     context.teleportPlayer(returnTiles[Math.floor(f.random() * returnTiles.length)], north);
-    f.playerAnimation = { seqId: playerSeqs.rise, tick };
-    this.visual(context, { graphics: [{ spotAnimId: spots.playerTeleport, actorId: "player", delayCycles: 0, height: 638 }], sounds: sounds.teleport });
+    this.animateAll(context, playerSeqs.rise, tick);
+    this.visual(context, { graphics: this.playerIds(context).map((actorId) => ({ spotAnimId: spots.playerTeleport, actorId, delayCycles: 0, height: 638 })), sounds: sounds.teleport });
     this.pickAggro(context, boss);
     if (second) return this.startPhase3(boss, tick);
     this.schedule(tick + judgeDeath.glyphTicks - judgeDeath.returnTicks, { type: "glyphsLight" });
@@ -1089,6 +1107,7 @@ export class YamaFullEncounter extends YamaEncounter {
   // Held by a streak or a stomp; on the Judge's side, from stone to stone.
   moveDisplacedPlayer(player, targetTile, place) {
     const f = this.full;
+    const mine = this.mine(player);
     const hold = () => {
       player.previousPosition = [...player.position];
       player.movementPath = [];
@@ -1097,10 +1116,10 @@ export class YamaFullEncounter extends YamaEncounter {
       return false;
     };
     // The tile clicked before the challenge is not walked to while the interface still hands it in; another is.
-    if (!f.staleTile || !targetTile || !sameTile(targetTile, f.staleTile)) f.staleTile = null;
+    if (!mine.staleTile || !targetTile || !sameTile(targetTile, mine.staleTile)) mine.staleTile = null;
     else if (!player.attackTarget) return hold();
-    f.lastTargetTile = targetTile ? [...targetTile] : null;
-    if (f.phase !== "p3" && f.tick < f.rootedUntil) return hold();
+    mine.lastTargetTile = targetTile ? [...targetTile] : null;
+    if (f.phase !== "p3" && f.tick < mine.rootedUntil) return hold();
     const onJudgeSide = player.position[0] < 14;
     // A tile clicked on the other side (the interface keeps the last click over a teleport) is not walked to.
     const target = player.attackTarget === judgeActorId ? judgeTile : targetTile;
@@ -1118,7 +1137,7 @@ export class YamaFullEncounter extends YamaEncounter {
     place(next, Math.round((Math.atan2(-dx, -dy) * 1024) / Math.PI) & 2047);
     // The scene restarts 12196 on every jump (presentation.js plays it once for each tick) and draws the jump as a
     // forced move (getSnapshot, forcedMoveCycles).
-    f.playerAnimation = { seqId: playerSeqs.jump, tick: f.tick };
+    mine.playerAnimation = { seqId: playerSeqs.jump, tick: f.tick };
     return true;
   }
   processPostTick(context, mechanics) {
@@ -1143,7 +1162,10 @@ export class YamaFullEncounter extends YamaEncounter {
       return result;
     }
     if (mechanics.waves && !this.state.lifecycle.defeated) this.emitWaveActivated(context);
-    if (this.full.playerAnimation?.seqId === playerSeqs.jump && this.full.playerAnimation.tick === context.tick) this.hear(context, sounds.jump);
+    for (const player of context.players ?? [undefined]) {
+      const animation = this.mine(player).playerAnimation;
+      if (animation?.seqId === playerSeqs.jump && animation.tick === context.tick) this.hear(context, sounds.jump);
+    }
     return [];
   }
   // The waves' event (YamaEncounter), with the number of waves that have a tile within `waveSoundTiles` of the
@@ -1165,6 +1187,8 @@ export class YamaFullEncounter extends YamaEncounter {
         glyphs: f.glyphs.map((glyph) => ({ ...glyph })),
         glyphProtection: { ...f.protection },
         playerAnimation: f.playerAnimation,
+        // With two players, every other one's (the scene draws slot 0's from playerAnimation).
+        ...(f.duo ? { otherPlayerAnimations: Object.fromEntries(Object.entries(f.duo.players).map(([id, mine]) => [id, mine.playerAnimation])) } : {}),
         // OBS (solo 1, ticks 274-279, cycles 29320-29469): the drawn model covers a jump of 2 or 3 tiles in the 30
         // client cycles of the jump's tick, in the stand pose under 12196. Read by the scene's path follower
         // (rendering.js, PlayerVisualTracker); null on every other tick.
@@ -1175,6 +1199,10 @@ export class YamaFullEncounter extends YamaEncounter {
         shadowFlareIds: request.world ? request.world.getNpcs().filter((npc) => voidFlareNpcDefinition.getState(npc)?.variant === "shadow").map((npc) => npc.id) : [],
       },
     };
+  }
+  // The ids of the players a graphic is put on: "player" alone in a solo run.
+  playerIds(context) {
+    return context.players ? context.players.map((player) => player.id) : ["player"];
   }
   getAutoMarkers() {
     const labels = { p1: "Phase 1", judge1: "Judge of Yama", p2: "Phase 2", judge2: "Judge of Yama (second)", p3: "Phase 3" };
