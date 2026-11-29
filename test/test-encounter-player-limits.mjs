@@ -7,8 +7,9 @@ globalThis.self ??= globalThis;
 const { registeredEncounterDefinitions, getDefinitionKinds, getEncounterPlayerLimits } = await import("../client/encounters/registry.js");
 const { buildSimulationEngine } = await import("../client/engine/createSimulationEngine.js");
 
-// Every encounter today is solo: no definition declares players, and every kind answers 1 to 1.
-for (const definition of registeredEncounterDefinitions) {
+// Every encounter today is solo: no definition declares players, and every kind answers 1 to 1. The test fixture
+// (test/fixtures/training-ground/), which the hooks register, holds two.
+for (const definition of registeredEncounterDefinitions.filter(({ kind }) => kind !== "training_ground")) {
   assert.equal(definition.players, undefined, definition.kind + " declares no players");
   for (const kind of getDefinitionKinds(definition)) assert.deepEqual(getEncounterPlayerLimits(kind), { min: 1, max: 1 }, kind);
 }

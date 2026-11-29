@@ -73,7 +73,7 @@ import {
 } from "./npcState.js";
 import { getHitDelayTicksFromCycles, getProjectileFlightCycles, getHitDelayTicks, projectileTimings } from "./projectiles.js";
 import { NpcDefinitionRegistry } from "../encounters/shared/npcDefinitions.js";
-import { createSeededRandom } from "./random.js";
+import { createSeededRandom, hashInteger } from "./random.js";
 import {
   createEmptyCombatSupplies,
   cloneCombatSupplies,
@@ -162,6 +162,27 @@ var wearPosToEquipmentSlot = {
   12: "ring",
 };
 var PLAYER_ACTOR_ID = "player";
+// What the engine keeps of a player outside his actor. With more than one
+// player each has his own copy, swapped onto the engine while he is the
+// active player (withPlayer). ponytail: slot 0's copy stays on the engine,
+// so a solo run's state (and every recorded digest) is as it was; move these
+// onto the actor when the digests are re-recorded for another reason.
+var perPlayerEngineFields = [
+  "lastTickInputLocked",
+  "pendingEquipmentSlotClicks",
+  "selfDamageHitPending",
+  "protectionPrayerActivatedTick",
+  "protectionPrayersDisabledUntilTick",
+  "_attackStylePerCategory",
+  "configuredStats",
+  "startHp",
+  "prepotApplied",
+  "runStartPosition",
+  "damageHistory",
+];
+// WIKI (Player_identification_number): "a PID is assigned which will
+// randomise every 100 to 150 game ticks"; a lower PID is processed first.
+var pidShuffleTicks = { min: 100, spread: 51 };
 var injuredPrayerMessageSegments = [
   {
     text: "You've been injured and can't use that prayer!",
@@ -1358,12 +1379,110 @@ var SimulationEngine = class {
       maxPoints: player.stats.prayer.max,
     };
   }
+  // The active player: the only one in a solo run; with more, the one whose
+  // turn, input or hit the engine is handling (withPlayer).
   player() {
-    const player = this.worldState.getPlayer();
+    const player = this.activePlayerId === undefined ? this.worldState.getPlayer() : this.worldState.actors.get(this.activePlayerId);
     if (!player) {
       throw new Error("Player actor missing from world state");
     }
     return player;
+  }
+  // Another player in this run, after reset: { id, startPosition, inventory?,
+  // equipment?, stats?, combatSupplies? }. Nothing of it exists in a solo run.
+  addPlayer({ id, startPosition, inventory = [], equipment = {}, stats, combatSupplies, attackStylePerCategory }) {
+    if (this.worldState.actors.has(id)) {
+      throw new Error(`Actor '${id}' already exists`);
+    }
+    if (!this.playerSlots) {
+      this.playerSlots = new Map([[PLAYER_ACTOR_ID, { fields: {}, walkTarget: undefined }]]);
+      this.activePlayerId = PLAYER_ACTOR_ID;
+      this.pidRandom = createSeededRandom(hashInteger((this.combatSeed ?? 0) ^ 0x50494400));
+      this.pidOrder = [PLAYER_ACTOR_ID];
+      this.nextPidShuffleTick = this.worldState.tick;
+    }
+    const fields = {
+      lastTickInputLocked: false,
+      pendingEquipmentSlotClicks: [],
+      selfDamageHitPending: false,
+      protectionPrayerActivatedTick: null,
+      protectionPrayersDisabledUntilTick: Number.NEGATIVE_INFINITY,
+      _attackStylePerCategory: { ...(attackStylePerCategory ?? this._attackStylePerCategory) },
+      configuredStats: resetStatsToMax(stats ?? this.configuredStats),
+      startHp: undefined,
+      prepotApplied: false,
+      runStartPosition: [...startPosition],
+      damageHistory: [],
+    };
+    this.playerSlots.set(id, { fields, walkTarget: undefined });
+    this.pidOrder.push(id);
+    this.withPlayer(id, () => {
+      const player = this.createPlayerActor([...startPosition], [...inventory]);
+      player.id = id;
+      player.facing = this.getStartFacing();
+      this.worldState.actors.set(id, player);
+      this.worldState.occupancy.add(player);
+      player.history.set(this.worldState.tick, player.position);
+      this.setEquipment(equipment);
+      if (combatSupplies) this.setCombatSupplies(combatSupplies);
+    });
+  }
+  // The tile a player other than slot 0 walks to; slot 0's is advanceTick's.
+  setWalkTarget(tile, playerId) {
+    const slot = this.playerSlots?.get(playerId);
+    if (!slot || playerId === PLAYER_ACTOR_ID) {
+      throw new Error(`setWalkTarget: no other player '${playerId}'`);
+    }
+    slot.walkTarget = tile ? [...tile] : undefined;
+  }
+  // fn() with `playerId` the active player: his engine fields swapped in.
+  withPlayer(playerId, fn) {
+    if (!this.playerSlots || playerId === this.activePlayerId) {
+      return fn();
+    }
+    const previous = this.activePlayerId;
+    this.switchPlayer(playerId);
+    try {
+      return fn();
+    } finally {
+      this.switchPlayer(previous);
+    }
+  }
+  switchPlayer(playerId) {
+    const from = this.playerSlots.get(this.activePlayerId).fields;
+    const to = this.playerSlots.get(playerId)?.fields;
+    if (!to) {
+      throw new Error(`No player '${playerId}'`);
+    }
+    for (const field of perPlayerEngineFields) {
+      from[field] = this[field];
+      this[field] = to[field];
+    }
+    this.activePlayerId = playerId;
+  }
+  // The living and dead players in this tick's processing order (PID).
+  playerIdsInOrder(tick) {
+    if (!this.playerSlots) {
+      return [PLAYER_ACTOR_ID];
+    }
+    this.pidOrder = this.pidOrder.filter((id) => this.worldState.actors.has(id));
+    if (tick >= this.nextPidShuffleTick) {
+      const order = this.pidOrder;
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(this.pidRandom() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      this.nextPidShuffleTick = tick + pidShuffleTicks.min + Math.floor(this.pidRandom() * pidShuffleTicks.spread);
+    }
+    return [...this.pidOrder];
+  }
+  // fn(player) for each player in processing order, each the active player.
+  forEachPlayer(order, fn) {
+    if (!this.playerSlots) {
+      fn(this.player());
+      return;
+    }
+    for (const id of order) this.withPlayer(id, () => fn(this.player()));
   }
   logEvent(event) {
     this.eventLog.push(event);
@@ -1682,7 +1801,7 @@ var SimulationEngine = class {
     }
   }
   getNpcCount() {
-    return this.worldState.actors.size - 1;
+    return this.worldState.actors.size - (this.playerSlots ? this.worldState.getPlayers().length : 1);
   }
   clearReplayTakeoverWork() {
     this.replayTakeoverWork = undefined;
@@ -1724,7 +1843,10 @@ var SimulationEngine = class {
     const player = this.player();
     const previousTick = this.worldState.tick;
     const tick = previousTick + 1;
-    const specialAttackEnergyAtTickStart = player.specialAttack.energy;
+    const order = this.playerIdsInOrder(tick);
+    // What each player's turn carries from one part of the tick to the next.
+    const turns = new Map();
+    this.forEachPlayer(order, (each) => turns.set(each.id, { specialAttackEnergyAtTickStart: each.specialAttack.energy }));
     this.worldState.tick = tick;
     this.tickEvents.setCurrentTick(tick);
     this.logEvent({
@@ -1755,24 +1877,31 @@ var SimulationEngine = class {
         return;
       }
     }
-    const inputLocked = resolveValueOrCallback(encounterRules?.playerInputLocked, this.buildRulesContext()) === true;
-    this.lastTickInputLocked = inputLocked;
-    if (inputLocked) {
-      player.pendingInputOps = [];
+    this.forEachPlayer(order, (each) => {
+      const turn = turns.get(each.id);
+      const inputLocked = resolveValueOrCallback(encounterRules?.playerInputLocked, this.buildRulesContext()) === true;
+      turn.inputLocked = inputLocked;
+      this.lastTickInputLocked = inputLocked;
+      if (inputLocked) {
+        each.pendingInputOps = [];
+        this.pendingEquipmentSlotClicks = [];
+        each.pendingItemPickup = null;
+        clearPlayerAttackTarget(each);
+      }
+      // Inventory items used this tick that the engine has no use for (not food,
+      // a potion or the like): the encounter's (the Whisperer's Blackstone fragment).
+      turn.itemUses = this.processPendingInputOps(tick);
+      if (this.selfDamageHitPending) {
+        this.selfDamageHitPending = false;
+        this.tryTriggerRedemption(tick);
+      }
+      turn.equipmentSlotClicks = [...this.pendingEquipmentSlotClicks];
       this.pendingEquipmentSlotClicks = [];
-      player.pendingItemPickup = null;
-      clearPlayerAttackTarget(player);
-    }
-    // Inventory items used this tick that the engine has no use for (not food,
-    // a potion or the like): the encounter's (the Whisperer's Blackstone fragment).
-    const itemUses = this.processPendingInputOps(tick);
-    if (this.selfDamageHitPending) {
-      this.selfDamageHitPending = false;
-      this.tryTriggerRedemption(tick);
-    }
+    });
     const mechanics = this.snapshotMechanicsConfig();
-    const equipmentSlotClicks = [...this.pendingEquipmentSlotClicks];
-    this.pendingEquipmentSlotClicks = [];
+    // ponytail: the encounter's hooks get slot 0's inputs only; the other
+    // players' equipment slot clicks and item uses reach no hook yet.
+    const { equipmentSlotClicks, itemUses } = turns.get(player.id);
     const inputs = {
       equipmentSlotClicks: equipmentSlotClicks,
       // Only on a tick with one, so that the inputs of every other tick stay as they were.
@@ -1787,8 +1916,28 @@ var SimulationEngine = class {
       this.applyEnvironmentalDamage(hazardDamage, tick);
     }
     this.runNpcBand(tickContext, mechanics, npcMovements);
+    // ponytail: one pass lands the hits on every player, in the combat
+    // system's order; handleDamageApplied makes each hit's player active.
     this.resolvePendingHitsOnPlayer();
-    this.runPlayerUpkeep(tick, previousTick, specialAttackEnergyAtTickStart);
+    this.forEachPlayer(order, (each) => this.runPlayerUpkeep(tick, previousTick, turns.get(each.id).specialAttackEnergyAtTickStart));
+    this.forEachPlayer(order, (each) => {
+      const walkTarget = each.id === PLAYER_ACTOR_ID ? targetTile : (this.playerSlots.get(each.id).walkTarget ?? each.position);
+      this.runPlayerStepAndAttack(each, tick, walkTarget, turns.get(each.id).inputLocked);
+    });
+    const postTickContext = this.buildTickContext(tick, player.position, inputs, npcMovements, setProtectionPrayer);
+    for (const postTickDamage of this.encounter.processPostTick(postTickContext, mechanics)) {
+      this.applyEnvironmentalDamage(postTickDamage, tick);
+    }
+    this.forEachPlayer(order, (each) => this.updatePlayerRunEnergy(each));
+    this.flushPendingNpcDefeats(postTickContext);
+    this.forEachPlayer(order, () => this.expireTimedProtectionPrayer(tick));
+    this.removeDeadNpcs(tick);
+    this.lastTickEvents = this.tickEvents.flush();
+  }
+  // Part 6 of the tick for one player: his target, his pickup, his step,
+  // his attack, his thrall and the timers that run out after them.
+  runPlayerStepAndAttack(player, tick, targetTile, inputLocked) {
+    const encounterRules = this.getEncounterRules();
     clearInvalidPlayerAttackTarget(player, this.worldState);
     this.processPendingItemPickup();
     const position = player.position;
@@ -1881,10 +2030,8 @@ var SimulationEngine = class {
     if (player.zoryasFlow !== undefined) {
       player.zoryasFlow = expireZoryasFlow(player.zoryasFlow, tick);
     }
-    const postTickContext = this.buildTickContext(tick, player.position, inputs, npcMovements, setProtectionPrayer);
-    for (const postTickDamage of this.encounter.processPostTick(postTickContext, mechanics)) {
-      this.applyEnvironmentalDamage(postTickDamage, tick);
-    }
+  }
+  updatePlayerRunEnergy(player) {
     const staminaActive = player.activeEffects.some((activeEffect) => activeEffect.type === "stamina");
     player.runEnergy = updateRunEnergy(player.runEnergy, {
       isRunning: player.isRunning,
@@ -1899,10 +2046,6 @@ var SimulationEngine = class {
     if (player.runEnergy.energy <= 0 && player.isRunEnabled) {
       player.isRunEnabled = false;
     }
-    this.flushPendingNpcDefeats(postTickContext);
-    this.expireTimedProtectionPrayer(tick);
-    this.removeDeadNpcs(tick);
-    this.lastTickEvents = this.tickEvents.flush();
   }
   applyPlayerStep(player, playerStep) {
     const fromPosition = player.position;
@@ -2419,15 +2562,23 @@ var SimulationEngine = class {
           : resumeTick,
     };
   }
+  // A hit on or by a player is handled with that player active.
   handleDamageApplied(hit) {
+    if (this.playerSlots) {
+      const owner = [hit.targetId, hit.sourceId].find((id) => this.playerSlots.has(id));
+      if (owner !== undefined && owner !== this.activePlayerId) {
+        this.withPlayer(owner, () => this.handleDamageApplied(hit));
+        return;
+      }
+    }
     const player = this.player();
     const sourceLabel =
-      hit.sourceId === PLAYER_ACTOR_ID
+      hit.sourceId === player.id
         ? "PlayerAttack"
         : this.encounter.getNpcDamageSourceLabel(hit.sourceId);
     const targetNpc = this.worldState.getNpcs().find((npc) => npc.id === hit.targetId);
-    const expectedHit = hit.sourceId === PLAYER_ACTOR_ID ? hit.expectedHit : undefined;
-    if (hit.sourceId === PLAYER_ACTOR_ID && targetNpc) {
+    const expectedHit = hit.sourceId === player.id ? hit.expectedHit : undefined;
+    if (hit.sourceId === player.id && targetNpc) {
       this.encounter.onPlayerAttackResolved?.(
         {
           tick: hit.tick,
@@ -2487,13 +2638,13 @@ var SimulationEngine = class {
       });
     }
     const isLethal = hit.hpBefore > 0 && hit.hpAfter === 0;
-    if (hit.onKillEffect && isLethal && hit.sourceId === PLAYER_ACTOR_ID) {
+    if (hit.onKillEffect && isLethal && hit.sourceId === player.id) {
       this.applyOnKillEffect(player, hit.onKillEffect, hit.tick);
       if (targetNpc) {
         this.emitOnKillTargetGraphic(targetNpc, hit.onKillEffect);
       }
     }
-    if (targetNpc && isLethal && hit.sourceId === PLAYER_ACTOR_ID) {
+    if (targetNpc && isLethal && hit.sourceId === player.id) {
       const deathChargeProc = consumeDeathChargeProc(player.specialAttack, player.combatTimers);
       if (deathChargeProc) {
         player.specialAttack = deathChargeProc.special;
@@ -2523,7 +2674,7 @@ var SimulationEngine = class {
         },
       });
     }
-    if (hit.targetId === PLAYER_ACTOR_ID) {
+    if (hit.targetId === player.id) {
       this.tryTriggerRedemption(hit.tick);
       if ("number" == typeof hit.applyPoison) {
         this.applyPoisonToPlayer(hit.applyPoison);
@@ -2753,7 +2904,12 @@ var SimulationEngine = class {
     });
     this.lastTickEvents = this.tickEvents.flush();
   }
-  injectAction(action) {
+  // `playerId`: whose action it is, in a run with more than one player.
+  injectAction(action, playerId) {
+    if (playerId !== undefined && playerId !== this.activePlayerId) {
+      this.withPlayer(playerId, () => this.injectAction(action));
+      return;
+    }
     this.replayTakeoverWork?.recordAction();
     switch (action.type) {
       case "protectionPrayer":
@@ -4139,7 +4295,33 @@ var SimulationEngine = class {
         prepotApplied: this.prepotApplied,
         combatSeed: this.combatSeed,
       },
+      ...(this.playerSlots ? { players: this.getOtherPlayersRunConfig() } : {}),
     };
+  }
+  // The other players of the run as a recording starts them (bootstrap.js,
+  // parseRecordedPlayers).
+  getOtherPlayersRunConfig() {
+    return [...this.playerSlots.keys()]
+      .filter((id) => id !== PLAYER_ACTOR_ID)
+      .map((id) =>
+        this.withPlayer(id, () => {
+          const player = this.player();
+          return {
+            id,
+            startPosition: [...this.runStartPosition],
+            baseStats: resetStatsToMax(this.configuredStats),
+            inventory: player.inventory.map((itemRef) => (itemRef ? { ...itemRef } : null)),
+            equipment: { ...player.equipment },
+            combatSupplies: cloneCombatSupplies(player.combatSupplies),
+            attackStylePerCategory: { ...this._attackStylePerCategory },
+          };
+        }),
+      );
+  }
+  // A player's walk target as a replay frame records it.
+  getWalkTarget(playerId) {
+    const tile = this.playerSlots?.get(playerId)?.walkTarget;
+    return tile ? [...tile] : null;
   }
   setCombatSeed(combatSeed) {
     this.combatSeed = combatSeed;
@@ -4255,6 +4437,7 @@ var SimulationEngine = class {
     return state;
   }
   reset(startPosition, recording, runMechanicsOverride = {}) {
+    this.dropOtherPlayers();
     const bootstrap = parseEngineBootstrap(recording ?? null);
     const combatSeed = bootstrap?.combatSeed ?? resolveCombatSeed(undefined);
     if (recording?.encounter?.seeds) {
@@ -4294,6 +4477,14 @@ var SimulationEngine = class {
     this.initializeRun(runStartPosition, inventory);
     this.player().combatSupplies = combatSupplies;
     this.recalculateEquipmentStats();
+  }
+  // A reset starts a solo run again: the other players are added after it.
+  dropOtherPlayers() {
+    if (!this.playerSlots) {
+      return;
+    }
+    this.switchPlayer(PLAYER_ACTOR_ID);
+    for (const field of ["playerSlots", "activePlayerId", "pidRandom", "pidOrder", "nextPidShuffleTick"]) delete this[field];
   }
   applyPrepot() {
     this.prepotApplied = true;

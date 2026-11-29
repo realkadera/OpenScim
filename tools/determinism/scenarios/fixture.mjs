@@ -7,7 +7,7 @@
 // The arena is Yama's. The sparring partner (4 x 4 tiles, 75 hitpoints)
 // starts at 30,29 and walks to the player, who starts at 31,37; it hits
 // every four ticks, for up to 8, or up to 20 with the toggle "Hard hits".
-import { attack, command, item, protect, rangedGear } from "./common.mjs";
+import { attack, command, item, meleeGear, protect, rangedGear } from "./common.mjs";
 
 const KIND = "training_ground";
 const PARTNER = "sparring-partner";
@@ -39,6 +39,25 @@ export const scenarios = [
       if (tick === 1) attack(api, PARTNER);
       if (tick === 19) command(api, { encounter: KIND, type: "heal-partner" });
       if (tick === 21) protect(api, "ProtectMelee");
+    },
+  },
+  {
+    // Two players. The second (slot 1, melee) walks in from 33,37, attacks with the first, prays against the
+    // partner's hits from tick 3, and steps back to 34,34 on tick 8; the first shoots. Both are processed in PID
+    // order, which the run's own seeded stream shuffles.
+    name: "fixture/two-players",
+    kind: KIND,
+    seed: 21,
+    ticks: 60,
+    ...rangedGear,
+    players: [{ id: "player:1", start: [33, 37], ...meleeGear }],
+    script(tick, api) {
+      if (tick === 1) {
+        attack(api, PARTNER);
+        api.act({ type: "attackTarget", targetId: PARTNER }, "player:1");
+      }
+      if (tick === 3) api.act({ type: "protectionPrayer", prayer: "ProtectMelee" }, "player:1");
+      if (tick === 8) api.moveTo(34, 34, "player:1");
     },
   },
 ];

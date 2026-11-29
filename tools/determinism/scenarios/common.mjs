@@ -3,9 +3,11 @@
 //
 // A scenario is { name, kind, seed, ticks, mechanics?, options?, equipment?,
 // inventory?, supplies?, stats?, startHp?, start?, intro?,
-// completionOwnership?, script? }.
+// completionOwnership?, players?, script? }. `players` are the other players
+// of a multi-player run: { id, start, equipment?, inventory?, supplies? }.
 // `script(tick, api)` runs before each tick; `api` is described in
-// harness.mjs (act, moveTo, mechanics, skipIntro, npcs, player, engine).
+// harness.mjs (act, moveTo, mechanics, skipIntro, npcs, player, engine); act,
+// moveTo and player take another player's id last.
 
 export const item = {
   // ranged

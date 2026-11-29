@@ -56,6 +56,8 @@ function buildSimulationEngine(engineConfig, encounterSeeds, replayTakeoverWork)
   engine.setInventory(engineConfig.inventory);
   engine.setEquipment(engineConfig.equipment);
   engine.setCombatSupplies(engineConfig.combatSupplies);
+  // The run's other players: `players` lists them all, slot 0 (this config's own loadout) first.
+  for (const other of engineConfig.players?.slice(1) ?? []) engine.addPlayer(other);
   return engine;
 }
 function createSimulationEngine(engineConfig) {

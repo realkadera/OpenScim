@@ -179,6 +179,8 @@ class TrainingGroundEncounter {
 export const definition = {
   kind: trainingGroundKind,
   factory: () => new TrainingGroundEncounter(),
+  // Not game content: two players, so that the engine's multi-player runs have a fight to be tested on.
+  players: { min: 1, max: 2 },
   descriptor: {
     kind: trainingGroundKind,
     displayName: "Training Ground",

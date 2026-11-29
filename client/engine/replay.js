@@ -1,7 +1,7 @@
 import { logger } from "../util/logger.js";
 import { ReplaySafetyError, snapshotWorkLimit, snapshotNpcLimit } from "./replayLimits.js";
 import { getArenaDefaultWalkable, setArenaConfig, getCurrentArenaConfig } from "./arena.js";
-import { assertBootstrapWithinWorkLimits, parseEngineBootstrap } from "./bootstrap.js";
+import { assertBootstrapWithinWorkLimits, parseEngineBootstrap, parseRecordedPlayers } from "./bootstrap.js";
 import { buildSimulationEngine } from "./createSimulationEngine.js";
 var defaultReplayTakeoverLimits = {
   maxActions: 16384,
@@ -91,9 +91,20 @@ var ReplayTakeoverWorkTracker = class {
     };
   }
 };
-function buildEngineFromBootstrap(recording, bootstrap, objTypeLoader, replayTakeoverWork) {
+function buildEngineFromBootstrap(recording, bootstrap, objTypeLoader, replayTakeoverWork, otherPlayers = []) {
   const engine = buildSimulationEngine(
     {
+      ...(otherPlayers.length === 0
+        ? {}
+        : {
+            players: [
+              {},
+              ...otherPlayers.map(({ baseStats, ...player }) => ({
+                ...player,
+                stats: baseStats,
+              })),
+            ],
+          }),
       encounterConfig: {
         kind: recording.encounter.kind,
         ...(bootstrap.encounterConfig === undefined
@@ -130,11 +141,12 @@ function buildEngineFromBootstrap(recording, bootstrap, objTypeLoader, replayTak
 function rebuildRecordedEngine(recording, objTypeLoader, replayTakeoverWork) {
   assertBootstrapWithinWorkLimits(recording.bootstrap);
   const bootstrap = parseEngineBootstrap(recording);
-  if (!bootstrap) {
+  const otherPlayers = parseRecordedPlayers(recording);
+  if (!bootstrap || !otherPlayers) {
     return null;
   }
   try {
-    return buildEngineFromBootstrap(recording, bootstrap, objTypeLoader, replayTakeoverWork);
+    return buildEngineFromBootstrap(recording, bootstrap, objTypeLoader, replayTakeoverWork, otherPlayers);
   } catch (error) {
     if (error instanceof ReplaySafetyError) {
       throw error;
@@ -144,6 +156,24 @@ function rebuildRecordedEngine(recording, objTypeLoader, replayTakeoverWork) {
     });
     return null;
   }
+}
+// One recorded frame played on an engine: its mechanics, its actions, the
+// other players' actions and walk targets (`others`, a multi-player run's:
+// { playerId: { actions, walkTarget } }), then its tick.
+function applyReplayFrame(engine, frame) {
+  if (frame.state.mechanicsConfig) {
+    engine.setMechanicsConfig(frame.state.mechanicsConfig);
+  }
+  for (const action of frame.actions) {
+    engine.injectAction(action);
+  }
+  for (const [playerId, other] of Object.entries(frame.others ?? {})) {
+    for (const action of other.actions) {
+      engine.injectAction(action, playerId);
+    }
+    engine.setWalkTarget(other.walkTarget, playerId);
+  }
+  engine.advanceTick(frame.input);
 }
 function rebuildEngineAtReplayFrame(recording, frames, targetFrameIndex, objTypeLoader, replayTakeoverWork = new ReplayTakeoverWorkTracker()) {
   replayTakeoverWork.checkReplayFrames(frames, targetFrameIndex);
@@ -160,14 +190,7 @@ function rebuildEngineAtReplayFrame(recording, frames, targetFrameIndex, objType
     }
     for (let frameIndex = 1; frameIndex <= targetFrameIndex; frameIndex++) {
       replayTakeoverWork.frameIndex = frameIndex;
-      const frame = frames[frameIndex];
-      if (frame.state.mechanicsConfig) {
-        engine.setMechanicsConfig(frame.state.mechanicsConfig);
-      }
-      for (const action of frame.actions) {
-        engine.injectAction(action);
-      }
-      engine.advanceTick(frame.input);
+      applyReplayFrame(engine, frames[frameIndex]);
     }
     let maxEventId = 0;
     for (let frameIndex = 0; frameIndex <= targetFrameIndex; frameIndex++) {
@@ -182,4 +205,4 @@ function rebuildEngineAtReplayFrame(recording, frames, targetFrameIndex, objType
     setArenaConfig(savedArenaConfig, savedArenaDefaultWalkable);
   }
 }
-export { rebuildEngineAtReplayFrame };
+export { applyReplayFrame, rebuildEngineAtReplayFrame };

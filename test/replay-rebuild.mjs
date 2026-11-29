@@ -73,6 +73,10 @@ test("every fight can be gone back to, all through it, and ends the same from th
           for (const frame of frames.slice(index + 1)) {
             if (frame.state.mechanicsConfig) rebuilt.setMechanicsConfig(frame.state.mechanicsConfig);
             for (const action of frame.actions) rebuilt.injectAction(action);
+            for (const [playerId, other] of Object.entries(frame.others ?? {})) {
+              for (const action of other.actions) rebuilt.injectAction(action, playerId);
+              rebuilt.setWalkTarget(other.walkTarget, playerId);
+            }
             rebuilt.advanceTick(frame.input);
           }
           const end = stateText(rebuilt, new Set());

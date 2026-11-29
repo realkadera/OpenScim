@@ -232,7 +232,17 @@ export async function runScenario(scenario, { onTick, onRecorded, wantText } = {
       combatSupplies: { ...engineModule.createEmptyCombatSupplies(), ...scenario.supplies },
       attackStylePerCategory: { ...scenario.attackStyles },
     });
+    // The other players of a multi-player scenario: { id, start, equipment?, inventory?, supplies? } each.
+    const otherPlayers = () =>
+      (scenario.players ?? []).map((other) => ({
+        id: other.id,
+        startPosition: [...other.start],
+        inventory: inventoryOf(other.inventory),
+        equipment: { ...other.equipment },
+        combatSupplies: { ...engineModule.createEmptyCombatSupplies(), ...other.supplies },
+      }));
     const engine = engineModule.createSimulationEngine({
+      ...(scenario.players ? { players: [{}, ...otherPlayers()] } : {}),
       encounterConfig: { kind: scenario.kind, mechanics, ...(scenario.options ? { options: scenario.options } : {}) },
       objTypeLoader,
       enableIntro: scenario.intro === true,
@@ -255,6 +265,7 @@ export async function runScenario(scenario, { onTick, onRecorded, wantText } = {
     // application records (SimulationEngine applies them by type).
     let target = null;
     let actions = [];
+    let otherActions = [];
     let restarted = false;
     const freshFrames = () => [{ input: null, actions: [], events: engine.getLastTickEvents(), state: engine.getState() }];
     // The application's restart (Grid.js, the function that calls
@@ -273,14 +284,16 @@ export async function runScenario(scenario, { onTick, onRecorded, wantText } = {
       engine.setInventory(inventory);
       engine.setEquipment(equipment);
       engine.setCombatSupplies(combatSupplies);
+      for (const other of otherPlayers()) engine.addPlayer(other);
       engine.applyPrepot();
       target = null;
       restarted = true;
     };
     const api = {
       engine,
-      act: (action) => actions.push(action),
-      moveTo: (x, y) => (target = [x, y]),
+      // `playerId`: another player's input, in a multi-player scenario.
+      act: (action, playerId) => (playerId === undefined ? actions.push(action) : otherActions.push([action, playerId])),
+      moveTo: (x, y, playerId) => (playerId === undefined ? (target = [x, y]) : engine.setWalkTarget([x, y], playerId)),
       mechanics(patch) {
         engine.setMechanicsConfig((mechanics = { ...mechanics, ...patch }));
         // Settings changed before the first tick belong to the run's start.
@@ -316,10 +329,11 @@ export async function runScenario(scenario, { onTick, onRecorded, wantText } = {
         return Boolean(plan);
       },
       npcs: () => [...engine.worldState.actors.values()].filter((actor) => actor.kind === "npc" && actor.alive),
-      player: () => engine.player(),
+      player: (playerId) => (playerId === undefined ? engine.player() : engine.worldState.actors.get(playerId)),
     };
     for (let tick = 1; tick <= scenario.ticks; tick++) {
       actions = [];
+      otherActions = [];
       scenario.script?.(tick, api);
       if (restarted) {
         restarted = false;
@@ -330,6 +344,7 @@ export async function runScenario(scenario, { onTick, onRecorded, wantText } = {
         continue;
       }
       for (const action of actions) engine.injectAction(action);
+      for (const [action, playerId] of otherActions) engine.injectAction(action, playerId);
       const input = target ?? engine.getState().playerPosition;
       const before = engine.currentTick;
       if (!engine.isTutorialPaused()) engine.advanceTick(input); // the application does not tick while the tutorial has paused the run
@@ -337,7 +352,11 @@ export async function runScenario(scenario, { onTick, onRecorded, wantText } = {
       if (engine.currentTick === before) {
         continue; // no tick passes during the intro, a pause, after a death or after a victory; the script may still restart
       }
-      frames.push({ input, actions, events: engine.getLastTickEvents(), state: engine.getState() });
+      // A multi-player run's frame also has the other players' inputs (replay.js, applyReplayFrame).
+      const others = scenario.players
+        ? Object.fromEntries(scenario.players.map(({ id }) => [id, { actions: otherActions.filter(([, playerId]) => playerId === id).map(([action]) => action), walkTarget: engine.getWalkTarget(id) }]))
+        : undefined;
+      frames.push({ input, actions, ...(others ? { others } : {}), events: engine.getLastTickEvents(), state: engine.getState() });
       texts.push(tickText(engine, skip));
       onTick?.(tick, engine, texts.at(-1));
     }

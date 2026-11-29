@@ -23,6 +23,44 @@ var engineBootstrapSchema = zObject({
   prepotApplied: zBoolean(),
   combatSeed: zNumber().int().nonnegative(),
 });
+// The other players of a multi-player recording (the run config's
+// `players`, beside its bootstrap): each one's id and starting loadout.
+var recordedPlayerSchema = zObject({
+  id: zString().regex(/^player:[1-9]$/),
+  startPosition: zTuple([zNumber().finite(), zNumber().finite()]),
+  baseStats: engineBootstrapSchema.shape.baseStats,
+  inventory: zArray(zUnknown()).max(28),
+  equipment: zObject({}).passthrough(),
+  combatSupplies: zObject({}).passthrough(),
+  attackStylePerCategory: zRecord(zString(), zNumber()),
+});
+var recordedPlayersLimit = 7;
+// [] for a solo recording; null when `players` is not a list of other
+// players a replay can be rebuilt with.
+function parseRecordedPlayers(recording) {
+  const players = recording?.players;
+  if (players === undefined) {
+    return [];
+  }
+  if (!Array.isArray(players) || players.length > recordedPlayersLimit) {
+    return null;
+  }
+  const parsed = [];
+  for (const player of players) {
+    try {
+      assertBootstrapWithinWorkLimits(player);
+    } catch (error) {
+      if (error instanceof ReplaySafetyError) return null;
+      throw error;
+    }
+    const result = recordedPlayerSchema.safeParse(player);
+    if (!result.success || parsed.some(({ id }) => id === result.data.id)) {
+      return null;
+    }
+    parsed.push(result.data);
+  }
+  return parsed;
+}
 function assertBootstrapWithinWorkLimits(input) {
   if ("object" == typeof input && input !== null && !Array.isArray(input)) {
     if (
@@ -77,4 +115,4 @@ function parseEngineBootstrap(recording) {
     return null;
   }
 }
-export { assertBootstrapWithinWorkLimits, parseEngineBootstrap };
+export { assertBootstrapWithinWorkLimits, parseEngineBootstrap, parseRecordedPlayers };
