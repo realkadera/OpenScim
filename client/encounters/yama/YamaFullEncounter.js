@@ -37,7 +37,7 @@ import {
   earlyRangedMagicPrayerReduction, autoPoison, phaseEndHp, p2SpecialLines, glyphSpots, glyphProtectionTicks, glyphRelightTicks, glyphFireDamage, glyphShadowDrain,
   otherElement, elementOfStyle, p1Special, p1Burn, shadowStomp, meteor, meteorDamage, earlyFlares, streaks, streakHit, waves,
   transitionTeleportTicks, glyphFadeTicks, judgeArrivalTile, judgeTile, stoneRows, startPlatform, judgePlatform, fireSpells,
-  judgeTiming, judgeFireball, cavernShake, judgeDeath, returnTile, spots, sounds, waveSoundTiles, playerSeqs, stoneJump, landOf, judgeRiseTicks, jumpMove, jumpMoveSteps, streakTiles, isStreakWarning,
+  judgeTiming, judgeFireball, cavernShake, judgeDeath, returnTiles, spots, sounds, waveSoundTiles, playerSeqs, stoneJump, landOf, judgeRiseTicks, jumpMove, jumpMoveSteps, streakTiles, isStreakWarning,
   createSlotPlan, nextSlotBlock,
   throneChallengeCycles, inRect, earlyFight, contractEarlyFight, forfeitBreathEarlyFight,
 } from "./fullFightData.js";
@@ -959,7 +959,7 @@ export class YamaFullEncounter extends YamaEncounter {
     const second = f.phase === "judge2-end";
     f.judge = null;
     boss.untargetable = false;
-    context.teleportPlayer(returnTile, north);
+    context.teleportPlayer(returnTiles[Math.floor(f.random() * returnTiles.length)], north);
     f.playerAnimation = { seqId: playerSeqs.rise, tick };
     this.visual(context, { graphics: [{ spotAnimId: spots.playerTeleport, actorId: "player", delayCycles: 0, height: 638 }], sounds: sounds.teleport });
     if (second) return this.startPhase3(boss, tick);

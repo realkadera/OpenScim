@@ -240,7 +240,10 @@ export const cavernShake = { attacks: [5, 10], delayTicks: 2, damage: [5, 7] };
 // arena after 9, the glyphs light after 12 and Yama acts after 15 (duo: 14 to
 // 15), in phase 2 and in phase 3.
 export const judgeDeath = { goneTicks: 5, sinkTicks: 6, returnTicks: 9, glyphTicks: 12, firstSlotTicks: 15 };
-export const returnTile = [32, 38];
+// OBS (20 landings in the five duo kills; solo 2: 30,37 then 32,38): the
+// player lands on a tile of the 3 x 3 around (31, 38), not one tile. inferred:
+// each of the nine as likely.
+export const returnTiles = [30, 31, 32].flatMap((x) => [37, 38, 39].map((y) => [x, y]));
 
 // OBS: the player's own sequences: a jump from stone to stone, sinking into the floor 2 ticks after "Begone" and
 // after the Judge is gone, and rising out of it where he lands (phase 3's intro has the same one).
