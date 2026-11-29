@@ -106,3 +106,36 @@ every `chat_interval_ms`) and the refusals are those of public chat;
 `error{code: "clan_full"}`.
 
 One socket per user: a newer tab's socket closes the older one with `4009`.
+
+## Party and lockstep
+
+A fight of more than one player (Yama's whole fight with two first). The
+server relays; it never runs the game. Slots are `0..=7`; slot 0 is the
+host, `"player"` in the client's engine, slot k is `"player:k"`.
+
+- `party_travel{encounter}`: the sender hosts a party of that encounter (a
+  registry kind). `party_join{name}`: the sender joins the party of the
+  player of that display name, as typed, open to anyone, into the next free
+  slot; refused with `party_refused{reason}`: `not_found`,
+  `not_in_encounter`, `full` (as many as the encounter holds), `in_fight`
+  (only between kills) or `party_off`. `party_leave`. After every change
+  each member gets `party_state{encounter, host, members: [{slot, name}]}`;
+  a member who left or whose grace ran out is `party_left{slot}`, and the
+  run goes on with the others.
+- As a run starts (at arrival, and again when someone joins before the
+  challenge) each member sends `ls_ready{loadout}`, the host with its
+  encounter's `seeds` (`getSeeds()`). `loadout` is
+  `{start, base_stats, inventory, equipment, combat_supplies,
+  attack_style_per_category}`: the tile the member stands on and his run
+  config's fields; the engine checks them again as it is built
+  (`client/engine/bootstrap.js`). The server draws `seed` (32 bits) and
+  sends each member `ls_start{encounter, seed, seeds, slot, players: [{slot,
+  loadout}], tick_ms}` with his own `slot`. Every client builds the same
+  engine from it; the combat seed is `hashInteger(seed)`.
+- `ls_cmd{c}`: one command, `{type: "walk", tile}` or `{type: "action",
+  action}` (a replay action, at most 1024 characters of JSON); the server
+  stamps the sender's slot and sends every command of one server tick, in
+  arrival order, as `ls_tick{n, c: [{slot, c}]}`, also when there is none.
+  `n` counts from 1; a client plays tick n only after n - 1.
+- Every 10 ticks each member sends `ls_hash{n, h}` (32 bits); when two
+  differ the server sends `ls_desync{n}`. `ls_end{reason}` ends the run.

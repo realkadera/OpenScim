@@ -23,6 +23,19 @@
 // or not. clan_join once after each welcome; clan_joined lists every member,
 // ourselves included; clan_chat goes to every member, the sender included.
 //
+// A party and lockstep (a fight of more than one player, Yama duo first):
+// party_travel makes the sender the host of a party of an encounter (slot 0),
+// party_join{name} puts the sender in the party of the player of that name
+// (the next free slot), party_state lists the members after every change.
+// Each member sends ls_ready{loadout} as the run starts (the host also its
+// encounter's seeds); the server answers every member with ls_start (the run
+// config's pieces and the receiver's slot), then relays each member's
+// ls_cmd, stamped with his slot, in one ls_tick a server tick. The members
+// compare ls_hash every 10 ticks; ls_desync says they differ. The server
+// never runs the game. A loadout's own fields (inventory, supplies, stats)
+// are the engine's data, checked again by client/engine/bootstrap.js when the
+// engine is built.
+//
 // Names and chat text are untrusted, kept as plain strings (names 1 to 24
 // characters). Nothing here reads them as markup or game tags (<col=...>,
 // <img=...>, <br>), and whoever shows one must not either.
@@ -78,6 +91,16 @@ export const MEMBERS_MAX = 50;
 export const OTHERS_MAX = MEMBERS_MAX - 1;
 // WIKI (Clan): an OSRS clan holds 500 members; clan_joined lists at most that many.
 export const CLAN_MEMBERS_MAX = 500;
+// A party: slots 0 (the host) to PARTY_SLOTS_MAX - 1.
+export const PARTY_SLOTS_MAX = 8;
+export const PARTY_REFUSE_REASONS = Object.freeze(["not_found", "not_in_encounter", "full", "in_fight", "party_off"]);
+// A loadout's inventory, as bootstrap.js bounds it; the kinds of a run's
+// encounter as the registry names them.
+export const INVENTORY_MAX = 28;
+export const SEEDS_MAX = 16;
+export const ACTION_MAX_CHARS = 1024;
+// One server tick's commands of every member together.
+export const TICK_COMMANDS_MAX = 256;
 // The server's messages are not bounded by max_message_bytes (that is what it
 // takes in): a joined snapshot of 49 players is larger. This bounds what the
 // parser reads at all.
@@ -289,6 +312,86 @@ export function buildPing(ts) {
   return { t: "ping", ts };
 }
 
+// --- party and lockstep --------------------------------------------------------
+
+const isKind = (value) => typeof value === "string" && /^[a-z0-9_]{1,64}$/.test(value);
+const isSlot = (value) => isInt(value, 0, PARTY_SLOTS_MAX - 1);
+const plainCopy = (value) => JSON.parse(JSON.stringify(value));
+const LOADOUT_FIELDS = Object.freeze(["start", "base_stats", "inventory", "equipment", "combat_supplies", "attack_style_per_category"]);
+
+// One player's loadout as the run starts (the engine's run config of one
+// player, snake_case at the top): where he stands, his stats, inventory,
+// worn items, supplies and attack styles. A checked copy, or a message why not.
+function readLoadout(value) {
+  if (!isObject(value)) return "loadout is not an object";
+  for (const key of Object.keys(value)) if (!LOADOUT_FIELDS.includes(key)) return `loadout: unknown field ${JSON.stringify(key)}`;
+  if (!isTile(value.start)) return "loadout: start is not a tile";
+  if (!isObject(value.base_stats) || Object.keys(value.base_stats).length > 32) return "loadout: base_stats is not an object of stats";
+  if (!Array.isArray(value.inventory) || value.inventory.length > INVENTORY_MAX || !value.inventory.every((entry) => entry === null || isObject(entry))) return `loadout: inventory is not at most ${INVENTORY_MAX} items or nulls`;
+  if (!isObject(value.equipment)) return "loadout: equipment is not an object";
+  for (const [slot, item] of Object.entries(value.equipment)) if (!EQUIPMENT_SLOTS.includes(slot) || !isInt(item, 0, ITEM_ID_MAX)) return `loadout: equipment ${slot} is not an item of a slot`;
+  if (!isObject(value.combat_supplies)) return "loadout: combat_supplies is not an object";
+  const styles = value.attack_style_per_category;
+  if (!isObject(styles) || Object.keys(styles).length > 64 || !Object.values(styles).every((index) => isInt(index, 0, 15))) return "loadout: attack_style_per_category is not category -> style index";
+  return plainCopy(Object.fromEntries(LOADOUT_FIELDS.map((field) => [field, value[field]])));
+}
+
+// The host's encounter seeds (encounter.getSeeds()): names to integers, short strings or null.
+function readSeeds(value) {
+  if (!isObject(value) || Object.keys(value).length > SEEDS_MAX) return null;
+  for (const [key, seed] of Object.entries(value)) {
+    if (!/^[A-Za-z0-9_]{1,64}$/.test(key)) return null;
+    if (!(seed === null || Number.isSafeInteger(seed) || (typeof seed === "string" && seed.length <= 64))) return null;
+  }
+  return { ...value };
+}
+
+// A lockstep command without its player (the server stamps the slot):
+// { type: "walk", tile } or { type: "action", action } (a replay action of
+// client/engine/commands.js). A checked copy, or a message why not.
+function readCommand(value) {
+  if (!isObject(value)) return "the command is not an object";
+  if (value.type === "walk") {
+    if (Object.keys(value).length !== 2 || !isTile(value.tile)) return "a walk is { type, tile }";
+    return { type: "walk", tile: [value.tile[0], value.tile[1]] };
+  }
+  if (value.type === "action") {
+    if (Object.keys(value).length !== 2 || !isObject(value.action)) return "an action is { type, action }";
+    if (typeof value.action.type !== "string" || !/^[A-Za-z]{1,40}$/.test(value.action.type)) return "the action has no type";
+    const action = plainCopy(value.action);
+    if (JSON.stringify(action).length > ACTION_MAX_CHARS) return `the action is over ${ACTION_MAX_CHARS} characters`;
+    return { type: "action", action };
+  }
+  return "the command is not a walk or an action";
+}
+const orFail = (read) => (typeof read === "string" ? fail(read) : read);
+
+// The sender hosts a party of `encounter` (a registry kind).
+export function buildPartyTravel(encounter) {
+  if (!isKind(encounter)) fail("party_travel: encounter is not a kind");
+  return { t: "party_travel", encounter };
+}
+// The sender joins the party of the player of this name, as typed.
+export function buildPartyJoin(name) {
+  if (!isName(name)) fail(`party_join: name is not 1 to ${NAME_MAX_CHARS} characters`);
+  return { t: "party_join", name };
+}
+export const buildPartyLeave = () => ({ t: "party_leave" });
+// The sender's loadout as the run starts; the host's also with the encounter's seeds.
+export function buildLsReady(loadout, seeds) {
+  const ready = { t: "ls_ready", loadout: orFail(readLoadout(loadout)) };
+  if (seeds === undefined) return ready;
+  const read = readSeeds(seeds);
+  if (!read) fail(`ls_ready: seeds is not at most ${SEEDS_MAX} names to integers, short strings or null`);
+  return { ...ready, seeds: read };
+}
+export const buildLsCmd = (command) => ({ t: "ls_cmd", c: orFail(readCommand(command)) });
+// The state hash after tick n (client/engine/commands.js stateHash, 32 bits).
+export function buildLsHash(n, h) {
+  if (!isInt(n, 1, Number.MAX_SAFE_INTEGER) || !isInt(h, 0, 0xffffffff)) fail("ls_hash: n is not a tick or h not 32 bits");
+  return { t: "ls_hash", n, h };
+}
+
 // Would the server take this body as it is? Builds it again from its own
 // fields: a field the builder does not take, or a value it refuses, fails.
 export function checkClientMessage(body) {
@@ -337,6 +440,29 @@ export function checkClientMessage(body) {
       case "ping":
         onlyKeys(fields, ["ts"], "ping");
         buildPing(fields.ts);
+        break;
+      case "party_travel":
+        onlyKeys(fields, ["encounter"], "party_travel");
+        buildPartyTravel(fields.encounter);
+        break;
+      case "party_join":
+        onlyKeys(fields, ["name"], "party_join");
+        buildPartyJoin(fields.name);
+        break;
+      case "party_leave":
+        onlyKeys(fields, [], "party_leave");
+        break;
+      case "ls_ready":
+        onlyKeys(fields, ["loadout", "seeds"], "ls_ready");
+        buildLsReady(fields.loadout, fields.seeds);
+        break;
+      case "ls_cmd":
+        onlyKeys(fields, ["c"], "ls_cmd");
+        buildLsCmd(fields.c);
+        break;
+      case "ls_hash":
+        onlyKeys(fields, ["n", "h"], "ls_hash");
+        buildLsHash(fields.n, fields.h);
         break;
       default:
         fail(`no message of type ${JSON.stringify(t)} in protocol 1 that the client sends`);
@@ -504,6 +630,62 @@ const readers = {
     msg.reason = body.reason;
     if (rateLimited) msg.retry_in_ms = body.retry_in_ms;
     return msg;
+  },
+  // The party after every change: its encounter, its members by slot, the host's slot.
+  party_state(body) {
+    if (!isKind(body.encounter)) return "encounter is not a kind";
+    if (!Array.isArray(body.members) || body.members.length === 0 || body.members.length > PARTY_SLOTS_MAX) return `members is not a list of 1 to ${PARTY_SLOTS_MAX}`;
+    const members = body.members.map((member) => (isObject(member) && isSlot(member.slot) && isName(member.name) ? { slot: member.slot, name: member.name } : null));
+    if (members.includes(null)) return "a member is not {slot, name}";
+    if (new Set(members.map((member) => member.slot)).size !== members.length) return "two members have one slot";
+    if (!isSlot(body.host) || !members.some((member) => member.slot === body.host)) return "host is not a member's slot";
+    return { t: "party_state", encounter: body.encounter, host: body.host, members };
+  },
+  party_refused(body) {
+    return PARTY_REFUSE_REASONS.includes(body.reason) ? { t: "party_refused", reason: body.reason } : "reason is not a party refusal";
+  },
+  party_left(body) {
+    return isSlot(body.slot) ? { t: "party_left", slot: body.slot } : "slot is not a slot";
+  },
+  // The run: its encounter, the server's seed, the host's encounter seeds,
+  // the receiver's slot, every member's loadout, the server's tick.
+  ls_start(body) {
+    if (!isKind(body.encounter)) return "encounter is not a kind";
+    if (!isInt(body.seed, 0, 0xffffffff)) return "seed is not 32 bits";
+    const seeds = readSeeds(body.seeds);
+    if (!seeds) return "seeds is not names to integers, short strings or null";
+    if (!isSlot(body.slot)) return "slot is not a slot";
+    if (!isInt(body.tick_ms, 1, 60_000)) return "tick_ms is not a tick length";
+    if (!Array.isArray(body.players) || body.players.length === 0 || body.players.length > PARTY_SLOTS_MAX) return `players is not a list of 1 to ${PARTY_SLOTS_MAX}`;
+    const players = [];
+    for (const player of body.players) {
+      if (!isObject(player) || !isSlot(player.slot)) return "a player is not {slot, loadout}";
+      const loadout = readLoadout(player.loadout);
+      if (typeof loadout === "string") return loadout;
+      players.push({ slot: player.slot, loadout });
+    }
+    const slots = new Set(players.map((player) => player.slot));
+    if (slots.size !== players.length || !slots.has(0) || !slots.has(body.slot)) return "players are not one per slot, the host's and the receiver's among them";
+    return { t: "ls_start", encounter: body.encounter, seed: body.seed, seeds, slot: body.slot, players, tick_ms: body.tick_ms };
+  },
+  // Server tick n's commands, each with its member's slot, in the server's order.
+  ls_tick(body) {
+    if (!isInt(body.n, 1, Number.MAX_SAFE_INTEGER)) return "n is not a tick";
+    if (!Array.isArray(body.c) || body.c.length > TICK_COMMANDS_MAX) return `c is not a list of at most ${TICK_COMMANDS_MAX}`;
+    const c = [];
+    for (const entry of body.c) {
+      if (!isObject(entry) || !isSlot(entry.slot)) return "an entry of c is not {slot, c}";
+      const command = readCommand(entry.c);
+      if (typeof command === "string") return command;
+      c.push({ slot: entry.slot, c: command });
+    }
+    return { t: "ls_tick", n: body.n, c };
+  },
+  ls_desync(body) {
+    return isInt(body.n, 1, Number.MAX_SAFE_INTEGER) ? { t: "ls_desync", n: body.n } : "n is not a tick";
+  },
+  ls_end(body) {
+    return typeof body.reason === "string" && /^[a-z_]{1,32}$/.test(body.reason) ? { t: "ls_end", reason: body.reason } : "reason is not a reason";
   },
   notice(body) {
     if (typeof body.kind !== "string" || body.kind.length === 0) return "kind is not a string";

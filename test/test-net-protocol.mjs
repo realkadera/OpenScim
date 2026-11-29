@@ -13,6 +13,12 @@ import {
   CLAN_MEMBERS_MAX,
   buildClanChat,
   buildClanJoin,
+  buildLsCmd,
+  buildLsHash,
+  buildLsReady,
+  buildPartyJoin,
+  buildPartyLeave,
+  buildPartyTravel,
   buildAppearance,
   buildChat,
   buildHello,
@@ -42,6 +48,12 @@ const rebuild = {
   chat: (body) => buildChat(body.text, body.rid),
   clan_join: () => buildClanJoin(),
   clan_chat: (body) => buildClanChat(body.text, body.rid),
+  party_travel: (body) => buildPartyTravel(body.encounter),
+  party_join: (body) => buildPartyJoin(body.name),
+  party_leave: () => buildPartyLeave(),
+  ls_ready: (body) => buildLsReady(body.loadout, body.seeds),
+  ls_cmd: (body) => buildLsCmd(body.c),
+  ls_hash: (body) => buildLsHash(body.n, body.h),
 };
 
 for (const fixture of valid) {
@@ -70,7 +82,6 @@ const acceptedByDesign = {
 // Invalid client messages that no builder can make at all.
 const noBuilder = {
   "report.reserved": "report is reserved; protocol 1 has no client builder for it",
-  "ls-cmd.reserved": "lockstep is reserved; no builder",
   "emote.unknown-type": "not a protocol 1 type; no builder",
   "no-t": "every builder sets t",
   "not-an-object": "every builder returns one object",
@@ -110,7 +121,7 @@ for (const fixture of invalid) {
   cannotMake.push(fixture.name);
 }
 // Which ones those are: each has a field or kind the builders never write.
-assert.deepEqual(cannotMake.sort(), ["chat.color-field", "clan-join.extra-field", "hello.extra-field", "hello.missing-enc", "join.party", "join.room-missing", "join.room-unknown-kind", "leave.extra-field"]);
+assert.deepEqual(cannotMake.sort(), ["chat.color-field", "clan-join.extra-field", "hello.extra-field", "hello.missing-enc", "join.party", "join.room-missing", "join.room-unknown-kind", "leave.extra-field", "party-leave.extra-field"]);
 assert.ok(Object.keys(acceptedByDesign).every((name) => invalid.some((fixture) => fixture.name === name)));
 assert.ok(Object.keys(noBuilder).every((name) => invalid.some((fixture) => fixture.name === name)));
 
@@ -302,6 +313,21 @@ assert.equal(checkClientMessage({ t: "clan_chat", text: "hi", channel: "x" }).ok
   assert.equal(line({ tick: -1 }).ok, false);
   assert.equal(parseServerMessage('{"t":"clan_member_leave","id":0}').ok, false);
   assert.equal(parseServerMessage('{"t":"clan_member_join","member":{"id":3}}').ok, false);
+}
+
+// Party and lockstep: the bounds the fixtures do not pin.
+{
+  const tick = fixtureBody("valid", "ls-tick");
+  const walk = { slot: 0, c: { type: "walk", tile: [1, 1] } };
+  assert.equal(parseServerMessage(JSON.stringify({ ...tick, c: Array(256).fill(walk) })).ok, true);
+  assert.equal(parseServerMessage(JSON.stringify({ ...tick, c: Array(257).fill(walk) })).ok, false, "at most 256 commands a tick");
+  const long = { type: "action", action: { type: "itemAction", pad: "x".repeat(1024) } };
+  assert.equal(parseServerMessage(JSON.stringify({ ...tick, c: [{ slot: 0, c: long }] })).ok, false, "an action over 1024 characters");
+  assert.throws(() => buildLsCmd(long), TypeError);
+  // The receiver's slot is one of the players'.
+  const start = fixtureBody("valid", "ls-start");
+  assert.equal(parseServerMessage(JSON.stringify({ ...start, slot: 2 })).ok, false);
+  assert.throws(() => buildLsReady(fixtureBody("valid", "ls-ready").loadout, { a: {} }), TypeError, "a seed is a number, a short string or null");
 }
 
 console.log(`ok: ${valid.length} valid and ${invalid.length} invalid fixtures`);
