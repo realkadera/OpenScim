@@ -49,6 +49,8 @@ import { buildSandboxDefinition } from "./sandbox/encounter.js";
 //                      { min: 1, max: 1 }. A count other than 1 names its
 //                      source (AGENTS.md). getEncounterPlayerLimits answers
 //                      from it
+//   variantPlayers     optional { kind: { min, max } }: a variant kind's own
+//                      limits, over `players` (Yama's contracts: alone)
 // A definition is written beside its encounter, in the encounter.js of its
 // directory, and found here: see the list below.
 //
@@ -139,7 +141,8 @@ function hasCountdownMovement(kind, mechanics) {
 }
 var soloPlayerLimits = Object.freeze({ min: 1, max: 1 });
 function getEncounterPlayerLimits(kind) {
-  return getDefinitionOfKind(kind)?.players ?? soloPlayerLimits;
+  const definition = getDefinitionOfKind(kind);
+  return definition?.variantPlayers?.[kind] ?? definition?.players ?? soloPlayerLimits;
 }
 function resolveKindOrRetiredEntry(kind) {
   if (getDefinitionOfKind(kind)) {
