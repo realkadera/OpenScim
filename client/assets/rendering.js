@@ -47267,7 +47267,192 @@ var SceneCompositor = class e {
     sceneObjectRenderer2.sync(d, a);
     sceneObjectRenderer2.render(e, a, t, r);
   }
+  // Other players (client/net/remotePlayers.js): asked of the source each frame, none without one; the
+  // lobby's by default (LobbySceneCompositor), a fight's from its presentation (Yama duo). Each has its own
+  // rig, built as the local player's is (buildPlayerRig), its own mesh ids, tracker and model matrix, and is
+  // drawn and sorted as the local player is. A scene that calls it sets remotePlayerLoader first.
+  drawRemotePlayers(n, e, a, source = getRemotePlayersSource()) {
+    if (!source || !this.remotePlayerLoader || !this.playerAnimationSystem) {
+      this.remotePlayers?.clear();
+      return [];
+    }
+    this.remotePlayers ??= createRemotePlayers({
+      buildRig: (appearance, equipment, id) => this.buildRemotePlayerRig(appearance, equipment, id),
+      makeTracker: (x, y) => new PlayerVisualTracker(x, y),
+      isValidKit: (kit, bodyPart) => {
+        const k = this.remotePlayerLoader.identKitLoader.load(kit);
+        return !!k && k.bodyPartId >= 0 && k.bodyPartId % 7 === bodyPart && k.models.length > 0;
+      },
+      // A rig not drawn any more: its meshes are not pushed again, and the renderer frees their buffers when
+      // they go stale (its only release: no scene frees a mesh explicitly, NPC instances included).
+      releaseRig: (rig) => rig.release(),
+      now: () => performance.now(),
+      onError: (error, id) => logger.warn("Lobby", "A remote player could not be drawn" + (id === undefined ? "" : " (id " + id + ")"), error),
+    });
+    const deltaMs = e.frameDeltaMs ?? 0;
+    const local = this.playerModelMatrix;
+    const drawn = this.remotePlayers.update(source.list(), {
+      localPosition: e.simulationState.playerPosition,
+      deltaMs: deltaMs,
+      // For the remotes that keep facing us (Follow).
+      ownId: source.ownId ?? null,
+      localVisual: local ? [local[12] - 0.5, local[13] - 0.5] : null,
+    });
+    const camera = this.sorterCamera;
+    const uiCamera = overlayCamera(a, n, e.options?.overlayGameScale);
+    // The tiles a standing player was drawn on this frame, the local player's first.
+    const standingTiles = new Set();
+    if (local && Number.isInteger(local[12] - 0.5) && Number.isInteger(local[13] - 0.5)) {
+      standingTiles.add(local[12] - 0.5 + "," + (local[13] - 0.5));
+    }
+    for (const r of drawn) {
+      // One remote that fails is dropped (remotePlayers.js markBroken), never the frame.
+      try {
+        this.drawRemotePlayer(n, r, camera, uiCamera, deltaMs, standingTiles);
+      } catch (error) {
+        this.remotePlayers.markBroken(r.id, error);
+      }
+    }
+    return drawn;
+  }
+  // The lobby's public chat above the speakers' heads (client/net/lobbyChat.js): ours and the drawn remote
+  // players', as the overlay's other overhead texts, each frame; none without the lobby's chat.
+  drawLobbyChat(n, e, a, drawn) {
+    const uiCamera = overlayCamera(a, n, e.options?.overlayGameScale);
+    if (!uiCamera) {
+      return;
+    }
+    const now = Date.now();
+    const push = (key, point, text) => {
+      if (!point || !text) {
+        return;
+      }
+      n.overheadTexts ||= [];
+      // OBS (the game's client, drawActor2d): the text's baseline is 2 px under the point of the model's top. The
+      // overlay hangs the bottom of a 16 px line (baseline 4 px above it) on its point, so the point is 6 px lower;
+      // whole pixels, so the letters and their shadow are not smeared.
+      // bitmap: drawn as the game's client draws it, 1-bit glyphs with a hard shadow (client/net/overheadBitmap.js).
+      // inferred: 10 game pixels higher than that rule puts it (the maintainer's, 2026-11-27: the text stood too
+      // close to the head against the game). Not measured: to be replaced by a distance taken from a recording.
+      n.overheadTexts.push({ screenX: Math.round(point.x), screenY: Math.round(point.y) + 6 - 10, ...text, fontSize: UIOverlayRenderer.OSRS_OVERHEAD_TEXT_FONT_SIZE, key: key, bitmap: true });
+    };
+    // OBS (the game's client): the other players' texts first, then our own; a later one that overlaps is pushed up.
+    for (const r of drawn) {
+      push("lobby-chat-" + r.id, r.chatAnchor, lobbyChatOverheadText(r.id, now));
+    }
+    const own = lobbyChatOverheadText(null, now);
+    const center = this.lastPlayerVisualCenter;
+    if (own && center) {
+      push("lobby-chat-local", this.uiOverlayRenderer.playerChatAnchor(uiCamera, [center[0] - 0.5, center[1] - 0.5], this.playerAnimController?.posedModelHeight, this.xH() * 128), own);
+    }
+  }
+  drawRemotePlayer(n, r, camera, uiCamera, deltaMs, standingTiles) {
+    const { rig: rig, state: s } = r;
+    const ctrl = rig.controller;
+    const x = r.position[0] + 0.5;
+    const y = r.position[1] + 0.5;
+    const ground = -Nb(this.terrainHeights, x, y) / 128;
+    const angle = s?.facingAngle ?? r.facing;
+    if (ctrl) {
+      ctrl.stanceName = null;
+      ctrl.setSorterProjection(
+        camera
+          ? {
+              cameraX: camera.cameraX,
+              cameraY: camera.cameraY,
+              cameraZ: camera.cameraZ,
+              yawSin: camera.yawSin,
+              yawCos: camera.yawCos,
+              pitchSin: camera.pitchSin,
+              pitchCos: camera.pitchCos,
+              orientation: angle,
+              modelX: x * 128,
+              modelY: -(ground + (rig.minHeight + ctrl._w()) / 128) * 128,
+              modelZ: y * 128,
+            }
+          : null,
+      );
+      ctrl.updatePlayerAnimation({
+        deltaMs: deltaMs,
+        isMoving: !!s?.isVisuallyMoving,
+        simIsMoving: !!s?.simIsMoving,
+        isRunning: !!s?.isRunning,
+        locomotionState: s?.locomotionState ?? null,
+        visualAngle: angle,
+        targetAngle: s?.targetAngle ?? angle,
+        speedMultiplier: 1,
+        isTurning: !!s?.isTurning,
+      });
+    }
+    const z = ground + (rig.minHeight + (ctrl?._w() ?? 0)) / 128;
+    ctrl?.ZL(-z * 128);
+    this.createPlayerModelMatrix(1 / 128, x, y, z, angle, r.modelMatrix);
+    // OBS (the game's client, addPlayerToScene): a player standing on the middle of a tile is not drawn when another
+    // was drawn there this frame, the local player first; a player that is moving is always drawn. A player not
+    // drawn stays in the menu (its matrix and hit data are kept).
+    const standing = Number.isInteger(r.position[0]) && Number.isInteger(r.position[1]);
+    const key = r.position[0] + "," + r.position[1];
+    r.covered = standing && standingTiles.has(key);
+    if (standing) {
+      standingTiles.add(key);
+    }
+    if (!r.covered) {
+      for (const m of rig.meshCommands) {
+        n.commands.push(ME({ ...m, modelMatrix: r.modelMatrix }));
+      }
+    }
+    r.overheadAnchor = uiCamera
+      ? this.uiOverlayRenderer.playerOverheadBase(uiCamera, r.position, ctrl?.posedModelHeight)
+      : null;
+    r.chatAnchor = uiCamera ? this.uiOverlayRenderer.playerChatAnchor(uiCamera, r.position, ctrl?.posedModelHeight, rig.minHeight + (ctrl?._w() ?? 0)) : null;
+    // The screen point of the middle of the body (a pointer aimed at this player, as the tests aim).
+    r.screenCenter = uiCamera
+      ? uiCamera.tileToScreen({ x: x, y: y, level: ground + (ctrl?.posedModelHeight || 200) / 256 })
+      : null;
+  }
+  // One remote player's rig (buildPlayerRig with no controller to reuse), its meshes under its own ids.
+  buildRemotePlayerRig(appearance, equipment, id) {
+    const holder = { meshes: [], controller: null };
+    const rig = this.buildPlayerRig(
+      this.remotePlayerLoader,
+      appearance,
+      equipment,
+      null,
+      () => holder.controller?.buildPlayerAnimatedMesh() ?? null,
+      (e) => this.RD(e, holder.meshes),
+    );
+    if (!rig) {
+      return null;
+    }
+    this.remotePlayerMeshVersion = (this.remotePlayerMeshVersion ?? 0) + 1;
+    holder.meshes = this.PD(rig.meshData, `remote-player-${id}-v${this.remotePlayerMeshVersion}`);
+    holder.controller = rig.controller;
+    rig.controller?.applyInitialAnimationFrame();
+    const model = rig.modelData.mergedModel;
+    return {
+      meshCommands: holder.meshes,
+      controller: rig.controller,
+      minHeight: rig.minHeight,
+      // Nothing of this rig is uploaded or drawn again.
+      release: () => {
+        holder.controller = null;
+        holder.meshes = [];
+      },
+      hitModel: {
+        verticesX: model.verticesX,
+        verticesY: model.verticesY,
+        verticesZ: model.verticesZ,
+        verticesCount: model.verticesCount,
+        indices1: model.indices1,
+        indices2: model.indices2,
+        indices3: model.indices3,
+        faceCount: model.faceCount,
+        faceColors3: null,
+      },
+    };
+  }
   dispose() {
+    this.remotePlayers?.clear();
     this._disposed = true;
     this.unregisterSpotanimDiagnostics();
     this.replayEffectIndexes = new WeakMap();
@@ -54635,7 +54820,6 @@ var LobbySceneCompositor = class extends SceneCompositor {
   }
   dispose() {
     super.dispose();
-    this.remotePlayers?.clear();
     this.forcedTerrain = null;
     this.celShadedCache.clear();
     this.footprintCache.clear();
@@ -54848,190 +55032,6 @@ var LobbySceneCompositor = class extends SceneCompositor {
       this.FH(n);
     }
     return n;
-  }
-  // The other players of the lobby (client/net/remotePlayers.js): asked of the source each frame, none
-  // without one. Each has its own rig, built as the local player's is (buildPlayerRig), its own mesh ids,
-  // tracker and model matrix, and is drawn and sorted as the local player is.
-  drawRemotePlayers(n, e, a) {
-    const source = getRemotePlayersSource();
-    if (!source || !this.remotePlayerLoader || !this.playerAnimationSystem) {
-      this.remotePlayers?.clear();
-      return [];
-    }
-    this.remotePlayers ??= createRemotePlayers({
-      buildRig: (appearance, equipment, id) => this.buildRemotePlayerRig(appearance, equipment, id),
-      makeTracker: (x, y) => new PlayerVisualTracker(x, y),
-      isValidKit: (kit, bodyPart) => {
-        const k = this.remotePlayerLoader.identKitLoader.load(kit);
-        return !!k && k.bodyPartId >= 0 && k.bodyPartId % 7 === bodyPart && k.models.length > 0;
-      },
-      // A rig not drawn any more: its meshes are not pushed again, and the renderer frees their buffers when
-      // they go stale (its only release: no scene frees a mesh explicitly, NPC instances included).
-      releaseRig: (rig) => rig.release(),
-      now: () => performance.now(),
-      onError: (error, id) => logger.warn("Lobby", "A remote player could not be drawn" + (id === undefined ? "" : " (id " + id + ")"), error),
-    });
-    const deltaMs = e.frameDeltaMs ?? 0;
-    const local = this.playerModelMatrix;
-    const drawn = this.remotePlayers.update(source.list(), {
-      localPosition: e.simulationState.playerPosition,
-      deltaMs: deltaMs,
-      // For the remotes that keep facing us (Follow).
-      ownId: source.ownId ?? null,
-      localVisual: local ? [local[12] - 0.5, local[13] - 0.5] : null,
-    });
-    const camera = this.sorterCamera;
-    const uiCamera = overlayCamera(a, n, e.options?.overlayGameScale);
-    // The tiles a standing player was drawn on this frame, the local player's first.
-    const standingTiles = new Set();
-    if (local && Number.isInteger(local[12] - 0.5) && Number.isInteger(local[13] - 0.5)) {
-      standingTiles.add(local[12] - 0.5 + "," + (local[13] - 0.5));
-    }
-    for (const r of drawn) {
-      // One remote that fails is dropped (remotePlayers.js markBroken), never the frame.
-      try {
-        this.drawRemotePlayer(n, r, camera, uiCamera, deltaMs, standingTiles);
-      } catch (error) {
-        this.remotePlayers.markBroken(r.id, error);
-      }
-    }
-    return drawn;
-  }
-  // The lobby's public chat above the speakers' heads (client/net/lobbyChat.js): ours and the drawn remote
-  // players', as the overlay's other overhead texts, each frame; none without the lobby's chat.
-  drawLobbyChat(n, e, a, drawn) {
-    const uiCamera = overlayCamera(a, n, e.options?.overlayGameScale);
-    if (!uiCamera) {
-      return;
-    }
-    const now = Date.now();
-    const push = (key, point, text) => {
-      if (!point || !text) {
-        return;
-      }
-      n.overheadTexts ||= [];
-      // OBS (the game's client, drawActor2d): the text's baseline is 2 px under the point of the model's top. The
-      // overlay hangs the bottom of a 16 px line (baseline 4 px above it) on its point, so the point is 6 px lower;
-      // whole pixels, so the letters and their shadow are not smeared.
-      // bitmap: drawn as the game's client draws it, 1-bit glyphs with a hard shadow (client/net/overheadBitmap.js).
-      // inferred: 10 game pixels higher than that rule puts it (the maintainer's, 2026-11-27: the text stood too
-      // close to the head against the game). Not measured: to be replaced by a distance taken from a recording.
-      n.overheadTexts.push({ screenX: Math.round(point.x), screenY: Math.round(point.y) + 6 - 10, ...text, fontSize: UIOverlayRenderer.OSRS_OVERHEAD_TEXT_FONT_SIZE, key: key, bitmap: true });
-    };
-    // OBS (the game's client): the other players' texts first, then our own; a later one that overlaps is pushed up.
-    for (const r of drawn) {
-      push("lobby-chat-" + r.id, r.chatAnchor, lobbyChatOverheadText(r.id, now));
-    }
-    const own = lobbyChatOverheadText(null, now);
-    const center = this.lastPlayerVisualCenter;
-    if (own && center) {
-      push("lobby-chat-local", this.uiOverlayRenderer.playerChatAnchor(uiCamera, [center[0] - 0.5, center[1] - 0.5], this.playerAnimController?.posedModelHeight, this.xH() * 128), own);
-    }
-  }
-  drawRemotePlayer(n, r, camera, uiCamera, deltaMs, standingTiles) {
-    const { rig: rig, state: s } = r;
-    const ctrl = rig.controller;
-    const x = r.position[0] + 0.5;
-    const y = r.position[1] + 0.5;
-    const ground = -Nb(this.terrainHeights, x, y) / 128;
-    const angle = s?.facingAngle ?? r.facing;
-    if (ctrl) {
-      ctrl.stanceName = null;
-      ctrl.setSorterProjection(
-        camera
-          ? {
-              cameraX: camera.cameraX,
-              cameraY: camera.cameraY,
-              cameraZ: camera.cameraZ,
-              yawSin: camera.yawSin,
-              yawCos: camera.yawCos,
-              pitchSin: camera.pitchSin,
-              pitchCos: camera.pitchCos,
-              orientation: angle,
-              modelX: x * 128,
-              modelY: -(ground + (rig.minHeight + ctrl._w()) / 128) * 128,
-              modelZ: y * 128,
-            }
-          : null,
-      );
-      ctrl.updatePlayerAnimation({
-        deltaMs: deltaMs,
-        isMoving: !!s?.isVisuallyMoving,
-        simIsMoving: !!s?.simIsMoving,
-        isRunning: !!s?.isRunning,
-        locomotionState: s?.locomotionState ?? null,
-        visualAngle: angle,
-        targetAngle: s?.targetAngle ?? angle,
-        speedMultiplier: 1,
-        isTurning: !!s?.isTurning,
-      });
-    }
-    const z = ground + (rig.minHeight + (ctrl?._w() ?? 0)) / 128;
-    ctrl?.ZL(-z * 128);
-    this.createPlayerModelMatrix(1 / 128, x, y, z, angle, r.modelMatrix);
-    // OBS (the game's client, addPlayerToScene): a player standing on the middle of a tile is not drawn when another
-    // was drawn there this frame, the local player first; a player that is moving is always drawn. A player not
-    // drawn stays in the menu (its matrix and hit data are kept).
-    const standing = Number.isInteger(r.position[0]) && Number.isInteger(r.position[1]);
-    const key = r.position[0] + "," + r.position[1];
-    r.covered = standing && standingTiles.has(key);
-    if (standing) {
-      standingTiles.add(key);
-    }
-    if (!r.covered) {
-      for (const m of rig.meshCommands) {
-        n.commands.push(ME({ ...m, modelMatrix: r.modelMatrix }));
-      }
-    }
-    r.overheadAnchor = uiCamera
-      ? this.uiOverlayRenderer.playerOverheadBase(uiCamera, r.position, ctrl?.posedModelHeight)
-      : null;
-    r.chatAnchor = uiCamera ? this.uiOverlayRenderer.playerChatAnchor(uiCamera, r.position, ctrl?.posedModelHeight, rig.minHeight + (ctrl?._w() ?? 0)) : null;
-    // The screen point of the middle of the body (a pointer aimed at this player, as the tests aim).
-    r.screenCenter = uiCamera
-      ? uiCamera.tileToScreen({ x: x, y: y, level: ground + (ctrl?.posedModelHeight || 200) / 256 })
-      : null;
-  }
-  // One remote player's rig (buildPlayerRig with no controller to reuse), its meshes under its own ids.
-  buildRemotePlayerRig(appearance, equipment, id) {
-    const holder = { meshes: [], controller: null };
-    const rig = this.buildPlayerRig(
-      this.remotePlayerLoader,
-      appearance,
-      equipment,
-      null,
-      () => holder.controller?.buildPlayerAnimatedMesh() ?? null,
-      (e) => this.RD(e, holder.meshes),
-    );
-    if (!rig) {
-      return null;
-    }
-    this.remotePlayerMeshVersion = (this.remotePlayerMeshVersion ?? 0) + 1;
-    holder.meshes = this.PD(rig.meshData, `remote-player-${id}-v${this.remotePlayerMeshVersion}`);
-    holder.controller = rig.controller;
-    rig.controller?.applyInitialAnimationFrame();
-    const model = rig.modelData.mergedModel;
-    return {
-      meshCommands: holder.meshes,
-      controller: rig.controller,
-      minHeight: rig.minHeight,
-      // Nothing of this rig is uploaded or drawn again.
-      release: () => {
-        holder.controller = null;
-        holder.meshes = [];
-      },
-      hitModel: {
-        verticesX: model.verticesX,
-        verticesY: model.verticesY,
-        verticesZ: model.verticesZ,
-        verticesCount: model.verticesCount,
-        indices1: model.indices1,
-        indices2: model.indices2,
-        indices3: model.indices3,
-        faceCount: model.faceCount,
-        faceColors3: null,
-      },
-    };
   }
   getRemotePlayerHitTestData() {
     return this.remotePlayers?.hitTestData() ?? [];
