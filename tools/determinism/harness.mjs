@@ -378,6 +378,10 @@ export async function runScenario(scenario, { onTick, onRecorded, wantText } = {
     for (let index = rebuildAt + 1; index <= last; index++) {
       if (frames[index].state.mechanicsConfig) rebuiltEngine.setMechanicsConfig(frames[index].state.mechanicsConfig);
       for (const action of frames[index].actions) rebuiltEngine.injectAction(action);
+      for (const [playerId, other] of Object.entries(frames[index].others ?? {})) {
+        for (const action of other.actions) rebuiltEngine.injectAction(action, playerId);
+        rebuiltEngine.setWalkTarget(other.walkTarget, playerId);
+      }
       rebuiltEngine.advanceTick(frames[index].input);
     }
     onRecorded?.({ recording, frames, engine, skip, rebuild: (index) => engineModule.rebuildEngineAtReplayFrame(recording, frames, index, objTypeLoader) });
