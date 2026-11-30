@@ -56,7 +56,7 @@ import { resolvePendingRetaliations } from "./npcRetaliation.js";
 import { applyMonsterStatOverride } from "./monsterStats.js";
 import { isTileInsideFootprint, getDistanceToFootprint, areFootprintsOverlapping, isTileInAttackRange } from "./attackRange.js";
 import { createRandomDecisions } from "./decisions.js";
-import { setArenaConfig, isInsideArenaBounds, getRegisteredArenaConfig } from "./arena.js";
+import { setArenaConfig, isInsideArenaBounds, getRegisteredArenaConfig, getArenaBounds } from "./arena.js";
 import {
   recordNpcStepTick,
   isActorInWorld,
@@ -257,9 +257,10 @@ function isTileInsideMapSquare(tile) {
 }
 function isStepDestinationInsideArena(destination) {
   const [x, y] = destination;
-  return (
-    isTileInsideMapSquare(destination) && isInsideArenaBounds(x, y)
-  );
+  if (getArenaBounds()) {
+    return isInsideArenaBounds(x, y);
+  }
+  return isTileInsideMapSquare(destination) && isInsideArenaBounds(x, y);
 }
 // Prayer drain. Every tick each active prayer adds its number from
 // prayerDrainEffects to prayerState.drainCounter, except a prayer that was
