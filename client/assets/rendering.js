@@ -30916,6 +30916,27 @@ var KL = {
     defend: -1,
     mainAttack: 12397,
   },
+  // Crimson kisten. OBS, the Fractured Archive raids on outside.wiki (52 players wielding it): its movement set,
+  // 53 of 53, idle 14251, walk, back, sideways and turns 14252, run 14254; its ordinary swing 14257 (5 of 6 spent no
+  // special energy) and its block 14253 (inferred: 2, neither an attack). Its special, 14255 (19 of 19 spent 50%), is
+  // not in the client. It drew the spiked weapons' animations before.
+  33631: { // Crimson kisten
+    idle: 14251,
+    walk: 14252,
+    run: 14254,
+    walkBack: 14252,
+    turnLeft: 14252,
+    turnRight: 14252,
+    turn180: 14252,
+    standTurn: 14252,
+    shuffle: -1,
+    attackStyle1: -1,
+    attackStyle2: -1,
+    attackStyle3: -1,
+    attackStyle4: 14253,
+    defend: 14253,
+    mainAttack: 14257,
+  },
   // The Fractured Archive's weapons (CACHE: the TFA_HUMAN_* sequence names; the movement sets as recorded, below).
   // The crossbows fire from the left and the right in turn (TFA_HUMAN_ASCENSION_CROSSBOW_FIRE_LEFT/RIGHT_PVN);
   // the hand is chosen in launch.js. The Obligator's styles have their own attack animations (weaponCategories.js).
