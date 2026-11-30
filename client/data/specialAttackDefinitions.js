@@ -430,6 +430,15 @@ var specialAttackDefinitionByWeaponId = {
       },
     ],
   },
+  // Crimson kisten, Brutal Swing (WIKI: Crimson kisten): 50%, rolled against crush (since 8 July 2026), four
+  // accuracy rolls in one hit (profiles.js). OBS, the Fractured Archive raids on outside.wiki: animation 14255 with
+  // the graphic 3908 on the player, the hit a tick after (19 of 19). The graphic is left out: its model, and the
+  // animation's last sound (11997), are newer than the pinned cache (OpenRS2 2762).
+  33631: {
+    defenceStyle: "melee_crush",
+    energyCost: 50,
+    animationId: 14255,
+  },
   // Dragon mace, Shatter: 25% (WIKI)
   1434: {
     defenceStyle: "melee_crush",

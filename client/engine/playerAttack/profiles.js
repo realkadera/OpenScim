@@ -215,6 +215,16 @@ var osmumtensFangSpecialProfile = {
 var accursedSceptreSpecialProfile = buildBoostedSingleHitProfile(RATIO_3_OVER_2, RATIO_3_OVER_2);
 var accuracyBoostedSpecialProfile = buildBoostedSingleHitProfile(RATIO_5_OVER_4);
 var arkanBladeSpecialProfile = buildBoostedSingleHitProfile(RATIO_3_OVER_2, RATIO_3_OVER_2);
+// The Crimson kisten's Brutal Swing (WIKI: Crimson kisten): "four separate accuracy rolls" in one hit; with one
+// success it deals 70-110% of the max hit, each further success 20% more at both ends: 90-130%, 110-150%, 130-170%.
+// A target always hit is as four successes. The branches run from four successes down (plan.js, successCountRolls).
+var CRIMSON_KISTEN_ID = 33631;
+var crimsonKistenSpecialBranches = [[13, 17], [11, 15], [9, 13], [7, 11]].map(([minimumTenths, maximumTenths]) => ({
+  totalMinimum: { ratio: { numerator: minimumTenths, denominator: 10 }, rounding: "floor" },
+  totalMaximum: { ratio: { numerator: maximumTenths, denominator: 10 }, rounding: "floor" },
+  shares: [{ fraction: { numerator: 1, denominator: 1 }, offset: 0 }],
+}));
+var crimsonKistenAllMissOutcomes = [{ weight: 1, damages: [0] }];
 var burningClawsSpecialBranches = [
   {
     totalMinimum: {
@@ -676,6 +686,9 @@ function selectBaseProfile(canonicalInput) {
     }
     if (dragonClawsIdSet.has(canonicalInput.weaponId)) {
       return buildBranchedSplitProfile(canonicalInput, dragonClawsSpecialBranches, dragonClawsAllMissOutcomes);
+    }
+    if (canonicalInput.weaponId === CRIMSON_KISTEN_ID) {
+      return { ...buildBranchedSplitProfile(canonicalInput, crimsonKistenSpecialBranches, crimsonKistenAllMissOutcomes), successCountRolls: 4 };
     }
     if (abyssalBludgeonIdSet.has(canonicalInput.weaponId)) {
       const missingPrayerPoints = canonicalInput.playerMissingPrayerPoints ?? 0;
