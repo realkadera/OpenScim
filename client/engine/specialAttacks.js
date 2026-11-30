@@ -153,7 +153,7 @@ function normalizeOptionalItemId(itemId) {
     return getCanonicalEquipmentId(itemId);
   }
 }
-function previewInstantSpecial(weapon, specialAttack, multiplier, encounter, prayerState) {
+function previewInstantSpecial(weapon, specialAttack, multiplier, encounter, prayerState, infinitePrayer = false) {
   const spec = weapon === undefined ? undefined : getSpecialAttackDefinition(weapon);
   const effect = spec?.instantEffect;
   if (effect !== "powerOfDeath" && effect !== "tumekensLight") return null;
@@ -162,7 +162,7 @@ function previewInstantSpecial(weapon, specialAttack, multiplier, encounter, pra
   let message;
   if (costsPrayer && !encounter.getEngineRules?.()?.isTombsOfAmascut) {
     message = "This special attack can only be used within the Tombs of Amascut.";
-  } else if (costsPrayer && prayerState.points < 50) {
+  } else if (costsPrayer && prayerState.points < 50 && !infinitePrayer) {
     message = "You need at least 50 Prayer points to use this special attack.";
   }
   const remaining = message ? null : spendSpecialAttackEnergy(specialAttack, costsPrayer ? cost : Math.floor(cost));
@@ -171,12 +171,12 @@ function previewInstantSpecial(weapon, specialAttack, multiplier, encounter, pra
     effect,
     activated: remaining !== null,
     specialAttack: remaining ?? specialAttack,
-    prayerState: remaining && costsPrayer ? {...prayerState, points: prayerState.points - 50} : prayerState,
+    prayerState: remaining && costsPrayer && !infinitePrayer ? {...prayerState, points: prayerState.points - 50} : prayerState,
     message,
   };
 }
 function activateInstantSpecial(engine, player, tick, multiplier) {
-  const result = previewInstantSpecial(player.equipment.weapon, player.specialAttack, multiplier, engine.encounter, player.prayerState);
+  const result = previewInstantSpecial(player.equipment.weapon, player.specialAttack, multiplier, engine.encounter, player.prayerState, engine.mechanicsConfig.infinitePrayer);
   if (!result) return false;
   player.isSpecialAttackActive = false;
   engine.tickEvents.setCurrentTick(tick);

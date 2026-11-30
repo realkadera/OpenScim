@@ -804,6 +804,7 @@ export class YamaFullEncounter extends YamaEncounter {
   // A drain of his prayer points. The engine switches prayers off only when its own drain empties them
   // (drainPrayerPoints): one that empties them here switches them off too, as Phosani's yawn does (specials.js).
   drainPrayer(context, amount, player = context.world.getPlayer()) {
+    if (context.mechanicsConfig?.infinitePrayer) return;
     const points = player.prayerState.points;
     const left = Math.max(0, points - amount);
     player.prayerState = { ...player.prayerState, points: left };

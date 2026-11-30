@@ -124,19 +124,19 @@ function hasBookOfTheDead(player) {
  * Why the player may not cast a resurrection at `tick`, runes and level aside (canCastSpell checks those): the
  * text of a game message, or null when he may. ponytail: the wiki quotes no message; these are plain words.
  */
-function getThrallCastRefusal(player, tick) {
+function getThrallCastRefusal(player, tick, infinitePrayer = false) {
   if (!player.alive) return "";
   if (!hasBookOfTheDead(player)) return "You need the Book of the Dead to cast this spell.";
-  if (player.prayerState.points < THRALL_PRAYER_COST) return "You need " + THRALL_PRAYER_COST + " prayer points to cast this spell.";
+  if (!infinitePrayer && player.prayerState.points < THRALL_PRAYER_COST) return "You need " + THRALL_PRAYER_COST + " prayer points to cast this spell.";
   const ticksLeft = (player.thrallCooldownUntilTick ?? 0) - tick;
   if (ticksLeft > 0) return "You can cast another resurrection in " + ticksLeft + " ticks.";
   return null;
 }
 
 /** Puts the spell's thrall beside the player, replacing one that is there. Returns the events of the cast. */
-function resurrectThrall(player, spellName, tick) {
+function resurrectThrall(player, spellName, tick, infinitePrayer = false) {
   const spell = thrallSpells[spellName];
-  player.prayerState = { ...player.prayerState, points: player.prayerState.points - THRALL_PRAYER_COST };
+  if (!infinitePrayer) player.prayerState = { ...player.prayerState, points: player.prayerState.points - THRALL_PRAYER_COST };
   player.thrallCooldownUntilTick = tick + THRALL_COOLDOWN_TICKS;
   // Beside the player, not under him: a zombie is a man's size and would be
   // drawn inside him. ponytail: west, east, south, north, the first that is

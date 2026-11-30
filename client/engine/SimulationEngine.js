@@ -1000,6 +1000,7 @@ var SimulationEngine = class {
       ...this.playersField(),
       world: this.worldState,
       tickEvents: this.tickEvents,
+      mechanicsConfig: this.mechanicsConfig,
       logEvent: (event) => this.logEvent(event),
       grantNextAttackSpeedup: (actorId, speedupTicks) => this.combatSystem.grantNextAttackSpeedup(actorId, speedupTicks, tick),
       delayNextAttack: (actorId, delayTicks) => this.combatSystem.delayNextAttack(actorId, delayTicks, tick),
@@ -1129,7 +1130,7 @@ var SimulationEngine = class {
         ),
       };
     }
-    if (undefined !== ruleOutcome.prayerPointsDelta) {
+    if (undefined !== ruleOutcome.prayerPointsDelta && (!this.mechanicsConfig.infinitePrayer || ruleOutcome.prayerPointsDelta > 0)) {
       const player = this.player();
       const points = player.prayerState.points;
       player.prayerState = {
@@ -1578,10 +1579,18 @@ var SimulationEngine = class {
     }
   }
   setMechanicsConfig(playerMechanicsConfig) {
+    const wasInfinitePrayer = this.mechanicsConfig.infinitePrayer;
     this.playerMechanicsConfig = {
       ...playerMechanicsConfig,
     };
     this.rebuildMechanicsConfig();
+    if (!wasInfinitePrayer && this.mechanicsConfig.infinitePrayer) {
+      const player = this.worldState.getPlayer();
+      if (player && player.prayerState.points === 0) {
+        player.prayerState = { ...player.prayerState, points: player.prayerState.maxPoints };
+        player.stats.prayer.current = player.prayerState.points;
+      }
+    }
     if (this.worldState.tick === 0) {
       this.encounter.configureRunStart?.(this.mechanicsConfig, this.buildRunStartContext());
       this.syncOpeningIntro();
@@ -2522,10 +2531,10 @@ var SimulationEngine = class {
             : undefined,
         }
       : undefined;
-    const prayerDrainOutcome = drainPrayerPoints(player.prayerState, player.equipmentStats.prayer, tick, prayerDrainModifiers);
-    player.prayerState = prayerDrainOutcome.state;
-    if (prayerDrainOutcome.drained) {
-      this.depletePrayer(tick);
+    if (!this.mechanicsConfig.infinitePrayer) {
+      const prayerDrainOutcome = drainPrayerPoints(player.prayerState, player.equipmentStats.prayer, tick, prayerDrainModifiers);
+      player.prayerState = prayerDrainOutcome.state;
+      if (prayerDrainOutcome.drained) this.depletePrayer(tick);
     }
     player.specialAttack = applyLightbearerEquipped(player.specialAttack, player.equipment.ring === lightbearerItemId);
     player.specialAttack = this.mechanicsConfig.infiniteSpecialAttack
@@ -2797,10 +2806,10 @@ var SimulationEngine = class {
     });
   }
   applyOnKillEffect(player, onKillEffect, tick) {
-    if (onKillEffect.sunKerisHeal && player.prayerState.points >= 5) {
-      player.prayerState.points -= 5;
+    if (onKillEffect.sunKerisHeal && (player.prayerState.points >= 5 || this.mechanicsConfig.infinitePrayer)) {
+      if (!this.mechanicsConfig.infinitePrayer) player.prayerState.points -= 5;
       player.stats.prayer.current = player.prayerState.points;
-      if (!player.prayerState.points) this.depletePrayer(tick);
+      if (!player.prayerState.points && !this.mechanicsConfig.infinitePrayer) this.depletePrayer(tick);
       player.vitals.hp = Math.max(player.vitals.hp, Math.min(player.vitals.hp + 12, player.stats.hitpoints.max + 12));
       player.stats.hitpoints.current = player.vitals.hp;
     }
@@ -2961,12 +2970,12 @@ var SimulationEngine = class {
     if (!isThrallSpell(spellName) || !this.canCastArceuusSpell(spellName)) {
       return;
     }
-    const refusal = getThrallCastRefusal(player, this.worldState.tick);
+    const refusal = getThrallCastRefusal(player, this.worldState.tick, this.mechanicsConfig.infinitePrayer);
     if (refusal !== null) {
       if (refusal) this.tickEvents.emit({ type: "game_message", kind: "game", segments: [{ text: refusal }] });
       return;
     }
-    for (const event of resurrectThrall(player, spellName, this.worldState.tick)) this.tickEvents.emit(event);
+    for (const event of resurrectThrall(player, spellName, this.worldState.tick, this.mechanicsConfig.infinitePrayer)) this.tickEvents.emit(event);
     noteSpellCastForSwap(player, "arceuus");
     this.syncVitalsToStats();
     if (player.prayerState.points === 0) {
@@ -3213,6 +3222,7 @@ var SimulationEngine = class {
               ) ?? 1,
               this.encounter,
               playerState.prayerState,
+              this.mechanicsConfig.infinitePrayer,
             );
             if (instantSpecial !== null) {
               specialAttackActive = false;
@@ -4029,11 +4039,12 @@ var SimulationEngine = class {
       player,
     );
     const stateChanged = newState !== playerState;
-    player.vitals.hp = newState.playerHP;
+    player.vitals.hp = this.mechanicsConfig.infiniteHealth ? Math.max(player.vitals.hp, newState.playerHP) : newState.playerHP;
     player.vitals.maxHp = newState.maxHP;
     player.stats = newState.stats;
     player.poisonState = newState.poisonState;
-    player.prayerState = newState.prayerState;
+    player.prayerState = this.mechanicsConfig.infinitePrayer && newState.prayerState.points < player.prayerState.points
+      ? { ...newState.prayerState, points: player.prayerState.points } : newState.prayerState;
     player.runEnergy = newState.runEnergy;
     player.specialAttack = newState.specialAttack;
     player.combatTimers = newState.combatTimers;
@@ -4484,12 +4495,13 @@ var SimulationEngine = class {
   }
   depletePrayer(tick) {
     const player = this.player();
+    const points = player.prayerState.points;
     if (player.independentPrayers.includes(Prayer.RapidHeal)) {
       this.resetHpRegenTimer(tick, false);
     }
     player.prayerState = {
       ...player.prayerState,
-      points: 0,
+      points: this.mechanicsConfig.infinitePrayer ? points : 0,
       drainCounter: 0,
       activePrayers: [],
       prayerActivationTicks: {},
@@ -4644,11 +4656,12 @@ var SimulationEngine = class {
           ringOfEnduranceEquipped: player.equipment.ring === ringOfEnduranceItemId,
         },
       );
-      player.vitals.hp = stateAfterEffects.playerHP;
+      player.vitals.hp = this.mechanicsConfig.infiniteHealth ? Math.max(player.vitals.hp, stateAfterEffects.playerHP) : stateAfterEffects.playerHP;
       player.vitals.maxHp = stateAfterEffects.maxHP;
       player.stats = stateAfterEffects.stats;
       player.poisonState = stateAfterEffects.poisonState;
-      player.prayerState = stateAfterEffects.prayerState;
+      player.prayerState = this.mechanicsConfig.infinitePrayer && stateAfterEffects.prayerState.points < player.prayerState.points
+        ? { ...stateAfterEffects.prayerState, points: player.prayerState.points } : stateAfterEffects.prayerState;
       player.runEnergy = stateAfterEffects.runEnergy;
       player.combatTimers = stateAfterEffects.combatTimers;
       player.activeEffects = stateAfterEffects.activeEffects;

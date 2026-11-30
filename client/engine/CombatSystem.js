@@ -986,9 +986,11 @@ var CombatSystem = class {
         ),
       );
       if (selfDamage > 0) {
-        clearPowerOfDeathIfWeaponRemoved(attacker, selfDamage);
-        attacker.vitals.hp -= selfDamage;
-        attacker.stats.hitpoints.current = attacker.vitals.hp;
+        if (!combatContext.infiniteHealth) {
+          clearPowerOfDeathIfWeaponRemoved(attacker, selfDamage);
+          attacker.vitals.hp -= selfDamage;
+          attacker.stats.hitpoints.current = attacker.vitals.hp;
+        }
         combatContext.events.emit({
           type: "hitsplat_spawned",
           targetId: attacker.id,
