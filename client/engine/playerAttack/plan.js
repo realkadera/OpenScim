@@ -58,7 +58,7 @@ function buildReadyAttackPlan(attackSetup, profile) {
     hits: buildPlannedHitsForProfile(profile, attackContext),
     ...(profile.kind === "accuracyBranchedSplit"
       ? {
-          branchSelection: buildAccuracyBranchSelection(profile.branches, profile.allMiss, profile.accuracy, attackContext),
+          branchSelection: buildAccuracyBranchSelection(profile.branches, profile.allMiss, profile.accuracy, attackContext, profile.successCountRolls),
         }
       : {}),
   };
@@ -130,14 +130,31 @@ function getBranchSelectionHitChance(resolvedAccuracy) {
       );
   }
 }
-function buildAccuracyBranchSelection(branches, allMissOutcomes, accuracySpec, attackContext) {
+// `successCountRolls` (the Crimson kisten's Brutal Swing): the branches are the number of n independent accuracy
+// rolls that succeed, n first, then n - 1, down to 1; none is the all-miss. Each attempt's chance is that count's
+// given that no more succeeded, so the attempts, taken in turn, pick a count with its binomial chance. Without it,
+// each attempt is one roll (the claws').
+function getSuccessCountAttemptChances(hitChance, rolls) {
+  const choose = (n, k) => { let value = 1; for (let i = 1; i <= k; i++) value = (value * (n - i + 1)) / i; return value; };
+  const exactly = (k) => choose(rolls, k) * hitChance ** k * (1 - hitChance) ** (rolls - k);
+  const chances = [];
+  for (let successes = rolls; successes >= 1; successes--) {
+    let atMost = 0;
+    for (let k = 0; k <= successes; k++) atMost += exactly(k);
+    chances.push(atMost > 0 ? exactly(successes) / atMost : 0);
+  }
+  return chances;
+}
+function buildAccuracyBranchSelection(branches, allMissOutcomes, accuracySpec, attackContext, successCountRolls) {
   const hitChance = getBranchSelectionHitChance(resolveAccuracySpec(accuracySpec, attackContext.accuracyRolls, attackContext.standardAccuracyMode));
   const [firstBranch, ...otherBranches] = branches;
   if (firstBranch === undefined) {
     throw new RangeError("Expected at least one accuracy branch");
   }
+  const attemptChances = successCountRolls === undefined ? undefined : getSuccessCountAttemptChances(hitChance, successCountRolls);
+  let attemptIndex = 0;
   const buildAttempt = (branch) => ({
-    chance: hitChance,
+    chance: attemptChances === undefined ? hitChance : attemptChances[attemptIndex++],
     total: {
       minimumInclusive: resolveMaxHitFractionBound(attackContext.maxHit, branch.totalMinimum),
       maximumInclusive: resolveMaxHitFractionBound(attackContext.maxHit, branch.totalMaximum),
@@ -811,4 +828,4 @@ function detectVoidSetKind(equipment) {
 function throwUnhandledAttackRuntimeValue(runtimeValue) {
   throw new TypeError("Unhandled attack runtime value: " + JSON.stringify(runtimeValue));
 }
-export { buildPlayerAttackPlan, resolveBoltProcSpec, getElementalWeaknessPercent, getStandardSpellMaxHit };
+export { buildPlayerAttackPlan, resolveBoltProcSpec, getElementalWeaknessPercent, getStandardSpellMaxHit, getSuccessCountAttemptChances };
