@@ -37997,6 +37997,13 @@ function vwe(h2) {
     if (h6 === 29000) {
       return 2699;
     }
+    // The Crimson kisten: its swing and its special are heard by their animations' own sounds (FrameSoundTracker;
+    // CACHE: 14253 and 14255 play 11874, 11875 and 11873 or 11997), not the spiked weapons' crush. OBS, the Fractured
+    // Archive raids on outside.wiki, the player's own: with the special, nothing besides (19 of 19); with the swing,
+    // 2566 besides (2 of 2), left out: it is not in the pinned cache, and neither is 11997.
+    if (h6 === 33631) {
+      return null;
+    }
     // OBS, sendtherapy's three Fractured Archive raids on outside.wiki: each shot of the Ascension crossbows, from
     // either hand, with 12648 on its tick (831 of 831), not the ordinary crossbow's 2695.
     if (h6 === 34681 && !h7) {
