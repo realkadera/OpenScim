@@ -318,6 +318,9 @@ try {
     for (let y = 140; y <= 560; y += 35)
       for (let x = 360; x <= 920; x += 40) {
         await page.mouse.click(x, y, { button: "right" });
+        // The menu is built on a frame after the click (the pick is the renderer's): wait for it before reading it.
+        const menu = page.locator('[role="dialog"]');
+        if (!(await menu.waitFor({ timeout: 2000 * LOAD }).then(() => true, () => false))) continue;
         const found = await page.evaluate(() => {
           const el = [...document.querySelectorAll("*")].find((each) => each.children.length === 0 && each.textContent.trim() === "Attack" && each.parentElement?.textContent.includes("Yama"));
           const box = el?.getBoundingClientRect();
@@ -327,7 +330,9 @@ try {
           await page.mouse.click(found[0], found[1]);
           return [x, y];
         }
-        await page.keyboard.press("Escape");
+        // A menu shuts when the pointer leaves it (not on Escape); open, it would take the next right click.
+        await page.mouse.move(5, 300);
+        await menu.waitFor({ state: "detached", timeout: 2000 * LOAD });
       }
     return null;
   };
