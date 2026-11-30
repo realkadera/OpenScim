@@ -20689,6 +20689,8 @@ var Projection3D = class {
     if (!a) {
       return null;
     }
+    const maxX = this.terrainHeights ? this.terrainHeights.length - 2 : 63;
+    const maxY = this.terrainHeights ? (this.terrainHeights[0]?.length ?? 65) - 2 : 63;
     if (!this.terrainHeights) {
       if (a.direction.z >= 0) {
         return null;
@@ -20701,7 +20703,7 @@ var Projection3D = class {
       const n = a.origin.y + a.direction.y * e;
       const s = Math.floor(t);
       const r = Math.floor(n);
-      if (s < 0 || s > 63 || r < 0 || r > 63) {
+      if (s < 0 || s > maxX || r < 0 || r > maxY) {
         return null;
       } else {
         return {
@@ -20719,9 +20721,9 @@ var Projection3D = class {
       const l = Math.floor(s);
       if (
         !(i < 0) &&
-        !(i > 63) &&
+        !(i > maxX) &&
         !(l < 0) &&
-        !(l > 63) &&
+        !(l > maxY) &&
         r <= -this.FS(i, l) / 128
       ) {
         return {
@@ -49220,7 +49222,11 @@ var SceneCompositor = class e {
     if (t[0] === n[0] && t[1] === n[1]) {
       return;
     }
-    if (t[0] < 0 || t[0] >= 64 || t[1] < 0 || t[1] >= 64) {
+    const minX = this.terrainBounds?.minX ?? 0;
+    const maxX = this.terrainBounds?.maxX ?? 63;
+    const minY = this.terrainBounds?.minY ?? 0;
+    const maxY = this.terrainBounds?.maxY ?? 63;
+    if (t[0] < minX || t[0] > maxX || t[1] < minY || t[1] > maxY) {
       return;
     }
     const destinationTile2 = s.destinationTile;
@@ -49246,7 +49252,11 @@ var SceneCompositor = class e {
     }
   }
   PH(e, a, t, n, s, r, i) {
-    if (t[0] < 0 || t[0] >= 64 || t[1] < 0 || t[1] >= 64) {
+    const minX = this.terrainBounds?.minX ?? 0;
+    const maxX = this.terrainBounds?.maxX ?? 63;
+    const minY = this.terrainBounds?.minY ?? 0;
+    const maxY = this.terrainBounds?.maxY ?? 63;
+    if (t[0] < minX || t[0] > maxX || t[1] < minY || t[1] > maxY) {
       return;
     }
     if (s && t[0] === s[0] && t[1] === s[1]) {
@@ -50277,11 +50287,16 @@ var SceneCompositor = class e {
       e.commands.push(...this.cachedTileOutlines3DCommands);
     } else {
       const i = [];
+      const bounds = this.terrainBounds;
+      const minX = bounds?.minX ?? 0;
+      const maxX = bounds?.maxX ?? 63;
+      const minY = bounds?.minY ?? 0;
+      const maxY = bounds?.maxY ?? 63;
       if (
-        playerPosition2[0] >= 0 &&
-        playerPosition2[0] < 64 &&
-        playerPosition2[1] >= 0 &&
-        playerPosition2[1] < 64
+        playerPosition2[0] >= minX &&
+        playerPosition2[0] <= maxX &&
+        playerPosition2[1] >= minY &&
+        playerPosition2[1] <= maxY
       ) {
         const trueTile3 = s.trueTile;
         if (trueTile3.enabled) {
@@ -50340,10 +50355,10 @@ var SceneCompositor = class e {
       if (
         t &&
         (t[0] !== playerPosition2[0] || t[1] !== playerPosition2[1]) &&
-        t[0] >= 0 &&
-        t[0] < 64 &&
-        t[1] >= 0 &&
-        t[1] < 64
+        t[0] >= minX &&
+        t[0] <= maxX &&
+        t[1] >= minY &&
+        t[1] <= maxY
       ) {
         const destinationTile3 = s.destinationTile;
         if (destinationTile3.enabled) {
@@ -50373,10 +50388,10 @@ var SceneCompositor = class e {
         a &&
         (a[0] !== playerPosition2[0] || a[1] !== playerPosition2[1]) &&
         (!t || a[0] !== t[0] || a[1] !== t[1]) &&
-        a[0] >= 0 &&
-        a[0] < 64 &&
-        a[1] >= 0 &&
-        a[1] < 64
+        a[0] >= minX &&
+        a[0] <= maxX &&
+        a[1] >= minY &&
+        a[1] <= maxY
       ) {
         const hoverTile3 = s.hoverTile;
         if (hoverTile3.enabled) {
