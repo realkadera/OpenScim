@@ -958,7 +958,7 @@ export const zulrahDefinition = {
   descriptor: {
     kind: zulrahKind,
     displayName: "Zulrah",
-    description: "Zulrah's Shrine — 4 rotations, Jad phases, Snakelings, Toxic clouds & training aids.",
+    description: "Zulrah's Shrine. Serpentine, Tanzanite and Magma forms across four rotations, venom clouds, coil spawns and the Jad phase.",
     mapSquare: zulrahMapSquare,
     mapSquareOffsets: zulrahMapSquareOffsets,
     playerStart,

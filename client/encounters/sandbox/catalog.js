@@ -114,6 +114,11 @@ export const sandboxCatalogExclusions = {
   2216: "Sergeant Strongstack is a bodyguard of General Graardor: fought in Graardor's stronghold",
   2217: "Sergeant Steelwill is a bodyguard of General Graardor: fought in Graardor's stronghold",
   2218: "Sergeant Grimspike is a bodyguard of General Graardor: fought in Graardor's stronghold",
+  2042: "Zulrah, serpentine: she rises from the shrine's waters and stays in place: she is fought in her own shrine",
+  2043: "Zulrah, magma: as above",
+  2044: "Zulrah, tanzanite: as above",
+  2045: "the snakeling (melee) has no walk of its own in the sandbox: it hatches from Zulrah's eggs",
+  2046: "the snakeling (magic): as above",
 };
 
 export const sandboxNpcCatalog = curatedNpcCatalog;
