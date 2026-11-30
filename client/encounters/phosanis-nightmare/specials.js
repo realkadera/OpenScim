@@ -370,6 +370,7 @@ export class Specials {
     state.nextYawn = context.tick + yawnEvery;
     context.tickEvents.emit({ type: "overhead_text", anchor: { kind: "actor", actorId: "player" }, overheadText: "*yawn*", overheadCycle: 3 });
     const points = player.prayerState.points;
+    if (context.mechanicsConfig?.infinitePrayer) return;
     const left = Math.max(0, points - yawnDrain(points));
     player.prayerState = { ...player.prayerState, points: left };
     if (points > 0 && left === 0) context.deactivateAllPrayers?.();
