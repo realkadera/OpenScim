@@ -17,11 +17,11 @@ const sound = ({ id, delayCycles = 0, range = 15, position }) =>
     : { id, delayCycles, channel: "sfx" };
 
 const allPreloadIds = [
-  213, 214, 162, 163, 224, 794, // Attacks
-  2685, 2675, // Rise, Dive
-  796, 790, 795, // Venom spit, land, dissipate
-  788, 1930, // Snakeling spit, land
-  2766, 2767, 2768, 2769, 2770, // Snakeling audio
+  213, 214, 162, 163, 224, 794, // CACHE: Attacks (ranged launch/impact, magic launch/impact, snakeling launch/impact)
+  2685, 2675, // CACHE: Rise (2685), Dive (2675)
+  796, 790, 795, // CACHE: Venom spit (796), land (790), dissipate (795)
+  788, 1930, // CACHE: Snakeling spit (788), land/hatch (1930)
+  2766, 2767, 2768, 2769, 2770, // CACHE: Snakeling vocalizations
 ];
 
 export const zulrahAudio = {

@@ -290,6 +290,7 @@ test("snakelings path toward the player when moveNpc is invoked and attack at pr
   const world = {
     ...engine.worldState,
     getPlayer: () => player,
+    getPlayers: () => [player],
     getNpcs: () => [],
     actors: new Map([["player", player]]),
     occupancy: engine.worldState.occupancy,
@@ -308,10 +309,10 @@ test("snakelings path toward the player when moveNpc is invoked and attack at pr
     size: 1,
     alive: true,
     spawnTick: 1,
-    lifetimeTicks: 42,
+    lifetimeTicks: 67,
     vitals: { hp: 1, maxHp: 1 },
     formulaStats: structuredClone(getMonsterFormulaStats(zulrahNpcIds.snakelingMelee)),
-    combat: { attackRange: 1, attackSpeed: 4, nextActionTick: 1, targetId: "player", lastAttackTick: null },
+    combat: { attackRange: 1, attackSpeed: 3, nextActionTick: 1, targetId: "player", lastAttackTick: null },
   }, {});
 
   // moveNpc should produce path steps toward player
@@ -330,10 +331,12 @@ test("snakelings path toward the player when moveNpc is invoked and attack at pr
   assert.equal(adjResult.npcAttacks?.length, 1);
   assert.equal(adjResult.npcAttacks[0].style, "melee");
 
-  // Expired snakeling dies
-  const lateContext = { tick: 50, world, random: () => 0.5, tickEvents: { emit: () => {} } };
+  // Expired snakeling dies and despawns
+  let despawnedId = null;
+  const lateContext = { tick: 70, world, random: () => 0.5, tickEvents: { emit: () => {} }, despawnNpc: (id) => { despawnedId = id; } };
   const lateResult = encounter.definitions.tick(snakeling, lateContext);
   assert.equal(snakeling.alive, false);
+  assert.equal(despawnedId, "test_snakeling");
 });
 
 test("zulrahAudio resolves attacks, projectiles, and visual events", async () => {

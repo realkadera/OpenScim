@@ -35,21 +35,20 @@ export const zulrahCenterStart = zulrahSpots.CENTER;
 
 export const zulrahActorId = "zulrah";
 export const zulrahNpcIds = {
-  serpentine: 2042,
-  magma: 2043,
-  tanzanite: 2044,
-  snakelingMelee: 2045,
-  snakelingMagic: 2046,
+  serpentine: 2042, // CACHE: Zulrah (serpentine / green, ranged)
+  magma: 2043, // CACHE: Zulrah (magma / red, melee)
+  tanzanite: 2044, // CACHE: Zulrah (tanzanite / turquoise, magic)
+  snakelingMelee: 2045, // CACHE: Snakeling (melee)
+  snakelingMagic: 2046, // CACHE: Snakeling (magic)
 };
 
 export const zulrahSeqIds = {
-  idle: 5070,
-  shoot: 5069,
-  submerge: 5072,
-  emerge: 5073,
-  initialRise: 5071,
-  meleeFocus: 5806,
-  meleeAttack: 5807,
+  shoot: 5069, // CACHE: Zulrah attack animation
+  submerge: 5072, // CACHE: Zulrah dive animation
+  emerge: 5073, // CACHE: Zulrah surface animation
+  initialRise: 5071, // CACHE: Zulrah initial rise animation
+  meleeFocus: 5806, // CACHE: Zulrah melee slam windup
+  meleeAttack: 5807, // CACHE: Zulrah melee slam impact
 };
 
 export const zulrahLocIds = {
@@ -74,9 +73,10 @@ const submergedDurationTicks = 1; // inferred: keep the model hidden between div
 const emergeDurationTicks = 4; // WIKI: Zulrah surfaces (~4 ticks) before its first action.
 const openerDelayTicks = 5; // OBS: Zulrah allows 5 ticks grace period after rising before taking its first action, unless attacked early.
 const toxicCloudDurationTicks = 30; // OBS (phas3r & boulder-bros recordings): clouds persist for 30 ticks (18.0s).
-const snakelingLifetimeTicks = 42; // WIKI/TSPS: snakelings live ~25s (~42 ticks).
+const snakelingLifetimeTicks = 67; // WIKI: snakelings linger for more than 40 seconds (~67 ticks).
 const venomVarpSeverity = 1000000; // Engine VENOM_VARP_THRESHOLD.
 const ticksFromDefeatToVictory = 4;
+const meleeWindupTicks = 5; // OBS: 5-tick windup between focus sequence and damage.
 const meleeStunTicks = 5; // inferred: WIKI Strategies says "several seconds"; 3 seconds pending recorded timing.
 
 export const zulrahRotationKey = "zulrahRotation";
@@ -149,6 +149,7 @@ export const snakelingNpc = defineNpc({
     if (!actor.alive || !player.alive) return idle;
     if (actor.lifetimeTicks && context.tick >= (actor.spawnTick ?? 0) + actor.lifetimeTicks) {
       actor.alive = false;
+      context.despawnNpc(actor.id);
       return idle;
     }
     if (context.tick < actor.combat.nextActionTick) return idle;
@@ -167,7 +168,7 @@ export const snakelingNpc = defineNpc({
       plan: {
         formulaStyle: isMagic ? "magic" : "melee",
         damageType: isMagic ? "magic" : "melee",
-        attackKind: isMagic ? "magic_fire" : "melee_crush",
+        attackKind: isMagic ? "magic_fire" : "melee_stab", // WIKI: melee snakeling attacks with stab
         maxHit: 15, // WIKI: Snakelings hit up to 15.
         projectile: isMagic ? snakelingMagicProjectile.timing : null,
         impactDelayTicks: 1,
@@ -193,7 +194,7 @@ export const snakelingNpc = defineNpc({
     });
 
     actor.combat.lastAttackTick = context.tick;
-    scheduleNextActionTick(actor.combat, context.tick, 4);
+    scheduleNextActionTick(actor.combat, context.tick, 3); // WIKI: snakeling attack speed 3
     return { environmentalDamages: [], npcAttacks: [npcAttack] };
   },
 });
@@ -245,7 +246,7 @@ class ZulrahEncounter {
   getDefaultMechanicsConfig() {
     return {
       [zulrahRotationKey]: "random",
-      [zulrahTrainingOverlayKey]: true,
+      [zulrahTrainingOverlayKey]: false,
       [zulrahSnakelingsKey]: true,
       [zulrahToxicCloudsKey]: true,
     };
@@ -287,13 +288,8 @@ class ZulrahEncounter {
     }
   }
 
-  onPlayerAttackResolved(attack) {
-    if (attack?.targetId === zulrahActorId || attack?.target?.id === zulrahActorId) {
-      this.triggerOpenerEarly();
-    }
-  }
-
   configureRunStart(mechanics) {
+    this.random = createSeededRandom(this.seed);
     const choice = mechanics?.[zulrahRotationKey] ?? "random";
     if (choice === "random") {
       this.rotation = 1 + Math.floor(this.random() * 4);
@@ -313,6 +309,9 @@ class ZulrahEncounter {
     this.meleeWindupEndTick = null;
     this.activeClouds = [];
     this.pendingSnakelings = [];
+    this.snakelingCounter = 0;
+    this.spawnedSnakelingIds = [];
+    this.lastCloudDamageTick = -10;
     this.stunnedUntilTick = 0;
     this.isInitialOpener = true;
     this.openerEarlyTriggered = false;
@@ -324,9 +323,6 @@ class ZulrahEncounter {
       onTickStart: ({ tick }) => { this.currentTick = tick; },
       // WIKI: each hitsplat above 50 is re-rolled to 45..50, not clamped to 50.
       playerDamageOnNpc: (damage, { target }) => {
-        if (target?.id === zulrahActorId) {
-          this.triggerOpenerEarly();
-        }
         return target?.id === zulrahActorId && damage > 50 ? 45 + Math.floor(this.random() * 6) : damage;
       },
       // Stun prevents the player from attacking; prayer, eating, drinking, and gear switches still work.
@@ -385,7 +381,7 @@ class ZulrahEncounter {
           formulaStats: structuredClone(getMonsterFormulaStats(npcTypeId)),
           combat: {
             attackSpeed: attackSpeedTicks,
-            attackRange: 25,
+            attackRange: 25, // inferred: Zulrah can target the player across the full shrine arena
             attackStyle: "range",
             nextActionTick: emergeDurationTicks + openerDelayTicks,
             targetId: "player",
@@ -457,7 +453,7 @@ class ZulrahEncounter {
     actor.untargetable = true;
     this.playBossAnimation("submerge", context);
     emitZulrahVisual(context.tickEvents, {
-      zulrahSounds: [{ id: 2675, range: 15, position: this.middle(actor) }],
+      zulrahSounds: [{ id: 2675 /* CACHE: dive */, range: 15, position: this.middle(actor) }],
     });
   }
 
@@ -489,7 +485,7 @@ class ZulrahEncounter {
       actor.untargetable = true;
       actor.combat.nextActionTick = context.tick + emergeDurationTicks;
       emitZulrahVisual(context.tickEvents, {
-        zulrahSounds: [{ id: 2685, range: 15, position: this.middle(actor) }],
+        zulrahSounds: [{ id: 2685 /* CACHE: rise */, range: 15, position: this.middle(actor) }],
       });
     }
 
@@ -500,6 +496,10 @@ class ZulrahEncounter {
     const idle = { environmentalDamages: [] };
     const player = context.world.getPlayer();
     if (!actor.alive || !player.alive) return idle;
+
+    if (this.spawnedSnakelingIds.length > 0) {
+      this.spawnedSnakelingIds = this.spawnedSnakelingIds.filter((id) => context.world.getNpc(id)?.alive);
+    }
 
     // Land any toxic clouds whose travel delay has elapsed.
     if (this.pendingClouds.length) {
@@ -524,7 +524,7 @@ class ZulrahEncounter {
         if (this.toxicCloudsEnabled) {
           emitZulrahVisual(context.tickEvents, {
             graphics,
-            zulrahSounds: landed.map((c) => ({ id: 790, range: 7, position: [c.x, c.y] })),
+            zulrahSounds: landed.map((c) => ({ id: 790 /* OBS: venom cloud land */, range: 7, position: [c.x, c.y] })),
           });
         }
       }
@@ -533,7 +533,7 @@ class ZulrahEncounter {
     const expiring = this.activeClouds.filter((c) => c.expiresTick <= context.tick);
     if (expiring.length && this.toxicCloudsEnabled) {
       emitZulrahVisual(context.tickEvents, {
-        zulrahSounds: expiring.map((c) => ({ id: 795, range: 7, position: [c.x, c.y] })),
+        zulrahSounds: expiring.map((c) => ({ id: 795 /* OBS: venom cloud dissipate */, range: 7, position: [c.x, c.y] })),
       });
     }
     this.activeClouds = this.activeClouds.filter((c) => c.expiresTick > context.tick);
@@ -618,7 +618,6 @@ class ZulrahEncounter {
           source: "Zulrah (Melee)",
           playerPosition: [...player.position],
         });
-        this.stunnedUntilTick = Math.max(this.stunnedUntilTick, context.tick + meleeStunTicks);
         emitZulrahVisual(context.tickEvents, {
           graphics: [{ spotAnimId: zulrahSpotIds.stunned, target: buildActorVisualTarget(player), height: 100, delayCycles: 0 }],
         });
@@ -647,7 +646,7 @@ class ZulrahEncounter {
 
     if (action.kind === "melee") {
       this.pendingMeleeTarget = [...player.position];
-      this.meleeWindupEndTick = context.tick + 5;
+      this.meleeWindupEndTick = context.tick + meleeWindupTicks; // OBS: 5-tick windup between focus animation and slam damage
       this.phaseState = "attacking";
       faceTile(actor, this.pendingMeleeTarget);
       this.playBossAnimation(this.phaseAttackCount % 2 === 0 ? "meleeFocus" : "meleeAttack", context);
@@ -676,7 +675,7 @@ class ZulrahEncounter {
       }
       emitZulrahVisual(context.tickEvents, {
         projectiles,
-        zulrahSounds: [{ id: 796, range: 15, position: this.middle(actor) }],
+        zulrahSounds: [{ id: 796 /* OBS: venom spit launch */, range: 15, position: this.middle(actor) }],
       });
       this.finishShot(actor, context, cloudCadenceTicks);
       return idle;
@@ -703,7 +702,7 @@ class ZulrahEncounter {
             endHeight: 0,
           },
         ],
-        zulrahSounds: [{ id: 788, range: 15, position: this.middle(actor) }],
+        zulrahSounds: [{ id: 788 /* OBS: snakeling spit launch */, range: 15, position: this.middle(actor) }],
       });
       this.finishShot(actor, context, cloudCadenceTicks);
       return idle;
@@ -775,7 +774,7 @@ class ZulrahEncounter {
     this.lastCloudDamageTick = context.tick;
     return [
       {
-        baseDamage: 1 + Math.floor(this.random() * 4), // WIKI: Toxic clouds deal 1-4 venom damage per tick interval.
+        baseDamage: 1 + Math.floor(this.random() * 4), // OBS (boulder-bros logs): Toxic clouds deal 1-4 venom damage per tick interval.
         attackType: "typeless",
         hitsplatType: "venom",
         source: "Toxic cloud",
@@ -826,13 +825,13 @@ class ZulrahEncounter {
               vitals: { hp: hitpoints, maxHp: hitpoints },
               formulaStats: structuredClone(getMonsterFormulaStats(npcTypeId)),
               combat: {
-                attackSpeed: 4,
+                attackSpeed: 3, // WIKI: snakeling attack speed 3
                 attackRange: specType === "magic" ? 10 : 1,
                 attackStyle: specType === "magic" ? "magic" : "melee",
                 nextActionTick: context.tick + 2,
                 targetId: "player",
                 lastAttackTick: null,
-                animations: { attack: specType === "magic" ? 2414 : 2408, death: 2407 },
+                animations: { attack: specType === "magic" ? 2414 /* CACHE: magic shoot */ : 2408 /* CACHE: melee attack */, death: 2407 /* CACHE: death */ },
               },
             },
             {},
@@ -844,7 +843,7 @@ class ZulrahEncounter {
           height: 0,
           delayCycles: 0,
         });
-        zulrahSounds.push({ id: 1930, range: 7, position: [...spec.position] });
+        zulrahSounds.push({ id: 1930 /* OBS: snakeling land/hatch */, range: 7, position: [...spec.position] });
       }
       this.pendingSnakelings = remaining;
       if (graphics.length) {
@@ -872,7 +871,7 @@ class ZulrahEncounter {
     this.activeClouds = [];
     this.pendingClouds = [];
     emitZulrahVisual(context.tickEvents, {
-      zulrahSounds: [{ id: 2675, range: 15, position: zulrahSpots.CENTER }],
+      zulrahSounds: [{ id: 2675 /* CACHE: dive */, range: 15, position: zulrahSpots.CENTER }],
     });
     this.outcome = {
       phase: "resolving",
@@ -885,7 +884,6 @@ class ZulrahEncounter {
 
   executeCommand(command, context) {
     if (command.encounter !== zulrahKind) return null;
-    this.triggerOpenerEarly();
     const boss = context.world.getNpc(zulrahActorId);
     if (!boss?.alive) return null;
 
@@ -973,7 +971,7 @@ export const zulrahDefinition = {
   controls: {
     defaultMechanicsConfig: {
       [zulrahRotationKey]: "random",
-      [zulrahTrainingOverlayKey]: true,
+      [zulrahTrainingOverlayKey]: false,
       [zulrahSnakelingsKey]: true,
       [zulrahToxicCloudsKey]: true,
     },
@@ -995,6 +993,7 @@ export const zulrahDefinition = {
         key: zulrahTrainingOverlayKey,
         label: "Rotation & Safe-Tile Guide",
         group: "aid",
+        default: false,
       },
       {
         key: zulrahSnakelingsKey,

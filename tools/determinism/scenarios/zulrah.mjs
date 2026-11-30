@@ -1,5 +1,5 @@
 // Determinism scenarios for Zulrah: rotation phases, toxic clouds, snakelings, and Jad alternation.
-import { attack, command, protect, rangedGear } from "./common.mjs";
+import { attack, command, item, protect, rangedGear, use } from "./common.mjs";
 
 const KIND = "zulrah";
 const BOSS = "zulrah";
@@ -16,17 +16,26 @@ export const scenarios = [
       zulrahToxicClouds: true,
     },
     ...rangedGear,
+    inventory: Array(20).fill(item.anglerfish),
     script(tick, api) {
       // Walk to NE pillar during opener, then attack Zulrah through Magma/Tanzanite/Serpentine.
       if (tick === 1) api.moveTo(32, 68);
-      if (tick === 5) attack(api, BOSS);
+      if (tick === 5) {
+        protect(api, "ProtectRange");
+        attack(api, BOSS);
+      }
       if (tick === 24) api.moveTo(33, 68); // Dodge Magma melee slam
       if (tick === 42) protect(api, "ProtectMagic"); // Tanzanite phase
       if (tick === 68) {
-        protect(api, "ProtectRanged"); // Serpentine South phase
+        protect(api, "ProtectRange"); // Serpentine South phase
         api.moveTo(24, 62);
       }
       if (tick === 78) attack(api, BOSS);
+
+      if (api.player().vitals.hp < 75) {
+        const foodIdx = api.player().inventory.findIndex((slot) => slot?.id === item.anglerfish);
+        if (foodIdx >= 0) use(api, foodIdx);
+      }
     },
   },
   {
@@ -40,6 +49,7 @@ export const scenarios = [
       zulrahToxicClouds: false,
     },
     ...rangedGear,
+    inventory: Array(20).fill(item.anglerfish),
     script(tick, api) {
       if (tick === 1) api.moveTo(32, 68);
       if (tick === 2) command(api, { encounter: KIND, type: "jump-to-jad" });
@@ -47,12 +57,16 @@ export const scenarios = [
         protect(api, "ProtectMagic");
         attack(api, BOSS);
       }
-      // Rotation 3 Jad starts Magic then alternates Range/Magic every 4 ticks.
-      if (tick === 6) protect(api, "ProtectRanged");
-      if (tick === 10) protect(api, "ProtectMagic");
-      if (tick === 14) protect(api, "ProtectRanged");
-      if (tick === 18) protect(api, "ProtectMagic");
-      if (tick === 22) protect(api, "ProtectRanged");
+      // Rotation 3 Jad starts Magic then alternates Range/Magic every 3 ticks.
+      if (tick >= 6 && tick <= 57 && tick % 3 === 0) {
+        const isRange = (tick / 3) % 2 === 0;
+        protect(api, isRange ? "ProtectRange" : "ProtectMagic");
+      }
+
+      if (api.player().vitals.hp < 75) {
+        const foodIdx = api.player().inventory.findIndex((slot) => slot?.id === item.anglerfish);
+        if (foodIdx >= 0) use(api, foodIdx);
+      }
     },
   },
 ];

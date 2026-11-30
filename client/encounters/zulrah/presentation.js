@@ -1,5 +1,6 @@
 // Zulrah presentation: loads Zulrah's Shrine terrain, Zulrah forms, Snakelings, safe-tile markers, and coach overlay.
 import { buildScene } from "../shared/buildScene.js";
+import { mountOnView } from "../shared/viewLayer.js";
 import { clientCyclesPerTick, sampleBossAnimation } from "./animations.js";
 import { zulrahAudio } from "./audio.js";
 import {
@@ -78,21 +79,18 @@ const renderConfig = {
   preloadNpcTypes: [
     {
       npcTypeId: zulrahNpcIds.serpentine,
-      idleSeqId: zulrahSeqIds.idle,
       attackClips: zulrahClips,
       deathSeqId: zulrahSeqIds.submerge,
       bossDeathAnimationEnabled: true,
     },
     {
       npcTypeId: zulrahNpcIds.magma,
-      idleSeqId: zulrahSeqIds.idle,
       attackClips: zulrahClips,
       deathSeqId: zulrahSeqIds.submerge,
       bossDeathAnimationEnabled: true,
     },
     {
       npcTypeId: zulrahNpcIds.tanzanite,
-      idleSeqId: zulrahSeqIds.idle,
       attackClips: zulrahClips,
       deathSeqId: zulrahSeqIds.submerge,
       bossDeathAnimationEnabled: true,
@@ -143,19 +141,18 @@ function syncCoachOverlay(state, enabled) {
     removeCoachOverlay();
     return;
   }
-  const viewport = document.querySelector(".scene-viewport");
-  if (!viewport) return;
 
-  if (!coachElement || !viewport.contains(coachElement)) {
-    removeCoachOverlay();
+  if (!coachElement) {
     coachElement = document.createElement("div");
     coachElement.style.cssText =
-      "position:absolute;top:12px;left:12px;z-index:20;pointer-events:none;" +
-      "background:rgba(12,14,18,0.82);border:1px solid rgba(255,255,255,0.14);" +
+      "pointer-events:none;background:rgba(12,14,18,0.82);border:1px solid rgba(255,255,255,0.14);" +
       "border-radius:8px;padding:8px 12px;color:#e5e7eb;font:12px/1.45 system-ui,sans-serif;" +
       "max-width:380px;backdrop-filter:blur(4px);box-shadow:0 4px 12px rgba(0,0,0,0.4);";
-    viewport.appendChild(coachElement);
   }
+
+  if (!mountOnView(coachElement, 20)) return;
+  coachElement.style.top = "48px";
+  coachElement.style.left = "16px";
 
   const formColor = FORM_COLORS[state.form] ?? "#e5e7eb";
   const nextColor = FORM_COLORS[state.nextForm] ?? "#9ca3af";
@@ -234,7 +231,7 @@ function pickSafeTile(candidates, activeClouds, pendingClouds) {
 function buildZulrahMarkers(input) {
   const state = input.simulationState?.encounter?.state;
   const mechanicsConfig = input.simulationState?.mechanicsConfig;
-  const showGuide = mechanicsConfig?.[zulrahTrainingOverlayKey] ?? true;
+  const showGuide = mechanicsConfig?.[zulrahTrainingOverlayKey] ?? false;
 
   syncCoachOverlay(state, showGuide);
 
