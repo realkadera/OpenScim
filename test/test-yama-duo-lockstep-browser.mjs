@@ -54,14 +54,23 @@ async function fromPage(index, name, msg) {
   }
 }
 // Both ready: the run starts on both pages and ticks every 600 ms.
-async function startRun() {
+async function startRun({ tick = true } = {}) {
   {
     const players = [...server.ready].map(([slot, ready]) => ({ slot, loadout: ready.loadout }));
     const seeds = server.ready.get(0).seeds;
     for (const each of server.members) await toPage(each.page, { t: "ls_start", encounter: "yama_full", seed: 4242, seeds, slot: each.slot, players, tick_ms: 600 });
-    startTicking();
+    if (tick) startTicking();
   }
 }
+// Both players' hitpoints in a page's run ({ id: hp }), set alike on both pages between two ticks so the engines stay
+// alike.
+const setHitpoints = (page, hp) =>
+  page.evaluate((hp) => {
+    const run = window.engines.at(-1);
+    for (const [id, value] of Object.entries(hp))
+      for (const into of [run.worldState.actors.get(id).vitals, run.worldState.actors.get(id).stats.hitpoints])
+        Object.assign(into, "maxHp" in into ? { hp: value, maxHp: value } : { current: value, max: value });
+  }, hp);
 function startTicking() {
   server.timer = setInterval(() => {
     if (server.tick >= RUN_TICKS) return clearInterval(server.timer);
@@ -178,10 +187,14 @@ try {
   for (const end = Date.now() + 30000 * LOAD; server.ready.size < 2; await new Promise((resolve) => setTimeout(resolve, 100)))
     if (Date.now() > end) throw new Error("timed out: both ready");
   server.hold = false;
-  await startRun();
+  await startRun({ tick: false });
 
   // Both loadouts sent, the run starts on both pages.
   for (const { page } of [a, b]) await until(page, "the run's engine", () => window.engines.length > 1);
+  // Yama kills both in about 50 to 70 ticks (30 to 45 s), and the steps below take longer than that under load: both
+  // live until B's death below, which is the test's. A run whose players are all dead plays no more ticks.
+  for (const { page } of [a, b]) await setHitpoints(page, { player: 990, "player:1": 990 });
+  startTicking();
   assert.ok(await runEngine(a.page));
   // The second page's state, the one its interface shows, is its own player's.
   const views = await Promise.all(
@@ -491,12 +504,11 @@ try {
   // fight leaves the party for a solo fight. A's page: B's death sequence on his rig, then he is gone; Yama on A.
   clearInterval(server.timer);
   for (const { page } of [a, b]) await until(page, "both at the server's tick", (n) => window.engines.at(-1).currentTick === n, server.tick);
+  // A lives through the 20 ticks after; B's 99 hitpoints, under the blow.
+  for (const { page } of [a, b]) await setHitpoints(page, { player: 990, "player:1": 99 });
   for (const { page } of [a, b])
     await page.evaluate(() => {
       const run = window.engines.at(-1);
-      const host = run.worldState.actors.get("player");
-      // A lives through the 20 ticks after (the same on both pages, so the engines stay alike).
-      for (const into of [host.vitals, host.stats.hitpoints]) Object.assign(into, "maxHp" in into ? { hp: 990, maxHp: 990 } : { current: 990, max: 990 });
       run.applyEnvironmentalDamage({ baseDamage: 500, attackType: "typeless", source: "Test", targetPlayerId: "player:1" }, run.currentTick);
     });
   const diedAt = server.tick;
