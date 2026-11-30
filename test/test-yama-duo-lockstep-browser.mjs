@@ -114,15 +114,16 @@ async function openPage(index, name) {
     await route.fulfill({ response, body: body.replace(marker, marker + "if (options.encounter.kind === 'yama_full') (window.engines ??= []).push(this);") });
   });
   await page.goto(origin + "/yama-full/");
-  await page.waitForFunction(() => window.engines?.length > 0, null, { timeout: 60000 });
-  await page.locator(".loading-screen").waitFor({ state: "hidden", timeout: 60000 });
+  await page.waitForFunction(() => window.engines?.length > 0, null, { timeout: 60000 * LOAD });
+  await page.locator(".loading-screen").waitFor({ state: "hidden", timeout: 60000 * LOAD });
   return { page, errors };
 }
 
 
 // Waits until fn (run in the page) is true; on a timeout says what it waited for, and where the server is.
 // Each page plays one run tick a frame: under npm test's load (16 at a time) frames come slowly, and a wait that
-// counts ticks takes longer in real time. A wait is given three times its timeout; it ends as soon as it holds.
+// counts ticks takes longer in real time. A wait, here or Playwright's, is given three times its timeout; it ends as
+// soon as it holds.
 const LOAD = 3;
 async function until(page, what, fn, arg, timeout = 30000) {
   const end = Date.now() + timeout * LOAD;
@@ -159,22 +160,22 @@ try {
   const joinFromMenu = async () => {
     await b.page.mouse.click(690, 690, { button: "right" });
     await b.page.locator('[role="dialog"]').getByText("Join", { exact: true }).click({ force: true }); // the menu takes the click at that point
-    await b.page.locator(".chatbox__prompt").waitFor({ timeout: 10000 });
+    await b.page.locator(".chatbox__prompt").waitFor({ timeout: 10000 * LOAD });
   };
   await joinFromMenu();
   assert.equal(await b.page.locator(".chatbox__prompt-label").textContent(), "Enter name:");
   assert.equal(await b.page.locator(".chatbox__lines").evaluate((el) => getComputedStyle(el).visibility), "hidden", "the lines give way to the prompt");
   await b.page.keyboard.press("Escape");
-  await b.page.locator(".chatbox__prompt").waitFor({ state: "detached", timeout: 5000 });
+  await b.page.locator(".chatbox__prompt").waitFor({ state: "detached", timeout: 5000 * LOAD });
   assert.equal(await b.page.locator(".chatbox__lines").evaluate((el) => getComputedStyle(el).visibility), "visible", "and come back");
   await joinFromMenu();
   await b.page.keyboard.type("Alice");
   assert.equal(await b.page.locator(".chatbox__prompt-text").textContent(), "Alice*");
   await b.page.keyboard.press("Enter");
-  await b.page.locator(".chatbox__prompt").waitFor({ state: "detached", timeout: 5000 });
+  await b.page.locator(".chatbox__prompt").waitFor({ state: "detached", timeout: 5000 * LOAD });
   // In the party, the member's throne offers to leave it.
   await until(b.page, "the member's Leave party", async () => (await import("/net/duoLink.js")).duoNpcOptions("yama-throne").map((each) => each.option).join() === "Leave party");
-  for (const end = Date.now() + 30000; server.ready.size < 2; await new Promise((resolve) => setTimeout(resolve, 100)))
+  for (const end = Date.now() + 30000 * LOAD; server.ready.size < 2; await new Promise((resolve) => setTimeout(resolve, 100)))
     if (Date.now() > end) throw new Error("timed out: both ready");
   server.hold = false;
   await startRun();
@@ -464,7 +465,7 @@ try {
       await route.fulfill({ response, body: body.replace(marker, marker + "if (options.encounter.kind === 'yama_full') (window.engines ??= []).push(this);") });
     });
     await solo.goto(origin + "/yama-full/");
-    await solo.locator(".loading-screen").waitFor({ state: "hidden", timeout: 120000 });
+    await solo.locator(".loading-screen").waitFor({ state: "hidden", timeout: 120000 * LOAD });
     await solo.waitForTimeout(2000);
     const soloFrames = await solo.evaluate(() => new Promise((resolve) => {
       const engine = window.engines.at(-1);
@@ -500,7 +501,7 @@ try {
     });
   const diedAt = server.tick;
   startTicking();
-  await b.page.locator('[aria-label="Death Screen"]').waitFor({ timeout: 10000 });
+  await b.page.locator('[aria-label="Death Screen"]').waitFor({ timeout: 10000 * LOAD });
   await until(a.page, "B's death sequence on A's page", async () => (await import("/net/remotePlayers.js")).presentedRemotePlayers().some((e) => e.id === 2 && e.deathSeqId === 836));
   await until(a.page, "B gone from A's page", async () => !(await import("/net/remotePlayers.js")).presentedRemotePlayers().some((e) => e.id === 2), undefined, 10000);
   assert.equal(await a.page.evaluate(() => window.engines.at(-1).worldState.getNpc("yama")?.combat.targetId), "player", "Yama is after A");
