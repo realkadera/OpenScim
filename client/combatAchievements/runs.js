@@ -70,7 +70,7 @@ export const hitsExcept = (run, except = [], what = "count") =>
   Object.entries(run.hits).reduce((sum, [source, seen]) => sum + (except.includes(source) ? 0 : seen[what]), 0);
 
 // The mechanics toggles that make a kill not count.
-const aidToggles = { infiniteHealth: "infinite health", infiniteSpecialAttack: "infinite special attack", infiniteStamina: "infinite stamina" };
+const aidToggles = { infiniteHealth: "infinite health", infiniteSpecialAttack: "infinite special attack", infinitePrayer: "infinite prayer", infiniteRunEnergy: "infinite run energy" };
 
 /** Reads one tick of the engine into `run`. */
 export function observeTick(run, engine, events, achievements) {
