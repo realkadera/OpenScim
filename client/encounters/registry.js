@@ -140,6 +140,11 @@ var infinitePrayerToggle = {
   label: "Infinite Prayer",
   group: "aid",
 };
+var infiniteRunEnergyToggle = {
+  key: "infiniteRunEnergy",
+  label: "Infinite Run Energy",
+  group: "aid",
+};
 var infiniteSpecialAttackToggle = {
   key: "infiniteSpecialAttack",
   label: "Infinite Special Attack",
@@ -153,7 +158,7 @@ var controlsByKind = new Map(
         kind,
         {
           ...controls,
-          mechanicsToggles: [...controls.mechanicsToggles, infiniteHealthToggle, infinitePrayerToggle, infiniteSpecialAttackToggle],
+          mechanicsToggles: [...controls.mechanicsToggles, infiniteHealthToggle, infinitePrayerToggle, infiniteRunEnergyToggle, infiniteSpecialAttackToggle],
         },
       ];
     }),

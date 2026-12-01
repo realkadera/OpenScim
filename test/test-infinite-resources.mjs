@@ -58,3 +58,27 @@ test("enabling Infinite Prayer at zero restores once and blocks a fight's prayer
   assert.ok(restored > 0);
   assert.equal(afterDrain, restored);
 });
+
+test("Infinite Run Energy restores at zero and ignores running and encounter drains", { skip }, async () => {
+  const scenario = (await loadScenarios("engine")).find((entry) => entry.name === "engine/ruby-bolt-blood-forfeit");
+  let restored;
+  let afterRunning;
+  let afterDrain;
+  await runScenario({ ...scenario, ticks: 2, script(tick, api) {
+    if (tick !== 1) return;
+    const engine = api.engine;
+    const player = api.player();
+    player.runEnergy = { ...player.runEnergy, energy: 0 };
+    engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteRunEnergy: true });
+    restored = player.runEnergy.energy;
+    player.isRunning = true;
+    engine.updatePlayerRunEnergy(player);
+    afterRunning = player.runEnergy.energy;
+    engine.applyRuleOutcome({ runEnergyDelta: -restored });
+    afterDrain = player.runEnergy.energy;
+    player.isRunning = false;
+  } });
+  assert.ok(restored > 0);
+  assert.equal(afterRunning, restored);
+  assert.equal(afterDrain, restored);
+});
