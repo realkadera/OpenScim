@@ -14277,6 +14277,11 @@ function wRe(ez) {
         eH[eI] = eK;
       }
     }
+    // Preserve saved practice settings when Infinite Stamina is renamed.
+    if (eH.infiniteRunEnergy === undefined && eH.infiniteStamina === true) {
+      eH.infiniteRunEnergy = true;
+    }
+    delete eH.infiniteStamina;
     eC[eD] = eH;
   }
   return consolidateRetiredEncounterKinds(eC, (eM, eN) => ({

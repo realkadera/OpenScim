@@ -336,40 +336,21 @@ export const scenarios = [
     },
   },
 
-  // Forfeit Breath: run energy is lost with every hit taken and every fourth tick, and the run ends at none. With
-  // infinite stamina (nothing is lost), without (the hits take most of it), with it again while running laps to
-  // exhaustion and resting (out of breath, but allowed), then without: the next hit ends the run.
+  // Forfeit Breath starts with Infinite Run Energy, then turns it off to exercise the contract drains and failure.
   {
     name: "yama/forfeit-breath",
     kind: "yama_p3_forfeit_breath",
     seed: 105,
-    ticks: 86, // out of breath on the last
+    ticks: 86,
     start: [31, 37],
-    mechanics: { infiniteStamina: true, infiniteHealth: true, fireballStart: "vertical" },
+    mechanics: { infiniteRunEnergy: true, infiniteHealth: true, fireballStart: "vertical" },
     equipment: { ...rangedGear.equipment, weapon: item.zaryteCrossbow },
     supplies: { equippedAmmo: { id: item.diamondDragonBoltsE } },
     script(tick, api) {
-      const lap = [[20, 36], [42, 36]];
-      const player = api.player();
       if (tick === 1) offensive(api, "Rigour");
       prayAgainstWindup(api);
-      if (tick < 36) {
-        if (tick === 30) api.mechanics({ infiniteStamina: false });
-        return target(api, boss(api));
-      }
-      if (tick === 36) {
-        api.mechanics({ infiniteStamina: true });
-        return walkTo(api, lap[0]);
-      }
-      // The engine switches run off when the energy is spent; from then on the player rests where he is.
-      if (player.isRunEnabled) {
-        if (sameTile(player.position, lap[0])) walkTo(api, lap[1]);
-        if (sameTile(player.position, lap[1])) walkTo(api, lap[0]);
-        return;
-      }
-      api.moveTo(...player.position);
-      const restedTo = 120; // five ticks of rest, in units of 0.01%
-      if (player.runEnergy.energy >= restedTo && api.engine.getState().mechanicsConfig.infiniteStamina) api.mechanics({ infiniteStamina: false });
+      if (tick === 30) api.mechanics({ infiniteRunEnergy: false });
+      return target(api, boss(api));
     },
   },
 

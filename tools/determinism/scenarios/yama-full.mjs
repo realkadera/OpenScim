@@ -215,7 +215,7 @@ export const scenarios = [
     kind: "yama_full_forfeit_breath",
     seed: 7,
     ticks: 700,
-    mechanics: { infiniteHealth: true, infiniteStamina: true },
+    mechanics: { infiniteHealth: true, infiniteRunEnergy: true },
     ...mage,
     inventory: [...mage.inventory, sanfewSerum],
     script(tick, api) {
