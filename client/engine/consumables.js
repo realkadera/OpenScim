@@ -224,6 +224,18 @@ function withPlayerGraphic(consumableEntries, playerGraphic) {
 }
 var consumableDefinitionByItemId = {
   ...extraPotionConsumables,
+  23874: { // WIKI: Paddlefish heals 20 Hitpoints.
+    track: "food",
+    delayTicks: 3,
+    consume: { type: "remove" },
+    effects: [{ op: "heal", amount: 20 }],
+  },
+  25958: { // WIKI: Corrupted paddlefish heals 16 Hitpoints and can be combo eaten.
+    track: "combo_food",
+    delayTicks: 3,
+    consume: { type: "remove" },
+    effects: [{ op: "heal", amount: 16 }],
+  },
   13441: { // Anglerfish
     track: "food",
     delayTicks: 3,
