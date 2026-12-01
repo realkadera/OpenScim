@@ -1153,7 +1153,7 @@ var SimulationEngine = class {
       return null;
     }
     if ("string" == typeof ruleOutcome) {
-      if (this.mechanicsConfig.infiniteStamina && "StaminaDepleted" === ruleOutcome) {
+      if ((this.mechanicsConfig.infiniteStamina || this.mechanicsConfig.infiniteRunEnergy) && "StaminaDepleted" === ruleOutcome) {
         return null;
       } else {
         return ruleOutcome;
@@ -1161,7 +1161,8 @@ var SimulationEngine = class {
     }
     if (
       ruleOutcome.runEnergyDelta !== undefined &&
-      !this.mechanicsConfig.infiniteStamina
+      !this.mechanicsConfig.infiniteStamina &&
+      (!this.mechanicsConfig.infiniteRunEnergy || ruleOutcome.runEnergyDelta > 0)
     ) {
       const player = this.player();
       player.runEnergy = {
@@ -1217,7 +1218,7 @@ var SimulationEngine = class {
     const failCondition = ruleOutcome.fail ?? null;
     if (
       failCondition &&
-      this.mechanicsConfig.infiniteStamina &&
+      (this.mechanicsConfig.infiniteStamina || this.mechanicsConfig.infiniteRunEnergy) &&
       "StaminaDepleted" === failCondition
     ) {
       return null;
@@ -1621,6 +1622,7 @@ var SimulationEngine = class {
   }
   setMechanicsConfig(playerMechanicsConfig) {
     const wasInfinitePrayer = this.mechanicsConfig.infinitePrayer;
+    const wasInfiniteRunEnergy = this.mechanicsConfig.infiniteRunEnergy;
     this.playerMechanicsConfig = {
       ...playerMechanicsConfig,
     };
@@ -1630,6 +1632,12 @@ var SimulationEngine = class {
       if (player && player.prayerState.points === 0) {
         player.prayerState = { ...player.prayerState, points: player.prayerState.maxPoints };
         player.stats.prayer.current = player.prayerState.points;
+      }
+    }
+    if (!wasInfiniteRunEnergy && this.mechanicsConfig.infiniteRunEnergy) {
+      const player = this.worldState.getPlayer();
+      if (player && player.runEnergy.energy === 0) {
+        player.runEnergy = { ...player.runEnergy, energy: maxRunEnergy };
       }
     }
     if (this.worldState.tick === 0) {
@@ -2153,6 +2161,7 @@ var SimulationEngine = class {
     }
   }
   updatePlayerRunEnergy(player) {
+    if (this.mechanicsConfig.infiniteRunEnergy && player.isRunning) return;
     const staminaActive = player.activeEffects.some((activeEffect) => activeEffect.type === "stamina");
     player.runEnergy = updateRunEnergy(player.runEnergy, {
       isRunning: player.isRunning,
@@ -4167,7 +4176,8 @@ var SimulationEngine = class {
     player.poisonState = newState.poisonState;
     player.prayerState = this.mechanicsConfig.infinitePrayer && newState.prayerState.points < player.prayerState.points
       ? { ...newState.prayerState, points: player.prayerState.points } : newState.prayerState;
-    player.runEnergy = newState.runEnergy;
+    player.runEnergy = this.mechanicsConfig.infiniteRunEnergy && newState.runEnergy.energy < player.runEnergy.energy
+      ? player.runEnergy : newState.runEnergy;
     player.specialAttack = newState.specialAttack;
     player.combatTimers = newState.combatTimers;
     player.activeEffects = newState.activeEffects;
@@ -4834,7 +4844,8 @@ var SimulationEngine = class {
       player.poisonState = stateAfterEffects.poisonState;
       player.prayerState = this.mechanicsConfig.infinitePrayer && stateAfterEffects.prayerState.points < player.prayerState.points
         ? { ...stateAfterEffects.prayerState, points: player.prayerState.points } : stateAfterEffects.prayerState;
-      player.runEnergy = stateAfterEffects.runEnergy;
+      player.runEnergy = this.mechanicsConfig.infiniteRunEnergy && stateAfterEffects.runEnergy.energy < player.runEnergy.energy
+        ? player.runEnergy : stateAfterEffects.runEnergy;
       player.combatTimers = stateAfterEffects.combatTimers;
       player.activeEffects = stateAfterEffects.activeEffects;
     }
