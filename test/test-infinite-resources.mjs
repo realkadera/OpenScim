@@ -82,3 +82,22 @@ test("Infinite Run Energy restores at zero and ignores running and encounter dra
   assert.equal(afterRunning, restored);
   assert.equal(afterDrain, restored);
 });
+
+test("Forfeit Breath uses the shared Infinite Run Energy aid", { skip }, async () => {
+  const scenario = (await loadScenarios("yama")).find((entry) => entry.name === "yama/forfeit-breath");
+  const { forfeitBreathContract } = await import("../client/encounters/yama/contracts.js");
+  const rules = forfeitBreathContract.engineRules;
+  await runScenario({ ...scenario, ticks: 2, script(tick, api) {
+    if (tick !== 1) return;
+    const engine = api.engine;
+    const player = api.player();
+    player.runEnergy = { ...player.runEnergy, energy: 50 };
+    assert.equal(engine.applyRuleOutcome(rules.onTickStart({ player })), null);
+    assert.equal(engine.applyRuleOutcome(rules.onPlayerDamageTaken({ effectiveDamage: 1 }, { player })), null);
+    assert.equal(player.runEnergy.energy, 50);
+
+    engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteRunEnergy: false });
+    assert.equal(engine.applyRuleOutcome(rules.onTickStart({ player })), "StaminaDepleted");
+    assert.equal(player.runEnergy.energy, 0);
+  } });
+});

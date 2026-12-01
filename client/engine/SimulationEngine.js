@@ -1126,7 +1126,7 @@ var SimulationEngine = class {
       return null;
     }
     if ("string" == typeof ruleOutcome) {
-      if ((this.mechanicsConfig.infiniteStamina || this.mechanicsConfig.infiniteRunEnergy) && "StaminaDepleted" === ruleOutcome) {
+      if (this.mechanicsConfig.infiniteRunEnergy && "StaminaDepleted" === ruleOutcome) {
         return null;
       } else {
         return ruleOutcome;
@@ -1134,7 +1134,6 @@ var SimulationEngine = class {
     }
     if (
       ruleOutcome.runEnergyDelta !== undefined &&
-      !this.mechanicsConfig.infiniteStamina &&
       (!this.mechanicsConfig.infiniteRunEnergy || ruleOutcome.runEnergyDelta > 0)
     ) {
       const player = this.player();
@@ -1191,7 +1190,7 @@ var SimulationEngine = class {
     const failCondition = ruleOutcome.fail ?? null;
     if (
       failCondition &&
-      (this.mechanicsConfig.infiniteStamina || this.mechanicsConfig.infiniteRunEnergy) &&
+      this.mechanicsConfig.infiniteRunEnergy &&
       "StaminaDepleted" === failCondition
     ) {
       return null;

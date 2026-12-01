@@ -70,7 +70,7 @@ console.log("The Leviathan's 23 sounds answer its own events, and all are in the
 const { attack: shoot, rangedGear, setBossHp } = await import("../tools/determinism/scenarios/common.mjs");
 async function fight({ ticks, script }) {
   const log = [];
-  const mechanics = { infiniteHealth: true, infinitePrayer: true, infiniteStamina: true };
+  const mechanics = { infiniteHealth: true, infinitePrayer: true, infiniteRunEnergy: true };
   await runScenario({ name: "leviathan-audio", kind: "leviathan", seed: 5, ticks, mechanics, ...rangedGear, script }, {
     onTick(tick, engine) {
       for (const event of engine.getLastTickEvents()) {
