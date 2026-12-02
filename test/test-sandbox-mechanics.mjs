@@ -155,6 +155,7 @@ const spectating = { mode: "ffa", options: { ffaIncludesPlayer: false } };
     doom: [26, 26], doom_deep: [26, 27], duke: [27, 46], leviathan: [25, 30],
     araxxor: [56, 20], maggot_king: [27, 34], corrupted_hunllef: [52, 52],
     alchemical_hydra: [13, 18], phosanis_nightmare: [29, 27],
+    scurrius: [33, 12], general_graardor: [53, 44], mad_angel: [33, 35], vorkath: [30, 26],
   };
   for (const arena of sandboxArenas.filter((candidate) => candidate.hostKind)) {
     const arenaKind = sandboxVariantKind(arena.id);
@@ -358,6 +359,75 @@ await prepareArena(kind);
   assert.equal(engine.encounter.winner, "2", "the monsters' team wins");
 }
 
+// The newer hosts (Scurrius, General Graardor, the Mad Angel, Vorkath): each
+// hurts the player in "versus", and in a free-for-all hurts the monsters, is
+// hurt by them and is beaten by a strong enough team of them.
+{
+  // Their defence left as it is: the host's hits must land on them.
+  const strong = { attack: 600, strength: 600, ranged: 600, magic: 600 };
+  const sides = {
+    scurrius: [[33, 12], [36, 16], [33, 8]],
+    general_graardor: [[53, 44], [55, 52], [60, 44]],
+    mad_angel: [[33, 35], [38, 42], [33, 43]],
+    vorkath: [[30, 26], [37, 26], [26, 38]],
+  };
+  for (const [arena, [melee, far, third]] of Object.entries(sides)) {
+    const arenaKind = sandboxVariantKind(arena);
+    await prepareArena(arenaKind);
+    const build = (scenario) => {
+      Math.random = seededRandom(17);
+      return engineModule.createSimulationEngine({
+        encounterConfig: { kind: arenaKind, mechanics: { infiniteHealth: true }, options: { scenario: { arena, meta: { name: "Test" }, ...scenario } } },
+        objTypeLoader, combatSeed: 9,
+        inventory: engineModule.createEmptyInventory(), equipment: {}, combatSupplies: engineModule.createEmptyCombatSupplies(), attackStylePerCategory: {},
+      });
+    };
+    const hitsOn = (engine, ticks, test) => {
+      let count = 0;
+      for (let step = 0; step < ticks && engine.encounter.getOutcome().phase === "active"; step++) {
+        engine.advanceTick(engine.getState().playerPosition);
+        for (const event of engine.getLastTickEvents()) if (event.type === "hitsplat_spawned" && event.amount > 0 && event.hitsplatType !== "heal" && test(event.targetId, engine)) count++;
+      }
+      return count;
+    };
+    const versus = build({ mode: "versus", options: { bossMechanics: true }, npcs: [] });
+    assert.ok(hitsOn(versus, 150, (id) => id === "player") > 0, `${arena}: the host hurts the player in versus`);
+    // Plain monsters, for the hits both ways; then strong ones (Scurrius dies to them before he swings), for the win.
+    const team = (levels, hp) => [
+      { id: "jag", npc: "colosseum.jaguar", position: melee, team: "2", hp, ...(levels ? { levels } : {}) },
+      { id: "arch", npc: "warband.archer", position: far, team: "2", hp, ...(levels ? { levels } : {}) },
+      { id: "seer", npc: "warband.seer", position: third, team: "2", hp, ...(levels ? { levels } : {}) },
+    ];
+    const ffaOptions = { bossMechanics: true, ffaIncludesPlayer: false, bossTeam: "1" };
+    const plain = build({ mode: "ffa", options: ffaOptions, npcs: team(null, 3000) });
+    const own = new Set(["jag", "arch", "seer"]);
+    let onBoss = 0;
+    const onMonsters = hitsOn(plain, 300, (id, engine) => {
+      if (id === engine.encounter.bossId) onBoss++;
+      return own.has(id);
+    });
+    assert.ok(onMonsters > 0, `${arena}: the host hurts the monsters in a free-for-all`);
+    assert.ok(onBoss > 0, `${arena}: the monsters hurt the host`);
+    const ffa = build({ mode: "ffa", options: ffaOptions, npcs: team(strong, 99000) });
+    hitsOn(ffa, 3000, () => false);
+    assert.equal(ffa.encounter.winner, "2", `${arena}: the monsters beat the host`);
+  }
+}
+
+// The newer bosses from the catalog: the Mad Angel smites every fourth attack
+// (from afar too), Vorkath never moves, her spawn walks up and explodes.
+{
+  const clips = [];
+  const { npcs } = run({ ...spectating, npcs: [
+    { id: "angel", npc: "mad_angel", position: [20, 30], team: "1", hp: 9000 },
+    { id: "vork", npc: "vorkath", position: [36, 30], team: "2", hp: 9000 },
+    { id: "spawn", npc: "vorkath.spawn", position: [33, 40], team: "2" },
+  ] }, 120, { each: (engine) => { for (const event of engine.getLastTickEvents()) if (event.type === "inferno_visual") for (const a of event.animations ?? []) clips.push(a); } });
+  assert.ok(clips.some((clip) => clip.actorId === "angel" && clip.clipId === "smite"), "the Mad Angel smites");
+  assert.deepEqual(npcs().find((npc) => npc.id === "vork").position, [36, 30], "Vorkath never moves");
+  assert.ok(clips.some((clip) => clip.actorId === "spawn" && clip.clipId === "explode"), "the spawn explodes beside its target");
+}
+
 // Where the player starts, in every arena, with and without its boss: on a
 // walkable tile under no one; on the scenario's own tile when it names one;
 // and with the boss, the snapshot says where the host put him (encounter.js,
@@ -388,5 +458,5 @@ await prepareArena(kind);
   }
 }
 
-console.log("sandbox mechanics: Jad's and Zuk's healers, the healers first (larvae too, the host's too), the blob, the mager, the meleer, Vardorvis' heal, every host's boss in a free-for-all, the bosses placed as monsters, the Hydra's forms, the walk round the room, Phosani's dream fought by monsters, the player's start in every arena");
+console.log("sandbox mechanics: Jad's and Zuk's healers, the healers first (larvae too, the host's too), the blob, the mager, the meleer, Vardorvis' heal, every host's boss in a free-for-all, the bosses placed as monsters, the Hydra's forms, the walk round the room, Phosani's dream fought by monsters, the newer hosts and bosses (Scurrius, General Graardor, the Mad Angel, Vorkath), the player's start in every arena");
 process.exit(0);
