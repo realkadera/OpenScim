@@ -60,7 +60,13 @@ const undefendedStats = {
 };
 
 /** The reach that brings an NPC close enough for its longest attack. */
-export const getApproachRange = (entry) => Math.max(...entry.attacks.map((attack) => attack.range));
+// How near it walks: the reach of its every-time attacks, not of one that comes
+// only every so often (`everyNth`: the Mad Angel's smite), or it would stand out
+// of reach of all but that one.
+export const getApproachRange = (entry) => {
+  const regular = entry.attacks.filter((attack) => !attack.everyNth);
+  return Math.max(...(regular.length > 0 ? regular : entry.attacks).map((attack) => attack.range));
+};
 
 // The animation of an NPC in both schemas, with graphics `on` an actor or
 // on a tile ({ position }): the default scene's target, the hosts' scenes'
