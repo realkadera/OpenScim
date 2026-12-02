@@ -41,12 +41,33 @@ harness (`sandbox/host-ffa/<arena>`).
 | The Corrupted Hunllef | four attacks a style then a switch; protection prayer switched by six hits of another style; tornadoes; the floor's tiles | rotation, prayer (from the player, monsters and the host's boss alike), tornadoes that hurt its enemies, tested | all, the Corrupted Hunllef's room |
 | The Alchemical Hydra | three attacks a style; four forms by hitpoints; shield lifted by the right vent; poison pools, lightning, fire specials; enrage | walks; three a style with the heads' sway; electric, flame and enraged forms below each quarter, with their max hits and speed, tested | all, the Hydra's chamber; its shield takes three quarters off a monster's hit too |
 | Phosani's Nightmare | magic, ranged, melee; shield then four totems to charge; blasts; sleepwalkers; specials (claws, husks, parasites that heal her shield, curse, spores, flowers, surge); desperation | walks; magic, ranged, melee; her forms by her hitpoints | all, Phosani's dream; monsters break her shield, charge her totems and beat her, tested; parasites targeted first |
+| Scurrius | tail swipe, magic bolts, ranged fur balls; rubble from his stomps; food piles he runs to and eats from; giant rats he calls | walks; his three attacks; his giant rats as monsters of their own | all, Scurrius' lair, tested |
+| General Graardor | melee up to 60; shockwave (ranged, only from beside his target); three sergeants; the doors' and altar's red-X stalls | walks; melee and shockwave; Strongstack, Steelwill and Grimspike as monsters of their own | all, Bandos' Stronghold (plane 2), tested |
+| The Mad Angel | melee every 6 ticks; blast (a ball of light bounced back or exploding over the nave); sweeps; smite; enrage at 350 | walks; her swing, and every fourth attack her smite, from afar too | all, the Mad Angel's nave, tested |
+| Vorkath | ranged, magic, melee; three dragonfire breaths; fireball; acid with rapid fire; icy breath and zombified spawn | immobile; ranged, magic, melee; her spawn walks up and explodes, tested | all, Vorkath's crater, tested |
 
 What a monster of the catalog leaves out is named in its `sandbox.js`: what
 needs its room (rocks, vents, floors, eggs, acid, bile, carrion, totems).
 Those come with the host only.
 
 ## What changed for this list
+
+Second round (main after Scurrius, General Graardor, the Mad Angel and
+Vorkath, `docs/SANDBOX-INTEGRATION.md`):
+
+- Scurrius, General Graardor (with his sergeants), the Mad Angel and Vorkath
+  (with her spawn) are in the catalog, and their rooms are arenas with their
+  host. Bandos' Stronghold is on plane 2: an arena's `floorLevel` reaches its
+  descriptor and its scene.
+- A monster with an attack that comes only every so often (`everyNth`) walks
+  to the reach of its regular attacks (before, the Mad Angel would have
+  stood at her smite's reach and swung no more).
+- Every arena has two examples built round its boss, and the challenge
+  "Sol and Jad".
+- `tools/sandbox/audit.mjs` lists what has not reached the sandbox and probes
+  every host in both modes.
+
+First round:
 
 - The Alchemical Hydra and Phosani's Nightmare are in the catalog
   (`alchemical-hydra/sandbox.js`, `phosanis-nightmare/sandbox.js`) and their

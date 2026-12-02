@@ -25,8 +25,8 @@ editor** button, which opens a panel: a start screen and three steps.
 
 1. **Arena**: the scenario's name, author and description; the arena (another
    arena is another route, which the application enters without loading the
-   page; the editor reopens at step 2); the mode, and the thirteen examples of
-   that mode; the library; the scenarios saved in this browser.
+   page; the editor reopens at step 2); the mode, and the examples of
+   that mode, this arena's first; the library; the scenarios saved in this browser.
 2. **Monsters**: a map of the arena's walkable tiles on the left, the tools
    on the right (one column on a narrow screen). Drag a monster from the list
    (which a filter narrows by name or fight) onto its starting tile, drag it
@@ -108,8 +108,10 @@ Step 1 has "Fight this arena's boss with all its mechanics" in the arenas
 that have one (`hostKind` in `arenas.js`): Sol Heredit's arena, Yama's room,
 Zebak's room, Vardorvis' clearing, both rooms of the Doom of Mokhaiotl,
 Duke Sucellus' asylum, the Leviathan's Scar, Araxxor's lair, the Maggot
-King's lair, the Corrupted Hunllef's room, the Alchemical Hydra's chamber
-and Phosani's dream (the Leviathan's bridge, the Hunllef's floor and the
+King's lair, the Corrupted Hunllef's room, the Alchemical Hydra's chamber,
+Phosani's dream, Scurrius' lair, Bandos' Stronghold (General Graardor and
+his sergeants; its floor is plane 2 of its square, `floorLevel`), the Mad
+Angel's nave and Vorkath's crater (the Leviathan's bridge, the Hunllef's floor and the
 dream's plane 3 are the arena's own, `arenaConfig`, and Duke's ice is added
 to the map's, `refineArena`, with or without the boss).
 The scenario's `options.bossMechanics` then makes the arena's own encounter
@@ -269,6 +271,18 @@ other.
   - Phosani's Nightmare walks, casts and shoots from afar and claws beside
     her, every 6 ticks, and takes her next form as her hitpoints fall a
     third at a time (`forms`).
+  - Scurrius bites, casts and shoots; his giant rats bite. His food piles,
+    rubble and calls are his lair's.
+  - General Graardor punches and, from beside his target only, throws his
+    shockwave; Strongstack fights in melee, Steelwill casts and Grimspike
+    shoots across 16 tiles. The stronghold's doors and altar are his room's.
+  - The Mad Angel walks and swings; every fourth attack is her smite, from
+    afar too (`everyNth`; she walks to the reach of her swing, not of the
+    smite: `getApproachRange`). Her blast, sweeps and enrage are her nave's.
+  - Vorkath never moves (`immobile`); she bites beside her and shoots and
+    casts from afar. Her zombified spawn walks up and explodes beside its
+    target (`explodes`). Her breaths of dragonfire, fireball, acid and icy
+    breath read the player's shield, potion and prayer: her crater's only.
   A monster's form change is drawn as the new NPC in every scene of the
   sandbox (`redrawingForms`, `presentation.js`). The Maggot King's screech
   hurts a monster with an overhead prayer (the Hunllef) as it hurts a
@@ -287,7 +301,8 @@ other.
   (`client/data/monsters.js`). Its bosses: Sol Heredit, Yama, Vardorvis, the
   Doom of Mokhaiotl, JalTok-Jad, TzKal-Zuk, the Leviathan, Duke Sucellus,
   Zebak, Araxxor, the Maggot King, the Corrupted Hunllef, the Alchemical
-  Hydra and Phosani's Nightmare. The Doom's
+  Hydra, Phosani's Nightmare, Scurrius, General Graardor (and his three
+  sergeants), the Mad Angel and Vorkath (and her zombified spawn). The Doom's
   larvae are left out (not in the table). A monster's numbers that are not the table's
   are named with their source in its encounter's `sandbox.js`; several are
   "inferred".
@@ -307,6 +322,12 @@ other.
   scene in `rendering.js`). The Inferno's has no pillars.
 - Yama from the catalog shows the effect on his target but no projectile
   (his own are drawn by his scene from his fight's events).
+- Single player. The site's lobby presence ends as the player leaves the
+  lobby (`client/net/lobbyLink.js`), and the sandbox's scenes draw no other
+  players. The server's party and lockstep (`client/net/protocol.js`) serve
+  Yama duo only for now: a scenario does not fit the seeds of `ls_ready`,
+  and the modes and most hosts see one player
+  (`docs/SANDBOX-INTEGRATION.md`, Multiplayer).
 - The share code goes in the address (`#sbx=`); there is no server. A
   scenario of 40 monsters makes a code of about 800 characters.
 
@@ -315,7 +336,7 @@ other.
 Each encounter keeps its monsters' catalog entries in its own
 `client/encounters/<encounter>/sandbox.js` (the Inferno, the Colosseum, Sol
 Heredit, Vardorvis, the Doom, Yama, the Leviathan, Duke Sucellus, Zebak in
-`tombs-of-amascut/`, Araxxor, the Maggot King, the Corrupted Hunllef, the Alchemical Hydra, Phosani's Nightmare), beside the ids, sequences and
+`tombs-of-amascut/`, Araxxor, the Maggot King, the Corrupted Hunllef, the Alchemical Hydra, Phosani's Nightmare, Scurrius, General Graardor, the Mad Angel, Vorkath), beside the ids, sequences and
 projectiles they copy; `catalog.js` gathers them.
 
 `test/test-sandbox-catalog.mjs` (part of `npm test`) keeps the catalog in
@@ -399,7 +420,7 @@ seeded generator.
 `tools/determinism/scenarios/sandbox.mjs` runs both modes, each host with
 two of the sandbox's monsters, and each example.
 `test/test-sandbox-scenario.mjs` checks the format, the codes and the
-examples; `test/test-sandbox-examples.mjs` that each of the twenty-six, and each
+examples; `test/test-sandbox-examples.mjs` that each example, and each
 scenario of the library, stands on walkable tiles, clear of the others, of
 the host's NPCs and of the player. `test/test-sandbox-wiring.mjs` fails when
 the engine calls a hook of an encounter that the sandbox neither implements
@@ -408,28 +429,27 @@ nor hands its host (`sandboxHostHooks` in `encounter.js`), and when
 
 ## The examples
 
-Twenty-six, each with its gear (max ranged, melee or magic): thirteen against the
-player and thirteen free-for-alls; step 1 shows those of the mode chosen. They
-mix the Inferno's, the Colosseum's and the Stranglewood's monsters with the
-bosses, and few use Sol Heredit or Yama, whose hitpoints make long fights.
+Two for every arena, one against the player ("versus") and one free-for-all
+("ffa"), each built round the arena's main boss and each with its gear (max
+ranged, melee or magic): in an arena with a host, the host with all its
+mechanics (`options.bossMechanics`); else the catalog's boss of that room
+(Sol Heredit in the Colosseum, TzKal-Zuk in the Inferno, Phosani's
+Nightmare in the open arena, Zebak in the nexus). The free-for-alls are
+puzzles: the boss against monsters of other teams, often with allies of
+the player's (they go for the boss's healers first) or rivals to turn on
+each other. Step 1 shows those of the mode chosen, this arena's first.
 
-- All against you: Inferno Rush, Colosseum Gauntlet, Jad Pincer,
-  Stranglewood Ambush (Vardorvis as the host), Doom and Company (the Doom as
-  the host), Boulder Maze, Zuk's Court, Jaws and Claws (Zebak as the host),
-  Sol's Last Stand, The Hunt, Spider's Nest (Araxxor as the host), Corrupted
-  Storm (the Hunllef from the catalog, in the Colosseum), Maggot Feast (the
-  Maggot King as the host).
-- Free for all: Inferno vs Colosseum, Battle Royale, Three Kingdoms,
-  Bodyguards (allies on your side), Spells vs Arrows, King of the Hill,
-  Titan Clash, Allies Against the Doom (the deeper room's host), Warband
-  Civil War, Four Corners, Immovable Titans (the Leviathan, Zebak and Duke
-  standing, the Hunllef walking among them), Brood War (Araxxor's araxytes
-  against the Maggot King's larvae), Hunllef Hunting Party (the Hunllef as
-  the host, two allies on your side).
+One more, the challenge **Sol and Jad**: Sol Heredit's arena with only Sol
+Heredit (the host) and one JalTok-Jad, in the Colosseum's best gear (its
+"Max" preset, `EQUIPMENT_PRESETS.colosseum.max`, as the sandbox's presets
+offer it).
 
-Six have boulders. The harness runs each for a few ticks, and three of them
-further: Inferno vs Colosseum to its winner, Bodyguards with the player
-shooting, Boulder Maze with the monsters walking around its walls.
+`test/test-sandbox-scenario.mjs` holds the rules (two per arena, the host in
+every example of a host's arena, the challenge as said);
+`test/test-sandbox-examples.mjs` places each on its arena; the harness runs
+each for a few ticks (`sandbox/example/<key>`). The harness's own sandbox
+scenarios (`ffa-spectator`, `ffa-allies`, `obstacles`) are written in
+`tools/determinism/scenarios/sandbox.mjs`, no longer examples.
 
 ## The library
 
@@ -449,7 +469,7 @@ sharing; the library is reviewed, permanent and one click away.
 | `openArena.js` | the open arena: its 50 x 50 floor and its wall |
 | `catalog.js` | the monsters, gathered from each encounter's `sandbox.js`, and the exclusions |
 | `scenario.js` | the format: `normalizeScenario`, JSON, share codes |
-| `examples.js` | the twenty-six examples and their gear |
+| `examples.js` | the examples, two per arena and Sol and Jad, and their gear |
 | `obstacles.js` | the boulders: their NPC, their collision |
 | `brawler.js` | the NPC definition every sandbox NPC has |
 | `bodies.js` | what a monster brings along: a second body (Zebak's tail) and the Corrupted Hunllef's tornadoes |
