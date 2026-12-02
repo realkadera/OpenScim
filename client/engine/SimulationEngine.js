@@ -3471,6 +3471,27 @@ var SimulationEngine = class {
       return false;
     }
   }
+  // Whether an equipment op computeEquipmentOpResult refused was refused for want of a free inventory slot: taking
+  // off an item into a full inventory, or a swap that puts two items back (a two-handed weapon over a weapon and a
+  // shield, a shield over a two-handed weapon). The level checks of computeEquipmentOpResult are other refusals.
+  isRefusedForInventorySpace(loadout, inputOp) {
+    if (inputOp.type === "unequip") {
+      return loadout.equipment[inputOp.slot] !== undefined && !loadout.inventory.includes(null);
+    }
+    if (inputOp.type !== "equip" || this.isBelowEquipLevel(inputOp.itemId)) {
+      return false;
+    }
+    const inventoryIndex = this.findInventoryIndexForItem(loadout.inventory, inputOp.inventoryIndex, inputOp.itemId);
+    const itemRef = loadout.inventory[inventoryIndex];
+    if (!itemRef) {
+      return false;
+    }
+    const { weapon, shield } = loadout.equipment;
+    return (
+      (inputOp.slot === "weapon" && shield !== undefined && this.isTwoHanded(itemRef.id)) ||
+      (inputOp.slot === "shield" && weapon !== undefined && this.isTwoHanded(weapon))
+    );
+  }
   countFreeSlotsAfterRemoving(inventory, vacatedIndex) {
     let freeSlots = 0;
     for (let index = 0; index < inventory.length; index++) {
@@ -3810,6 +3831,12 @@ var SimulationEngine = class {
     }
     return failureReportedAfter;
   }
+  // An item the player is refused for want of a level (computeEquipmentOpResult's level checks), not of a slot.
+  isBelowEquipLevel(itemId) {
+    if (itemId === 27291) return this.player().stats.attack.max < 80; // Keris partisan of the sun
+    if (itemId === 27665) return this.player().stats.magic.max < 70; // Accursed sceptre
+    return false;
+  }
   computeEquipmentOpResult(loadout, inputOp) {
     switch (inputOp.type) {
       case "unequip": {
@@ -3824,8 +3851,7 @@ var SimulationEngine = class {
         }
       }
       case "equip": {
-        if (inputOp.itemId === 27291 && this.player().stats.attack.max < 80) return null; // Keris partisan of the sun
-        if (inputOp.itemId === 27665 && this.player().stats.magic.max < 70) return null; // Accursed sceptre
+        if (this.isBelowEquipLevel(inputOp.itemId)) return null;
         const inventoryIndex = this.findInventoryIndexForItem(loadout.inventory, inputOp.inventoryIndex, inputOp.itemId);
         const equipped = this.computeEquipResult(loadout.inventory, loadout.equipment, inventoryIndex, inputOp.slot);
         if (equipped) {
@@ -3885,6 +3911,15 @@ var SimulationEngine = class {
       },
       inputOp,
     );
+    if (!updatedLoadout) {
+      // Said here, where the op is done, once: the projection of the ops (projectSpecialAttackActive) is asked on
+      // every getState() and by the interface as it draws, and says nothing.
+      if (this.isRefusedForInventorySpace({ inventory: player.inventory, equipment: player.equipment, combatSupplies: player.combatSupplies }, inputOp)) {
+        // OBS: the game's line, word for word in the TFA recordings. Before this nothing was said.
+        this.tickEvents.emit({ type: "game_message", kind: "game", segments: [{ text: "You don't have enough free inventory space to do that." }] });
+      }
+      return;
+    }
     if (updatedLoadout) {
       player.inventory = updatedLoadout.inventory;
       player.equipment = updatedLoadout.equipment;
@@ -4055,6 +4090,14 @@ var SimulationEngine = class {
     }
     const playerState = this.buildConsumableState(this.worldState.tick);
     if (isSurgeEffectBlocked(consumable.effects, playerState)) {
+      return untrackedItemUsed;
+    }
+    // The Saturated heart while it recharges (auto prepot uses it as a fight starts): the game says so and how long
+    // is left, in whole minutes (its line as remembered; inferred). Before this nothing happened and nothing was said.
+    const heartCooldownTicks = player.combatTimers.saturatedHeartCooldownTicks;
+    if (heartCooldownTicks > 0 && consumable.effects.some((effect) => effect.op === "saturated_heart")) {
+      const minutes = Math.max(1, Math.ceil((heartCooldownTicks * 0.6) / 60));
+      this.tickEvents.emit({ type: "game_message", kind: "game", segments: [{ text: "The heart is still drained of its power. Judging by how it feels, it will be ready in around " + minutes + (minutes === 1 ? " minute." : " minutes.") }] });
       return untrackedItemUsed;
     }
     const { filteredEffects: filteredEffects, newState: newState } = this.applyItemEffectsWithRestrictions(
