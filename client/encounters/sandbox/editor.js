@@ -940,8 +940,9 @@ function stepArena() {
     }
   }
 
-  // The examples of the mode chosen above.
-  const shown = sandboxExamples.filter(({ scenario }) => scenario.mode === draft.mode);
+  // The examples of the mode chosen above, this arena's first (two for every arena).
+  const ofMode = sandboxExamples.filter(({ scenario }) => scenario.mode === draft.mode);
+  const shown = [...ofMode.filter(({ scenario }) => scenario.arena === draft.arena), ...ofMode.filter(({ scenario }) => scenario.arena !== draft.arena)];
   nodes.push(el("h3", { text: `Examples · ${draft.mode === "ffa" ? "Free for all" : "All against you"} (${shown.length})` }));
   nodes.push(el("div", { class: "sbx-grid" }, shown.map(({ scenario }) =>
     el("button", { class: "sbx-card", type: "button", title: scenario.meta.description, onclick: () => loadDraft(scenario) }, [
@@ -1342,7 +1343,7 @@ function stepStart() {
   nodes.push(el("div", { class: "sbx-grid" }, [
     card("Go on", `"${ui.draft.meta.name}" · ${getSandboxArena(ui.draft.arena).name}`, () => (isDraftInThisArena() ? showStep(2) : goToArena(ui.draft.arena, 2))),
     card("New scenario", `An empty one in ${ui.arena.name}`, () => loadDraft(createEmptyScenario(ui.arena.id))),
-    card("Examples", "Thirteen against you, thirteen free-for-alls", () => showStep(1)),
+    card("Examples", "Two in every arena, against you and free-for-all, and the Sol and Jad challenge", () => showStep(1)),
   ]));
   return nodes;
 }

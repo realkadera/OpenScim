@@ -16,7 +16,10 @@ const { getSandboxNpcEntry } = await import("../client/encounters/sandbox/catalo
 const { libraryScenarios, libraryScenarioFiles } = await import("../client/encounters/sandbox/scenarios/index.js");
 const { normalizeScenario } = await import("../client/encounters/sandbox/scenario.js");
 
-assert.equal(sandboxExamples.length, 26);
+const { sandboxArenas } = await import("../client/encounters/sandbox/arenas.js");
+// One of each mode for every arena, and the challenge "Sol and Jad".
+for (const arena of sandboxArenas) for (const mode of ["versus", "ffa"]) assert.ok(sandboxExamples.some(({ scenario }) => scenario.arena === arena.id && scenario.mode === mode), `${arena.id}: an example of ${mode}`);
+assert.equal(sandboxExamples.length, sandboxArenas.length * 2 + 1);
 // The library: every JSON file listed, every one a scenario.
 const libraryDirectory = new URL("../client/encounters/sandbox/scenarios/", import.meta.url);
 const libraryFiles = readdirSync(libraryDirectory).filter((name) => name.endsWith(".json")).sort();
@@ -29,8 +32,11 @@ assert.equal(libraryScenarios.length, libraryFiles.length);
 for (const { key, scenario } of [...sandboxExamples, ...libraryScenarios]) {
   const kind = sandboxVariantKind(scenario.arena);
   await prepareArena(kind);
-  // The arena's own floor when it has one (arenas.js, arenaConfig: the Leviathan's bridge, the Hunllef's room).
-  const walkable = getSandboxArena(scenario.arena).arenaConfig?.().walkableTiles ?? rendering.getRegisteredArenaConfig("sandbox").walkableTiles;
+  // The arena's own floor when it has one (arenas.js, arenaConfig: the Leviathan's bridge, the Hunllef's room), or
+  // what it makes of the map's (refineArena: Duke's ice), as the run stands on it.
+  const arena = getSandboxArena(scenario.arena);
+  const mapArena = rendering.getRegisteredArenaConfig("sandbox");
+  const walkable = arena.arenaConfig?.().walkableTiles ?? (arena.refineArena ? arena.refineArena(mapArena) : mapArena).walkableTiles;
   // The engine as the application builds it: the run's start sets the host up.
   const engine = engineModule.createSimulationEngine({
     encounterConfig: { kind, mechanics: {}, options: { scenario } },
@@ -83,5 +89,5 @@ for (const { key, scenario } of [...sandboxExamples, ...libraryScenarios]) {
   assert.equal(ids.length, hostIds.length + 1, "the clashing monster is placed");
   assert.ok(ids.includes(`${hostIds[0]}-2`), "under a new id");
 }
-console.log(`sandbox examples: 26 placed; library: ${libraryScenarios.length} placed`);
+console.log(`sandbox examples: ${sandboxExamples.length} placed; library: ${libraryScenarios.length} placed`);
 process.exit(0);

@@ -1,6 +1,6 @@
 // The sandbox's scenario format (client/encounters/sandbox/scenario.js):
 // share codes and files read back what was written, bad input is refused
-// with a message, and the twenty-six examples are valid. Plain Node, no browser.
+// with a message, and the examples are valid. Plain Node, no browser.
 import assert from "node:assert/strict";
 import { loadEnvironment } from "../tools/determinism/harness.mjs";
 
@@ -12,20 +12,23 @@ const { sandboxArenas } = await import("../client/encounters/sandbox/arenas.js")
 
 const { normalizeScenario, encodeShareCode, decodeShareCode, importScenarioText, scenarioToJson, ScenarioError } = scenario;
 
-// Twenty-six examples, every one valid, in more than one arena: thirteen against the
-// player and thirteen free-for-alls (the editor shows those of the mode chosen).
-assert.equal(sandboxExamples.length, 26);
-assert.equal(new Set(sandboxExamples.map((entry) => entry.key)).size, 26);
-assert.ok(new Set(sandboxExamples.map((entry) => entry.scenario.arena)).size >= 6);
-assert.equal(sandboxExamples.filter((entry) => entry.scenario.mode === "versus").length, 13);
-assert.equal(sandboxExamples.filter((entry) => entry.scenario.mode === "ffa").length, 13);
-// Few Sol Heredits and Yamas (their hitpoints make long fights); some with
-// boulders, some with the arena's own boss, some with teams.
-const using = (id) => sandboxExamples.filter((entry) => entry.scenario.npcs.some((npc) => npc.npc === id)).length;
-assert.ok(using("sol_heredit") <= 2 && using("yama") <= 2);
-assert.ok(sandboxExamples.filter((entry) => entry.scenario.obstacles).length >= 4);
-assert.ok(sandboxExamples.filter((entry) => entry.scenario.options.bossMechanics).length >= 3);
-assert.ok(sandboxExamples.filter((entry) => entry.scenario.npcs.some((npc) => npc.team)).length >= 5);
+// Two examples for every arena, one against the player and one free-for-all
+// (the editor shows those of the mode chosen), and the challenge "Sol and
+// Jad"; every one valid, with a key of its own. In an arena with a boss of its
+// own (arenas.js, hostKind) each is fought with it.
+assert.equal(sandboxExamples.length, sandboxArenas.length * 2 + 1);
+assert.equal(new Set(sandboxExamples.map((entry) => entry.key)).size, sandboxExamples.length);
+for (const arena of sandboxArenas) {
+  for (const mode of ["versus", "ffa"]) assert.ok(sandboxExamples.some((entry) => entry.scenario.arena === arena.id && entry.scenario.mode === mode), `${arena.id}: an example of ${mode}`);
+  if (arena.hostKind) for (const { key, scenario: example } of sandboxExamples.filter((entry) => entry.scenario.arena === arena.id)) assert.ok(example.options.bossMechanics, `${key}: fights ${arena.id}'s boss`);
+}
+// The challenge: Sol Heredit as the host and one JalTok-Jad, in the Colosseum's best gear.
+const solAndJad = sandboxExamples.find((entry) => entry.key === "sol-and-jad").scenario;
+assert.equal(solAndJad.arena, "sol_heredit");
+assert.equal(solAndJad.mode, "versus");
+assert.ok(solAndJad.options.bossMechanics);
+assert.deepEqual(solAndJad.npcs.map((npc) => npc.npc), ["inferno.jad"]);
+assert.equal(solAndJad.gear.name, "Max (Fortis Colosseum)");
 for (const { scenario: example } of sandboxExamples) assert.deepEqual(normalizeScenario(example), example);
 
 // A share code, a link that carries one, and the JSON all read back the same scenario.
