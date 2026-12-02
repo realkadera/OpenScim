@@ -83,6 +83,9 @@ import { doomSandboxEntries } from "../doom-of-mokhaiotl/sandbox.js";
 import { yamaSandboxEntries } from "../yama/sandbox.js";
 import { araxxorSandboxEntries } from "../araxxor/sandbox.js";
 import { scurriusSandboxEntries } from "../scurrius/sandbox.js";
+import { madAngelSandboxEntries } from "../mad-angel/sandbox.js";
+import { vorkathSandboxEntries } from "../vorkath/sandbox.js";
+import { generalGraardorSandboxEntries } from "../general-graardor/sandbox.js";
 import { leviathanSandboxEntries } from "../leviathan/sandbox.js";
 import { dukeSucellusSandboxEntries } from "../duke-sucellus/sandbox.js";
 import { zebakSandboxEntries } from "../tombs-of-amascut/sandbox.js";
@@ -100,6 +103,9 @@ export const curatedNpcCatalog = [
   ...yamaSandboxEntries,
   ...araxxorSandboxEntries,
   ...scurriusSandboxEntries,
+  ...madAngelSandboxEntries,
+  ...vorkathSandboxEntries,
+  ...generalGraardorSandboxEntries,
   ...leviathanSandboxEntries,
   ...dukeSucellusSandboxEntries,
   ...zebakSandboxEntries,
@@ -143,15 +149,6 @@ export const sandboxCatalogExclusions = {
   12167: "Duke Sucellus asleep: only drawn until he wakes, and has no attack",
   12825: "the healing totem of a Colosseum modifier: it heals and never moves",
   14709: "the Doom of Mokhaiotl burrowed: the Doom himself under the floor, between his shield and his surfacing",
-  15742: "the Maggot King fights from behind a row of bones, and most of his attacks are his floor's (bile, carrion, slams): he is fought as the host of his lair (arenas.js)",
-  15743: "the Ur-maggot larvae have no attack of their own: they fly in from the King's screeches and leech a player under them",
-  16305: "the Mad Angel's specials are her nave's (the ball of light bounced off its floor, the cleaves, the smite): she is fought in her own nave",
-  8061: "Vorkath never leaves her place and has no walk, and her breaths, acid and spawn are her crater's: she is fought in her own crater",
-  8063: "the zombified spawn never attacks: it walks up to the player and explodes",
-  2215: "General Graardor fights with ranged and melee attacks, bodyguards, and God Wars dungeon mechanics: he is fought in his own stronghold",
-  2216: "Sergeant Strongstack is a bodyguard of General Graardor: fought in Graardor's stronghold",
-  2217: "Sergeant Steelwill is a bodyguard of General Graardor: fought in Graardor's stronghold",
-  2218: "Sergeant Grimspike is a bodyguard of General Graardor: fought in Graardor's stronghold",
   2042: "Zulrah, serpentine: she rises from the shrine's waters and stays in place: she is fought in her own shrine",
   2043: "Zulrah, magma: as above",
   2044: "Zulrah, tanzanite: as above",

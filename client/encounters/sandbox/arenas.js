@@ -9,8 +9,8 @@
 //   id            the name a scenario file uses, and the route's second part
 //                 (/sandbox/<id>); never change one
 //   name          what the menus show
-//   mapSquare, mapSquareOffsets?, playerStart, collision   as in the
-//                 encounter's own descriptor, from its module
+//   mapSquare, mapSquareOffsets?, floorLevel?, playerStart, collision   as
+//                 in the encounter's own descriptor, from its module
 //   locRender     the levels of map objects the scene draws
 //   camera        { yaw, pitch, zoom } on entering, from the encounter's
 //                 presentation
@@ -48,6 +48,13 @@ import { alchemicalHydraMapSquare } from "../alchemical-hydra/encounter.js";
 import { playerStart as hydraPlayerStart } from "../alchemical-hydra/ids.js";
 import { buildArena as nightmareDreamArena, phosanisNightmareMapSquare } from "../phosanis-nightmare/encounter.js";
 import { playerStart as nightmarePlayerStart } from "../phosanis-nightmare/ids.js";
+import { scurriusMapSquare } from "../scurrius/encounter.js";
+import { playerStart as scurriusPlayerStart } from "../scurrius/ids.js";
+import { generalGraardorMapSquare, standardDoorPlayerStart as graardorPlayerStart } from "../general-graardor/encounter.js";
+import { madAngelMapSquare } from "../mad-angel/encounter.js";
+import { playerStart as madAngelPlayerStart } from "../mad-angel/ids.js";
+import { vorkathMapSquare } from "../vorkath/encounter.js";
+import { playerStart as vorkathPlayerStart } from "../vorkath/ids.js";
 
 export const sandboxKind = "sandbox";
 export const sandboxVariantKind = (arenaId) => (arenaId === sandboxArenas[0].id ? sandboxKind : `${sandboxKind}_${arenaId}`);
@@ -221,6 +228,47 @@ export const sandboxArenas = [
       host.stage === "totems" ? world.getNpcs().filter((npc) => host.minions.totemIndex(npc) >= 0 && !host.minions.charged[host.minions.totemIndex(npc)]) : [],
     locRender: { bounds: null, levels: [0, 1, 2, 3] }, // phosanis-nightmare/presentation.js
     camera: { yaw: 0, pitch: -50, zoom: 420 }, // phosanis-nightmare/presentation.js (defaultCamera)
+  },
+  {
+    id: "scurrius",
+    hostKind: "scurrius",
+    name: "Scurrius' lair",
+    mapSquare: scurriusMapSquare,
+    playerStart: [...scurriusPlayerStart], // scurrius/ids.js
+    collision: { mode: "auto", seed: [...scurriusPlayerStart] }, // as scurrius/encounter.js seeds it
+    locRender: { bounds: null, levels: [0, 1] },
+    camera: { yaw: 270, pitch: -45, zoom: 360 }, // scurrius/presentation.js (defaultCamera)
+  },
+  {
+    id: "general_graardor",
+    hostKind: "general_graardor",
+    name: "Bandos' Stronghold",
+    mapSquare: generalGraardorMapSquare,
+    floorLevel: 2, // general-graardor/encounter.js: the stronghold is on plane 2
+    playerStart: [...graardorPlayerStart], // general-graardor/encounter.js (standard door)
+    collision: { mode: "auto", seed: [...graardorPlayerStart] }, // as general-graardor/encounter.js seeds it
+    locRender: { bounds: null, levels: [0, 1] }, // general-graardor/presentation.js
+    camera: { yaw: 0, pitch: -45, zoom: 512 }, // general-graardor/presentation.js (defaultCamera)
+  },
+  {
+    id: "mad_angel",
+    hostKind: "mad_angel",
+    name: "The Mad Angel's nave",
+    mapSquare: madAngelMapSquare,
+    playerStart: [...madAngelPlayerStart], // mad-angel/ids.js
+    collision: { mode: "auto", seed: [...madAngelPlayerStart] }, // as mad-angel/encounter.js seeds it
+    locRender: { bounds: null, levels: [0, 1] },
+    camera: { yaw: 1536, pitch: -40, zoom: 420 }, // mad-angel/presentation.js (defaultCamera)
+  },
+  {
+    id: "vorkath",
+    hostKind: "vorkath",
+    name: "Vorkath's crater",
+    mapSquare: vorkathMapSquare,
+    playerStart: [...vorkathPlayerStart], // vorkath/ids.js
+    collision: { mode: "auto", seed: [...vorkathPlayerStart] }, // as vorkath/encounter.js seeds it
+    locRender: { bounds: null, levels: [0, 1] },
+    camera: { yaw: 0, pitch: -40, zoom: 420 }, // vorkath/presentation.js (defaultCamera)
   },
   {
     id: "open",

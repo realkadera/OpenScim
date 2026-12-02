@@ -1172,6 +1172,8 @@ export class SandboxEncounter {
 const describeArena = (arena) => ({
   mapSquare: arena.mapSquare,
   ...(arena.mapSquareOffsets ? { mapSquareOffsets: arena.mapSquareOffsets } : {}),
+  // The plane of its floor (Bandos' Stronghold's 2), which the scene and the collision read off the descriptor.
+  ...(arena.floorLevel ? { floorLevel: arena.floorLevel } : {}),
   playerStart: [...arena.playerStart],
   collision: arena.collision,
 });

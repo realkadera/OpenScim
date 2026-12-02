@@ -107,6 +107,7 @@ const presentationOf = (arena) => (BaseScene, packHsl, { presentationOf: present
   const ownRenderConfig = {
     terrainMapSquare: arena.mapSquare,
     ...(arena.mapSquareOffsets ? { mapSquareOffsets: arena.mapSquareOffsets } : {}),
+    ...(arena.floorLevel ? { floorLevel: arena.floorLevel } : {}),
     locRender: arena.locRender,
     ...(arena.sceneObjects ? { createSceneObjectController: arena.sceneObjects } : {}),
     preloadNpcTypes: sandboxPreloadNpcTypes,
@@ -115,7 +116,9 @@ const presentationOf = (arena) => (BaseScene, packHsl, { presentationOf: present
   const host = () => (arena.hostKind && presentationOfKind ? presentationOfKind(arena.hostKind) : undefined);
   const hosted = () => isHostedVisit(arena) && host() !== undefined;
   let hostRenderConfig = null;
-  const hostedRenderConfig = () => (hostRenderConfig ??= withCatalog(host().renderConfig ?? {}));
+  // The arena's floor plane goes with it (Bandos' Stronghold's 2): the host's own render config leaves it to its
+  // descriptor, and the scene is handed this one (setEncounterRenderConfig, below).
+  const hostedRenderConfig = () => (hostRenderConfig ??= withCatalog({ ...(host().renderConfig ?? {}), ...(arena.floorLevel ? { floorLevel: arena.floorLevel } : {}) }));
   return {
     kind,
     // Read by the application as a visit starts.
