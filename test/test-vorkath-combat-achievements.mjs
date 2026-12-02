@@ -104,6 +104,46 @@ async function trackScenario(script, storage = memoryStorage()) {
   assert.equal(play([[spawn, [cast("Crumble Undead")]], [{}, [hit(38)]]]).zombieDestroyed, undefined);
   assert.equal(play([[{}, [hit(38)]]]).zombieDestroyed, true);
   assert.equal(play([[spawn, [hit(20)]], [{}, [hit(17)]], [spawn, [hit(1)]], [{}]]).zombieDestroyed, undefined, "two spawns' hits are not one's");
+  // The two weapon tasks. Fists are melee: a kill with them is both (WIKI: each can be completed along with the other).
+  // Crumble Undead at the spawn fails neither with nothing in hand, and not the melee task with the melee weapon in
+  // hand; with a staff in hand it fails both, and so does a spell at her.
+  const judge = (name, events, ring) => {
+    const run = newRun("vorkath", 0);
+    vorkathCombatAchievements.observe({}, run.facts, { events, run, engine: { player: () => ({ equipment: { ring } }) } });
+    const { check, failed } = vorkathCombatAchievements.judges[name];
+    return [check(run), failed(run) || undefined];
+  };
+  const pointy = "Stick 'em With the Pointy End";
+  const fremennik = "The Fremennik Way";
+  const on = (targetId, rest) => ({ type: "attack_started", sourceId: "player", targetId, ...rest });
+  const punch = on("vorkath", { style: "melee" });
+  const lance = on("vorkath", { style: "melee", weaponId: 22978 });
+  const crumble = (weaponId) => on("vorkath-spawn", { style: "magic", spellId: "Crumble Undead", weaponId });
+  assert.deepEqual(judge(pointy, [punch]), [true, undefined]);
+  assert.deepEqual(judge(fremennik, [punch]), [true, undefined]);
+  assert.deepEqual(judge(pointy, [punch, crumble()]), [true, undefined]);
+  assert.deepEqual(judge(fremennik, [punch, crumble()]), [true, undefined]);
+  assert.deepEqual(judge(pointy, [lance, crumble(22978)]), [true, undefined]);
+  assert.deepEqual(judge(fremennik, [lance]), [false, "You attacked with something other than your fists."]);
+  assert.deepEqual(judge(pointy, [lance, crumble(4170)])[0], false, "a slayer's staff in hand at the cast");
+  assert.deepEqual(judge(fremennik, [punch, crumble(4170)]), [false, "You attacked with something other than your fists."]);
+  assert.deepEqual(judge(pointy, [lance, on("vorkath", { style: "magic", spellId: "Crumble Undead", weaponId: 22978 })]), [false, "You attacked with a weapon other than a melee one."]);
+  assert.deepEqual(judge(fremennik, [punch, on("vorkath", { style: "magic", spellId: "Fire Surge" })]), [false, "You attacked with something other than your fists."]);
+  assert.deepEqual(judge(pointy, [lance, on("vorkath-spawn", { style: "range", weaponId: 12926 })]), [false, "You attacked with a weapon other than a melee one."]);
+  assert.deepEqual(judge(pointy, [crumble()]), [false, undefined], "no attack of a melee weapon");
+  // A ring's recoil fails the fists task (WIKI), not the melee one: a hit that damages the player with a ring of
+  // recoil or a charged ring of suffering on; not an uncharged one, nor a hit of no damage.
+  const hurt = (damage) => ({ type: "hit_applied", targetId: "player", damage });
+  assert.deepEqual(judge(fremennik, [punch, hurt(10)], 2550), [false, "Your ring recoiled."]);
+  assert.deepEqual(judge(fremennik, [punch, hurt(10)], 20655), [false, "Your ring recoiled."]);
+  assert.deepEqual(judge(fremennik, [punch, hurt(10)], 19550), [true, undefined]);
+  assert.deepEqual(judge(fremennik, [punch, hurt(0)], 2550), [true, undefined]);
+  assert.deepEqual(judge(fremennik, [punch, hurt(10)]), [true, undefined]);
+  assert.deepEqual(judge(pointy, [punch, hurt(10)], 2550), [true, undefined]);
+  // And in a real fight, through the tracker: the crossbow kill with a ring of recoil on.
+  const ringed = await trackScenario({ ...crossbowKill, name: "vorkath/recoil-ring", ticks: 120, equipment: { ...crossbowKill.equipment, ring: 2550 } });
+  assert.equal(ringed.run.facts.recoiled, true);
+  assert.equal(kill.run.facts.recoiled, undefined);
   // The Walk: 12 attacks on her in one acid special, none hit by it; one hit, or 11 attacks, does not.
   const swing = { type: "attack_started", sourceId: "player", targetId: "vorkath" };
   const acid = { phase: "acid" };
