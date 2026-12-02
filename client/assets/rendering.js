@@ -10372,6 +10372,7 @@ var Ph = new Float64Array(3);
 function _h(e, a) {
   return Th(e, a, {
     renderTexturedAsBlack: true,
+    resolveTextureLayer: re.resolve,
     normals: false,
   });
 }
@@ -15106,6 +15107,12 @@ function Xb(e, a, t = false) {
       perVertexHslColors: r.hslColors,
       perVertexAlphas: r.alphas,
       perVertexFaceBias: r.faceBias,
+      ...(r.uvs && r.textureIds
+        ? {
+            uvs: r.uvs,
+            perVertexTextureIds: r.textureIds,
+          }
+        : {}),
       depth: a === "opaque" ? "readwrite" : "read",
       blend: a === "transparent" ? "normal" : undefined,
       animated: t,
@@ -15129,6 +15136,8 @@ function Jb(e) {
           perVertexHslColors: e.perVertexHslColors,
           perVertexAlphas: e.perVertexAlphas,
           perVertexFaceBias: e.perVertexFaceBias,
+          uvs: e.uvs,
+          perVertexTextureIds: e.perVertexTextureIds,
         });
       }
     }
@@ -15199,6 +15208,8 @@ function ry(e, a) {
             perVertexHslColors: e.perVertexHslColors,
             perVertexAlphas: e.perVertexAlphas,
             perVertexFaceBias: e.perVertexFaceBias,
+            uvs: e.uvs,
+            perVertexTextureIds: e.perVertexTextureIds,
           });
         }
       }
@@ -15274,6 +15285,8 @@ function ly(e, a) {
               perVertexHslColors: perVertexHslColors,
               perVertexAlphas: perVertexAlphas,
               perVertexFaceBias: perVertexFaceBias,
+              uvs: uvs,
+              perVertexTextureIds: perVertexTextureIds,
               ...l
             } = e;
             return {
@@ -16045,6 +16058,8 @@ var SpotAnimRenderer = class e {
               r.perVertexHslColors = l.hslColors;
               r.perVertexAlphas = l.alphas;
               r.perVertexFaceBias = l.faceBias;
+              r.uvs = l.uvs;
+              r.perVertexTextureIds = l.textureIds;
             }
             this.setInstanceAtlas(r, null);
             r.meshId = `${n.meshId}-sorted`;
@@ -16100,6 +16115,8 @@ var SpotAnimRenderer = class e {
     i.perVertexHslColors = a.perVertexHslColors;
     i.perVertexAlphas = a.perVertexAlphas;
     i.perVertexFaceBias = a.perVertexFaceBias;
+    i.uvs = a.uvs;
+    i.perVertexTextureIds = a.perVertexTextureIds;
     i.depth = a.depth;
     i.blend = a.blend;
     i.zIndex = s?.zIndex ?? a.zIndex;
@@ -16301,6 +16318,13 @@ var SpotAnimRenderer = class e {
       n,
     ).transparentFaces;
     const perVertexFaceBias2 = e.perVertexFaceBias;
+    const textured =
+      e.uvs && e.perVertexTextureIds
+        ? {
+            uvs: e.uvs,
+            textureIds: e.perVertexTextureIds,
+          }
+        : undefined;
     s.permuteBuffers ??= {
       positions: new Float32Array(a.length),
       hslColors: new Float32Array(perVertexHslColors2.length),
@@ -16310,6 +16334,13 @@ var SpotAnimRenderer = class e {
         : undefined,
     };
     const permuteBuffers2 = s.permuteBuffers;
+    if (
+      textured &&
+      (!permuteBuffers2.uvs || permuteBuffers2.uvs.length < textured.uvs.length)
+    ) {
+      permuteBuffers2.uvs = new Float32Array(textured.uvs.length);
+      permuteBuffers2.textureIds = new Float32Array(textured.textureIds.length);
+    }
     if (permuteBuffers2.positions.length < a.length) {
       permuteBuffers2.positions = new Float32Array(a.length);
     }
@@ -16342,6 +16373,7 @@ var SpotAnimRenderer = class e {
       perVertexAlphas2,
       perVertexFaceBias2,
       permuteBuffers2,
+      textured,
     );
   }
   isTransparentPartVisible(e, a) {
@@ -17326,6 +17358,7 @@ function Iy(e, a) {
   e.brightness = undefined;
   e.contrast = undefined;
   e.saturation = undefined;
+  e.textureAnimators = undefined;
   return e;
 }
 function Cy(e) {
@@ -18883,6 +18916,94 @@ var PicoGLRenderer = class {
     }
     a(null);
   }
+  // An encounter's texture animators (renderConfig.textureAnimators, on the frame queue): { [textureId]: (timeMs,
+  // base, out, size) => void }, writing the texture's pixels for this moment into `out` from its decoded pixels `base`
+  // (RGBA bytes, size x size, as uploaded). A layer is uploaded again, with its mip levels, only when its pixels change.
+  // A layer animated before and not now (the encounter left, or its animator gone) gets its decoded pixels back.
+  runTextureAnimators(e) {
+    const manager = this.textureArrayManager;
+    const array = this.textureArray;
+    const gl = this.gl;
+    if (!manager || !array || !gl) {
+      return;
+    }
+    // A texture array built again (a lost context) holds the decoded pixels already.
+    if (this.textureAnimatorState?.array !== array) {
+      if (!e) {
+        return;
+      }
+      this.textureAnimatorState = { array, layers: new Map() };
+    }
+    const layers = this.textureAnimatorState.layers;
+    const animated = new Set();
+    const now = performance.now();
+    for (const key of e ? Object.keys(e) : []) {
+      const animate = e[key];
+      const layer = manager.getTextureIndex(Number(key));
+      if (typeof animate !== "function" || layer < 1) {
+        continue;
+      }
+      animated.add(layer);
+      let state = layers.get(layer);
+      if (!state) {
+        const size = 128;
+        const pixels = manager.textureLoader.getPixelsArgb(Number(key), size, true, 1);
+        const base = new Uint8Array(new Int32Array(pixels).buffer);
+        state = { size, base, out: new Uint8Array(base.length), last: new Uint8Array(base) };
+        layers.set(layer, state);
+      }
+      const { size, base, out, last } = state;
+      animate(now, base, out, size);
+      if (lz(last, out)) {
+        continue;
+      }
+      last.set(out);
+      this.uploadTextureLayer(gl, array, layer, out, size);
+    }
+    for (const [layer, state] of layers) {
+      if (animated.has(layer)) {
+        continue;
+      }
+      if (!lz(state.last, state.base)) {
+        this.uploadTextureLayer(gl, array, layer, state.base, state.size);
+      }
+      layers.delete(layer);
+    }
+  }
+  uploadTextureLayer(gl, array, layer, out, size) {
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, array.texture);
+    const flip = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL);
+    const premultiply = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
+    const alignment = gl.getParameter(gl.UNPACK_ALIGNMENT);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    // Level 0, then each mip level a 2x2 box average of the one above, as generateMipmap makes them.
+    let level = out;
+    let s = size;
+    for (let mip = 0; s >= 1; mip++) {
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, mip, 0, 0, layer, s, s, 1, gl.RGBA, gl.UNSIGNED_BYTE, level);
+      if (s === 1) {
+        break;
+      }
+      const h = s >> 1;
+      const next = new Uint8Array(h * h * 4);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < h; x++) {
+          for (let c = 0; c < 4; c++) {
+            const i = (y * 2 * s + x * 2) * 4 + c;
+            next[(y * h + x) * 4 + c] = (level[i] + level[i + 4] + level[i + s * 4] + level[i + s * 4 + 4] + 2) >> 2;
+          }
+        }
+      }
+      level = next;
+      s = h;
+    }
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premultiply);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, alignment);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+  }
   getTextureArrayManager() {
     return this.textureArrayManager;
   }
@@ -19534,6 +19655,7 @@ var PicoGLRenderer = class {
     const r = queue.contrast ?? 1;
     const i = queue.saturation ?? 1;
     this.textureAnimTimeCycles = (performance.now() / 20) % 128;
+    this.runTextureAnimators(queue.textureAnimators);
     if (
       camera.kind === "3d" &&
       this.programs.size > 0 &&
@@ -48328,6 +48450,7 @@ var SceneCompositor = class e {
     n.brightness = options.brightness;
     n.contrast = options.contrast;
     n.saturation = options.saturation;
+    n.textureAnimators = this.encounterRenderConfig?.textureAnimators;
     const B = this.getNpcVisualDeltaMs(p ? (frameDeltaMs ?? 0) : undefined);
     const W = w ? 0 : B;
     const R = W * this.speedMultiplier;
