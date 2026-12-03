@@ -31699,18 +31699,21 @@ var qL = {
     sourceName: "Bolts",
   },
   // Ascension bolts: ASCENSION_CROSSBOWBOLT_TRAVEL and, for the onyx ones, ASCENSION_CROSSBOWBOLT_ONYX_TRAVEL
-  // (CACHE: spot animation names). The heights and timing are the standard bolts' (inferred).
+  // (CACHE: spot animation names). OBS (46 Fractured Archive and Archive Guardian recordings, issue #369): every
+  // one of 4,935 recorded shots, the recorder's own with bolts 34696 and other players', flew as 4439, from 167 to
+  // 146 on slope 5, starting 32 client cycles after the left hand's shot and 30 after the right's; the one delay
+  // here is the left's. No onyx bolt is known to have been recorded: theirs stays the cache's name (inferred).
   ...Object.fromEntries([34684, 34690, 34696, 34702, 34708].map((boltId) => [boltId, {
     attackAnimation: 15114,
     castSpotanim: -1,
     castSpotanimHeight: 92,
-    projectileId: boltId >= 34702 ? 4438 : 4437,
-    projectileStartHeight: 172,
-    projectileEndHeight: 144,
+    projectileId: boltId >= 34702 ? 4438 : 4439,
+    projectileStartHeight: 167,
+    projectileEndHeight: 146,
     projectileSlope: 5,
-    projectileStartDelay: 41,
+    projectileStartDelay: 32,
     hitSpotanim: -1,
-    hitSpotanimHeight: 144,
+    hitSpotanimHeight: 146,
     sourceName: "Ascension bolts",
   }])),
   9706: {

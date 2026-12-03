@@ -7511,6 +7511,7 @@ var cce =
 var dce = "docs/packets/blowpipe-spec-bowfa-attacks-packet-data.txt";
 var CRYSTAL_BOW_OBSERVATION = "docs/research/crystal-bow.md#shot";
 var ZARYTE_CROSSBOW_OBSERVATION = "OBS: 12 recorded Nex kills, 2026-11-26";
+var ARCHIVE_WEAPONS_OBSERVATION = "OBS: 46 Fractured Archive and Archive Guardian recordings, issue #369";
 var hce = "docs/packets/inferno-waves-69-zuk-packet-data.txt";
 var pce = "docs/packets/abyssal-bludgeon-special-attack-packet-data.txt";
 var mce = "docs/packets/colosseum-no-sol-packet-data.txt";
@@ -7796,6 +7797,24 @@ var VERIFIED_WEAPONS = {
     projectile: [ZARYTE_CROSSBOW_OBSERVATION],
     special: [ZARYTE_CROSSBOW_OBSERVATION, "WIKI: Zaryte crossbow"],
   },
+  // Compared with 46 Fractured Archive and Archive Guardian recordings (issue #369). The Obligator: 969 of the
+  // recorder's Thrusts with animation 15123, graphic 4423 and sounds 12657, 12654 and 12655, and 6 Smashes with 15122
+  // and sounds 12652 and 12653. The Ascension crossbows: 4,935 shots, the recorder's and other players', with
+  // animations 15114 and 15116 and projectile 4439, the recorder's 1,908 with sound 12648.
+  34715: {
+    name: "Obligator",
+    animation: [ARCHIVE_WEAPONS_OBSERVATION],
+    sound: [ARCHIVE_WEAPONS_OBSERVATION],
+    projectile: "none",
+    special: "none",
+  },
+  34681: {
+    name: "Ascension crossbows",
+    animation: [ARCHIVE_WEAPONS_OBSERVATION],
+    sound: [ARCHIVE_WEAPONS_OBSERVATION],
+    projectile: [ARCHIVE_WEAPONS_OBSERVATION],
+    special: "none",
+  },
 };
 function Mce(h2) {
   return VERIFIED_WEAPONS[h2];
@@ -7822,10 +7841,16 @@ var WEAPON_VERIFICATION_LIMITATIONS = {
   22292: ["Venom not simulated."],
   11959: [CHINCHOMPA_SOUNDS_UNMODELLED],
   10033: [CHINCHOMPA_GRAPHICS_UNVERIFIED, CHINCHOMPA_SOUNDS_UNMODELLED],
-  10034: [CHINCHOMPA_GRAPHICS_UNVERIFIED, CHINCHOMPA_SOUNDS_UNMODELLED],
+  // The red chinchompa's throw as recorded (issue #369: 111 of other players' throws flew as projectile 909, from
+  // 163 to 146 on slope 15, 21 client cycles on, with graphic 157 at height 92 on what they hit).
+  10034: [CHINCHOMPA_SOUNDS_UNMODELLED],
   // The Blood Moon Rises' and Wyrmscraig's weapons and the ham joint: their rules from the wiki, their animations and
-  // graphics from the cache's names, checked in the simulator (2026-11-28); no recording was compared.
-  33631: ["Not compared with a recording.", "Brutal Swing's graphic is drawn on the player (inferred)."],
+  // graphics from the cache's names, checked in the simulator (2026-11-28); no recording was compared, but for the
+  // Crimson kisten (issue #369: 175 Brutal Swings with animation 14255 and graphic 3908 on the player, and 17
+  // ordinary attacks with 14253; of the recorder's own only 2 were ordinary, too few for the sound).
+  33631: ["Ordinary attacks' sound not compared with a recording."],
+  // The onyx bolts were not recorded (issue #369).
+  34681: ["Onyx Ascension bolts' projectile not compared with a recording."],
   33716: ["Not compared with a recording; thrown as the knives are (inferred).", "Vampyre tiers' immunities not modeled."],
   34027: [
     "Not compared with a recording.",

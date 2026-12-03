@@ -51,7 +51,8 @@ var zaryteCrossbowSpecial = {
 var specialAttackDefinitionByWeaponId = {
   // Crimson kisten, Brutal Swing (WIKI: Crimson kisten): 50%, against crush since the 8 July 2026 update. CACHE:
   // sequence 14255 HUMAN_WEAPONS_CRIMSON_KISTEN_SPECIAL, spot animation 3908 VFX_CRIMSON_KISTEN_SPECIAL (on the
-  // player: inferred). The damage is profiles.js crimsonKistenSpecialProfile.
+  // player: OBS, 178 graphics on the swinging player in 175 Brutal Swings, 46 Fractured Archive and Archive Guardian
+  // recordings, issue #369). The damage is profiles.js crimsonKistenSpecialProfile.
   33631: {
     energyCost: 50,
     defenceStyle: "melee_crush",
@@ -635,10 +636,12 @@ var specialAttackDefinitionByWeaponId = {
   // crush, no damage modifier (profiles.js). In the Pummel style only. In multicombat it "hits up to 10 enemies" within
   // five tiles of the player, the target twice and the others once (launch.js); each one hit has "their highest
   // offensive stats reduced by 5%", not again by the target's second hit.
+  // The graphic on the player: OBS, 3 of 3 Shield Bashes in the same recordings (issue #369).
   21015: {
     energyCost: 50,
     defenceStyle: "melee_crush",
     animationId: 7511,
+    graphicId: 1336,
     shieldBash: true,
     postHitEffectsOnFirstHitOnly: true,
     postHitEffects: [
@@ -772,16 +775,18 @@ var specialAttackDefinitionByWeaponId = {
     animationId: 400,
   },
 };
+// What a version of a weapon draws differently from its base item, whose definition it otherwise shares.
+var specialAttackVisualsByVariantId = {
+  28688: { animationId: 10656 }, // Blazing blowpipe
+  // OBS (46 Fractured Archive and Archive Guardian recordings, other players' specials, issue #369):
+  20372: { animationId: 7641 }, // Saradomin godsword (or): 6 of 6, with the plain godsword's graphic 1209
+  33335: { graphicId: 4008 }, // Soulreaper axe (o): 41 graphics in 40 specials, the plain axe's animation 10173
+  28682: { graphicId: 2623 }, // Dinh's blazing bulwark: 7 of 7
+};
 function getSpecialAttackDefinition(weaponId) {
   const definition = specialAttackDefinitionByWeaponId[getBaseItemId(weaponId)];
-  if (definition !== undefined && weaponId === 28688) {
-    return {
-      ...definition,
-      animationId: 10656,
-    };
-  } else {
-    return definition;
-  }
+  const visuals = specialAttackVisualsByVariantId[weaponId];
+  return definition !== undefined && visuals !== undefined ? { ...definition, ...visuals } : definition;
 }
 function hasSpecialAttack(weaponId) {
   return getSpecialAttackDefinition(weaponId) !== undefined;
