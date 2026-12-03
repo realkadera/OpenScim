@@ -673,6 +673,50 @@ function buildOsmumtensFangProfile(canonicalInput) {
     },
   };
 }
+// Three specials that keep what the weapon has against its target (the formula's own stages) and add theirs.
+// - Dragon knife, Duality (WIKI: Dragon knife): "two dragon knives at once, with each knife having its own accuracy
+//   and damage rolls", "without an extra increase in accuracy and damage".
+// - Granite hammer, Hammer Blow (WIKI: Granite hammer): "50% increased accuracy, while guaranteeing 5 additional
+//   damage", and "even if the special attack misses, the target will still take a minimum of 5 damage" (its DPS
+//   calculator adds the 5 to the hit and to the miss). As an effect that always comes and adds to the hit as rolled
+//   (roll.js, `bonusDamage`), so the hit is never a miss.
+// - Barrelchest anchor, Sunder (WIKI: Barrelchest anchor): "Anchor: 200% accuracy, 110% max hit."
+var dragonKnifeIdSet = new Set([22804, 22806, 22808, 22810]); // unpoisoned, (p), (p+), (p++)
+var GRANITE_HAMMER_ID = 21742;
+var BARRELCHEST_ANCHOR_ID = 10887;
+var HAMMER_BLOW_DAMAGE = 5;
+function buildDualityProfile(profileInput) {
+  const formulaStages = computeFormulaStages(toFormulaStageInput(profileInput));
+  return {
+    kind: "independentMultiHit",
+    maxHit: maxHitSpecFromStages(formulaStages.maxHitStages),
+    accuracy: standardAccuracyFromStages(formulaStages.attackRollStages),
+    maximumFractions: [RATIO_ONE, RATIO_ONE],
+  };
+}
+function buildHammerBlowProfile(profileInput) {
+  const formulaStages = computeFormulaStages(toFormulaStageInput(profileInput));
+  return {
+    kind: "singleHit",
+    maxHit: maxHitSpecFromStages(formulaStages.maxHitStages),
+    hit: {
+      accuracy: standardAccuracyFromStages([...formulaStages.attackRollStages, RATIO_3_OVER_2]),
+      damage: { kind: "uniformToMaxHit" },
+      proc: { kind: "bonusBolt", chancePercent: 100, bonus: HAMMER_BLOW_DAMAGE },
+    },
+  };
+}
+function buildSunderProfile(profileInput) {
+  const formulaStages = computeFormulaStages(toFormulaStageInput(profileInput));
+  return {
+    kind: "singleHit",
+    maxHit: maxHitSpecFromStages([...formulaStages.maxHitStages, { numerator: 11, denominator: 10 }]),
+    hit: {
+      accuracy: standardAccuracyFromStages([...formulaStages.attackRollStages, RATIO_DOUBLE]),
+      damage: { kind: "uniformToMaxHit" },
+    },
+  };
+}
 function selectBaseProfile(canonicalInput) {
   if (canonicalInput.isSpecialAttack) {
     if (canonicalInput.shieldSlamCharges !== undefined) {
@@ -693,8 +737,20 @@ function selectBaseProfile(canonicalInput) {
     if (canonicalInput.weaponId === ZORYAS_TOME_PROFILE_ID) {
       return buildZoryasFlowProfile(canonicalInput, true);
     }
-    if (canonicalInput.weaponId === 29589) { // Emberlight
+    if (canonicalInput.weaponId === 29589 || canonicalInput.weaponId === 19675 || canonicalInput.weaponId === 6746) { // Emberlight, Arclight, Darklight
       return buildStandardSingleHitProfile(canonicalInput);
+    }
+    if (canonicalInput.weaponId === 859 || canonicalInput.weaponId === 10284) { // Magic longbow, Magic comp bow: Powershot
+      return buildSeercullSoulshotProfile(canonicalInput);
+    }
+    if (dragonKnifeIdSet.has(canonicalInput.weaponId)) {
+      return buildDualityProfile(canonicalInput);
+    }
+    if (canonicalInput.weaponId === GRANITE_HAMMER_ID) {
+      return buildHammerBlowProfile(canonicalInput);
+    }
+    if (canonicalInput.weaponId === BARRELCHEST_ANCHOR_ID) {
+      return buildSunderProfile(canonicalInput);
     }
     if (purgingStaffSpecialIdSet.has(canonicalInput.weaponId)) {
       return buildStandardSingleHitProfile(canonicalInput);

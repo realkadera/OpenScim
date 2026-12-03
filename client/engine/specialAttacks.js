@@ -254,6 +254,7 @@ function isDamageIndependentSpecialEffect(specialEffect) {
     specialEffect.effect === "drain_highest_offensive" || // "on a successful hit" (WIKI: Dinh's bulwark)
     "freeze" === specialEffect.effect ||
     specialEffect.effect === "weaken" ||
+    specialEffect.effect === "drain_first_undrained" ||
     specialEffect.effect === "condemn"
   );
 }
@@ -262,7 +263,8 @@ function applySpecialAttackEffects(attacker, target, damage, specialEffects, tic
   for (const specialEffect of specialEffects) {
     switch (specialEffect.effect) {
       case "weaken": {
-        const weakenPercent = target.formulaStats?.attributes?.includes("demon") ? 15 : 5;
+        // Emberlight's 15% of a demon's levels; `demonPercent` for a weapon with another share (Arclight, Darklight: 10).
+        const weakenPercent = target.formulaStats?.attributes?.includes("demon") ? (specialEffect.demonPercent ?? 15) : 5;
         const targetLevels = target.formulaStats?.levels;
         target.debuffs.attackDrain =
           (target.debuffs.attackDrain ?? 0) +
@@ -360,6 +362,27 @@ function applySpecialAttackEffects(attacker, target, damage, specialEffects, tic
           : ranged >= magic ? [["ranged", "rangedDrain"]] : [["magic", "magicDrain"]];
         for (const [stat, drain] of drained) {
           target.debuffs[drain] = (target.debuffs[drain] ?? 0) + computePercentLevelDrain(levels[stat] ?? 0, target.debuffs[drain] ?? 0, specialEffect.percent);
+        }
+        break;
+      }
+      case "drain_first_undrained": {
+        // The Barrelchest anchor's Sunder (WIKI): `percentOfDamage` of the damage rolled comes off one stat, the
+        // first of `order` that is still over 1.
+        const levels = target.formulaStats?.levels;
+        const amount = Math.floor((rolledDamage * specialEffect.percentOfDamage) / 100);
+        if (!levels || amount <= 0) {
+          break;
+        }
+        const drainKey = { defence: "defenceDrain", attack: "attackDrain", ranged: "rangedDrain", magic: "magicDrain" };
+        const stat = specialEffect.order.find((name) => (levels[name] ?? 0) - (target.debuffs[drainKey[name]] ?? 0) > 1);
+        if (stat === undefined) {
+          break;
+        }
+        const drained = (target.debuffs[drainKey[stat]] ?? 0) + amount;
+        if (stat === "defence") {
+          setNpcDefenceDrain(target, drained);
+        } else {
+          target.debuffs[drainKey[stat]] = drained;
         }
         break;
       }

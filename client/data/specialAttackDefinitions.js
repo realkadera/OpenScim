@@ -69,6 +69,59 @@ var specialAttackDefinitionByWeaponId = {
       },
     ],
   },
+  // Arclight and Darklight, Weaken (WIKI: Arclight, Darklight): 50%, rolled "against an opponent's stab defence";
+  // it "lowers the opponent's Strength, Attack, and Defence levels by 5% (10% for demons) of their base level + 1",
+  // and "its drain effect only applies to successful hits". CACHE: sequence 2890 DARK_SPEC_PLAYER. Not shown: its
+  // graphic.
+  19675: {
+    energyCost: 50,
+    defenceStyle: "melee_stab",
+    animationId: 2890,
+    postHitEffects: [{ effect: "weaken", demonPercent: 10 }],
+  },
+  6746: {
+    energyCost: 50,
+    defenceStyle: "melee_stab",
+    animationId: 2890,
+    postHitEffects: [{ effect: "weaken", demonPercent: 10 }],
+  },
+  // Granite hammer, Hammer Blow (WIKI: Granite hammer): 60%, "50% increased accuracy, while guaranteeing 5
+  // additional damage ... Even if the special attack misses, the target will still take a minimum of 5 damage". The
+  // damage is profiles.js buildHammerBlowProfile. CACHE: spot animation 1450 GRANITE_HAMMER_SA_SPOTANIM;
+  // inferred: the warhammer's special animation, 1378 DRAGON_WARHAMMER_SA_PLAYER.
+  21742: {
+    energyCost: 60,
+    animationId: 1378,
+    graphicId: 1450,
+  },
+  // Barrelchest anchor, Sunder (WIKI: Barrelchest anchor): 50%; it "doubles the player's accuracy, increases max
+  // damage by 10%, and drains the opponent's combat stats equivalent by 10% of the damage dealt ... in the
+  // following order: Defence, Attack, Ranged, then Magic", "10% of the damage *rolled*", one stat: "if Defence is
+  // already on 1, it drains Attack, etc." CACHE: sequence 5870 BRAIN_PLAYER_ANCHOR_SPECIAL_ATTACK, spot animation
+  // 1027 BRAIN_ANCHOR_SPECIAL_ATTACK_SPOT.
+  10887: {
+    energyCost: 50,
+    animationId: 5870,
+    graphicId: 1027,
+    postHitEffects: [{ effect: "drain_first_undrained", percentOfDamage: 10, order: ["defence", "attack", "ranged", "magic"] }],
+  },
+  // Magic longbow and Magic comp bow, Powershot (WIKI: Magic longbow): 35%, "guaranteed to hit the target", its max
+  // hit Seercull's own formula (profiles.js). Animation: the bows' own shot, as the other bows here.
+  859: {
+    energyCost: 35,
+    animationId: 426,
+  },
+  10284: {
+    energyCost: 35,
+    animationId: 426,
+  },
+  // Dragon knife, Duality (WIKI: Dragon knife): 25%, "two dragon knives at once, with each knife having its own
+  // accuracy and damage rolls", "without an extra increase in accuracy and damage". CACHE: sequences 8291
+  // HUMAN_DRAGON_TKNIVES_SPEC and 8292 HUMAN_DRAGON_TKNIVES_SPEC_POISON.
+  22804: { energyCost: 25, animationId: 8291 },
+  22806: { energyCost: 25, animationId: 8292 },
+  22808: { energyCost: 25, animationId: 8292 },
+  22810: { energyCost: 25, animationId: 8292 },
   // Dawnbringer, "Pulsate" (oldschool.runescape.wiki/w/Dawnbringer, read 2026-12-01): 35 % of the energy, a
   // magic hit that needs no runes. What it does to Verzik Vitur's shield (75 to 150, never a miss) is her
   // encounter's rule (client/encounters/verzik/). A recording of the game (2026-11-30, five casts): the animation
@@ -554,6 +607,12 @@ var specialAttackDefinitionByWeaponId = {
     shove: true,
   },
   5730: {
+    energyCost: 25,
+    animationId: 1064,
+    shove: true,
+  },
+  // The karambwan-poisoned spear is the same weapon (WIKI: Dragon spear lists it as a version).
+  3176: {
     energyCost: 25,
     animationId: 1064,
     shove: true,
