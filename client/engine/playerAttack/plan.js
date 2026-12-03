@@ -2,7 +2,7 @@ import { getRangedDefenceType, getPoweredStaffBaseMaxHit, getSalamanderBlazeMaxH
 import { getBaseItemId } from "../../data/itemVariants.js";
 import { isArrowOrBolt, variantArrowsByItemId, isAmmoCompatibleWithWeapon } from "../ammunition.js";
 import { getPummelStrengthBonus } from "../bulwark.js";
-import { combatSpells } from "../../data/combatSpells.js";
+import { combatSpells, getSpellDefinition } from "../../data/combatSpells.js";
 import { getMonsterElementalWeakness } from "../monsterStats.js";
 import { getRequiredMagicLevel } from "../spells.js";
 import {
@@ -796,10 +796,25 @@ function buildPlayerAttackPlan(planInput) {
     return attackPlan;
   }
 }
+// Virtus robes (WIKI: Virtus robes): "When using combat spells from Ancient Magicks, an additional 3% magic damage is
+// given per piece, taking the bonus to 5% per piece for a total of 15% for the full set." The 2% a piece is the
+// item's own bonus; this is the 3% more, a piece at a time. CACHE (item ids): mask, robe top and bottom, and the
+// second copies of the top and the bottom.
+var virtusPieceIdsBySlot = { head: new Set([26241]), body: new Set([26243, 33196]), legs: new Set([26245, 33198]) };
+var VIRTUS_ANCIENT_MAGIC_DAMAGE = 3;
+function getVirtusAncientMagicDamage(planInput) {
+  if (planInput.resources.kind !== "spell" || getSpellDefinition(planInput.resources.spellId)?.spellbook !== "ancient") {
+    return 0;
+  }
+  const equipment = planInput.player.equipment;
+  return VIRTUS_ANCIENT_MAGIC_DAMAGE * Object.entries(virtusPieceIdsBySlot).filter(([slot, ids]) => equipment[slot] !== undefined && ids.has(equipment[slot])).length;
+}
 function adjustEquipmentStatsForAttack(planInput, unadjustedStats) {
   const weapon = planInput.player.equipment.weapon;
+  const virtusMagicDamage = getVirtusAncientMagicDamage(planInput);
+  const virtusAdjustedStats = virtusMagicDamage === 0 ? unadjustedStats : { ...unadjustedStats, magicDamage: unadjustedStats.magicDamage + virtusMagicDamage };
   const crushAdjustedStats =
-    planInput.addedAttackCrush === undefined ? unadjustedStats : { ...unadjustedStats, attackCrush: unadjustedStats.attackCrush + planInput.addedAttackCrush };
+    planInput.addedAttackCrush === undefined ? virtusAdjustedStats : { ...virtusAdjustedStats, attackCrush: virtusAdjustedStats.attackCrush + planInput.addedAttackCrush };
   // Dinh's bulwark in Pummel: a strength bonus from the player's defences (bulwark.js).
   const pummelStrength = getPummelStrengthBonus(weapon, planInput.player.selectedAttackStyleIndex, crushAdjustedStats);
   const equipmentStats = pummelStrength === 0 ? crushAdjustedStats : { ...crushAdjustedStats, meleeStrength: crushAdjustedStats.meleeStrength + pummelStrength };
