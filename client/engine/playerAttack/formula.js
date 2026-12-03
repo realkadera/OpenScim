@@ -93,6 +93,7 @@ var demonbanePercentByWeaponId = new Map([
   [29577, 5], // Burning claws
   [29589, 70], // Emberlight
   [29591, 30], // Scorching bow
+  [33243, 10], // Infernal tecpatl: "has 10% demonbane" (WIKI: Infernal tecpatl)
 ]);
 // A demonbane weapon or spell (the tables above), for rules that only demonbane passes.
 function isDemonbaneAttack({ weaponId, spellId }) {

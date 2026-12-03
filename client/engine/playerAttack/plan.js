@@ -367,7 +367,11 @@ function resolveBoltProcSpec(procSpec, maxHit) {
 }
 function buildMaxHitFractionHit(maximumFraction, accuracySpec, attackContext, floor) {
   const accuracy = resolveAccuracySpec(accuracySpec, attackContext.accuracyRolls, attackContext.standardAccuracyMode);
-  const maximumInclusive = floorMultiplyByRatio(attackContext.maxHit, maximumFraction);
+  // A fraction marked `rounding: "ceiling"` is rounded up: the second hit of a twin weapon takes the odd point.
+  const maximumInclusive =
+    maximumFraction.rounding === "ceiling"
+      ? Math.ceil((attackContext.maxHit * maximumFraction.numerator) / maximumFraction.denominator)
+      : floorMultiplyByRatio(attackContext.maxHit, maximumFraction);
   if (floor !== undefined) {
     return {
       ...attackContext.delivery,

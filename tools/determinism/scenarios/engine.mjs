@@ -1219,6 +1219,27 @@ export const scenarios = [
     },
   },
   {
+    // The twin weapons: two hits an attack, each up to half the max hit (WIKI: Multi-hit weapons). Sulphur blades,
+    // then 24 ticks each of the Glacial temotli, the Earthbound tecpatl, the Infernal tecpatl and Torag's hammers.
+    name: "engine/twin-weapons",
+    kind: "yama_p3",
+    seed: 77,
+    ticks: 120,
+    mechanics: dummy,
+    equipment: { ...meleeGear.equipment, weapon: 29084 /* Sulphur blades */, shield: undefined },
+    inventory: [29889 /* Glacial temotli */, 30957 /* Earthbound tecpatl */, 33243 /* Infernal tecpatl */, 4747 /* Torag's hammers */],
+    script(tick, api) {
+      if (tick === 1) {
+        offensive(api, "Piety");
+        attack(api, boss(api).id);
+      }
+      eachPeriod(tick, 24, 24, 4, (index) => {
+        equip(api, index, "weapon");
+        attack(api, boss(api).id);
+      });
+    },
+  },
+  {
     // The greater thralls (client/engine/thralls.js), on the Arceuus spellbook with the Book of the Dead worn and
     // fire, blood and aether runes (aether is a cosmic rune) in a divine rune pouch, at Magic 99 and 70 prayer
     // points. A ghost is raised on tick 1 for 6 points and follows the player to the boss, hitting it every 4 ticks

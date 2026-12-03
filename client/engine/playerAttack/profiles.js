@@ -795,6 +795,8 @@ function selectBaseProfile(canonicalInput) {
     }
   } else if (darkBowIdSet.has(canonicalInput.weaponId)) {
     return buildDarkBowProfile(canonicalInput);
+  } else if (twinWeaponIdSet.has(canonicalInput.weaponId)) {
+    return buildTwinWeaponProfile(canonicalInput);
   } else if (canonicalInput.weaponId === ZORYAS_TOME_PROFILE_ID && (canonicalInput.zoryasFlowAttacks ?? 0) > 0) {
     return buildZoryasFlowProfile(canonicalInput, false);
   } else if (canonicalInput.weaponId === CHARGED_OBLIGATOR_ID && OBLIGATOR_THRUST_STYLE_INDICES.has(canonicalInput.attackStyleIndex ?? 0)) {
@@ -1526,6 +1528,27 @@ function buildConcentratedShotProfile(profileInput) {
 // The dark bow (WIKI: Dark bow): every attack "fires two arrows per attack,
 // which roll independent accuracy checks", each to the full max hit. Whether
 // the second hitsplat lands a tick later is not stated; both land together here.
+// The twin weapons (WIKI: Multi-hit weapons): "two independently rolled hits per attack, hitting twice on the same game
+// tick. The maximum damage of each hit is determined by calculating the combined max hit as normal and dividing it by
+// two. If the combined max hit is odd, one max hit is rounded up while the other is rounded down (e.g., 45 -> 22 +
+// 23)". The first is the one rounded down (inferred, as the wiki's DPS calculator has it). Torag's hammers at each
+// stage of wear, but not broken (4962).
+var twinWeaponIdSet = new Set([
+  29084, // Sulphur blades
+  29889, // Glacial temotli
+  30957, // Earthbound tecpatl
+  33243, // Infernal tecpatl
+  4747, 4958, 4959, 4960, 4961, // Torag's hammers
+]);
+function buildTwinWeaponProfile(profileInput) {
+  const formulaStages = computeFormulaStages(toFormulaStageInput(profileInput));
+  return {
+    kind: "independentMultiHit",
+    maxHit: maxHitSpecFromStages(formulaStages.maxHitStages),
+    accuracy: standardAccuracyFromStages(formulaStages.attackRollStages),
+    maximumFractions: [RATIO_HALF, { ...RATIO_HALF, rounding: "ceiling" }],
+  };
+}
 var darkBowIdSet = new Set([11235, 12765, 12766, 12767, 12768]); // Dark bow and its four painted versions
 function buildDarkBowProfile(profileInput) {
   const formulaStages = computeFormulaStages(toFormulaStageInput(profileInput));
