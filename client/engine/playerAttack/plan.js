@@ -18,7 +18,7 @@ import { applyGuaranteedHitOverrides } from "./roll.js";
 import { getSalveMagicDamageBonus } from "./profiles.js";
 function buildReadyAttackPlan(attackSetup, profile) {
   const weaknessPercent = attackSetup.elementalWeaknessPercent ?? 0;
-  const accuracyRolls = applyElementalWeaknessToAccuracy(
+  const formulaAccuracyRolls = applyElementalWeaknessToAccuracy(
     getPlayerAccuracyRolls(
       attackSetup.attacker,
       attackSetup.target,
@@ -30,6 +30,10 @@ function buildReadyAttackPlan(attackSetup, profile) {
     ),
     weaknessPercent,
   );
+  const accuracyRolls =
+    attackSetup.brimstoneRing === true
+      ? { ...formulaAccuracyRolls, brimstoneDefenceRoll: Math.floor((formulaAccuracyRolls.defenceRoll * 9) / 10) }
+      : formulaAccuracyRolls;
   const baseMaxHit = getFormulaMaxHit(
     attackSetup.attacker,
     attackSetup.formulaStyle,
@@ -437,18 +441,15 @@ function resolveAccuracySpec(accuracySpec, accuracyRolls, standardAccuracyMode) 
     case "standard":
       return {
         kind: "roll",
-        chance: hitChanceForAccuracyMode(
-          applyRatioStages(accuracyRolls.attackRoll, accuracySpec.attackRollStages ?? []),
-          accuracyRolls.defenceRoll,
-          standardAccuracyMode,
+        chance: withBrimstoneRing(accuracyRolls, (defenceRoll) =>
+          hitChanceForAccuracyMode(applyRatioStages(accuracyRolls.attackRoll, accuracySpec.attackRollStages ?? []), defenceRoll, standardAccuracyMode),
         ),
       };
     case "doubleRoll":
       return {
         kind: "roll",
-        chance: getDoubleRollHitChance(
-          applyRatioStages(accuracyRolls.attackRoll, accuracySpec.attackRollStages ?? []),
-          accuracyRolls.defenceRoll,
+        chance: withBrimstoneRing(accuracyRolls, (defenceRoll) =>
+          getDoubleRollHitChance(applyRatioStages(accuracyRolls.attackRoll, accuracySpec.attackRollStages ?? []), defenceRoll),
         ),
       };
     case "guaranteed":
@@ -458,6 +459,16 @@ function resolveAccuracySpec(accuracySpec, accuracyRolls, standardAccuracyMode) 
     default:
       return accuracySpec;
   }
+}
+// The Brimstone ring (WIKI: Brimstone ring): "Each time the player attacks using a spell or magical attack (powered
+// staves included), there is a 25% chance that the target's defensive roll will be reduced by 10% for that attack."
+// The chance to hit is then three quarters of the chance against the whole roll and a quarter of the chance against
+// nine tenths of it, rounded down (the wiki's DPS calculator's reading). ponytail: the wiki limits it to "the single
+// intended target" of a spell that hits several; here each target of such a spell has it.
+var BRIMSTONE_RING_ID = 22975;
+function withBrimstoneRing(accuracyRolls, chanceAgainst) {
+  const chance = chanceAgainst(accuracyRolls.defenceRoll);
+  return accuracyRolls.brimstoneDefenceRoll === undefined ? chance : 0.75 * chance + 0.25 * chanceAgainst(accuracyRolls.brimstoneDefenceRoll);
 }
 function hitChanceForAccuracyMode(attackRoll, defenceRoll, standardAccuracyMode) {
   const singleRollChance = getSingleRollHitChance(attackRoll, defenceRoll);
@@ -573,7 +584,10 @@ var voidGlovesIdSet = new Set([8842, 20475, 24182, 33492, 33494, 26467, 27002]);
 var voidMageHelmIdSet = new Set([11663, 20477, 24183, 33468, 33470, 26473, 27005]);
 var voidRangerHelmIdSet = new Set([11664, 20479, 24184, 33472, 33474, 26475, 27006]);
 var voidMeleeHelmIdSet = new Set([11665, 20481, 24185, 33464, 33466, 26477, 27007]);
-var strengthScaledRangedWeaponIdSet = new Set([29000, 29851]);
+// Ranged weapons whose damage is from the Strength level and the melee strength bonus: the Eclipse atlatl, and the
+// Hunter's spear ("the player's melee strength bonuses are used when determining the amount of ranged damage", WIKI:
+// Hunter's spear; the Strength level as the atlatl's, which the wiki's DPS calculator gives both).
+var strengthScaledRangedWeaponIdSet = new Set([29000, 29851, 29305]);
 var dizanasQuiverIdSet = new Set([28951, 28953, 28955, 28957, 28902, 28906]);
 function buildFormulaTarget(target) {
   const formulaStats = target.formulaStats;
@@ -776,6 +790,7 @@ function buildPlayerAttackPlan(planInput) {
           defenceStyle: planInput.defenceStyle,
         }),
     rangedDefenceType: getRangedDefenceType(planInput.player.equipment.weapon),
+    ...(planInput.formulaStyle === "magic" && planInput.player.equipment.ring === BRIMSTONE_RING_ID ? { brimstoneRing: true } : {}),
     elementalWeaknessPercent: getElementalWeaknessPercent(planInput.resources, planInput.target),
   });
   if (

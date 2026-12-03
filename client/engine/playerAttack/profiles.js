@@ -808,7 +808,8 @@ function getSlayerHelmRatio(headId, formulaStyle, weaponId) {
     return null;
   }
   const canonicalHeadId = getBaseItemId(headId);
-  if (formulaStyle.startsWith("melee_") || (undefined !== weaponId && eclipseAtlatlIdSet.has(weaponId))) {
+  // The Hunter's spear (29305) as the atlatl: its damage is melee's, and so is its Slayer helmet (plan.js).
+  if (formulaStyle.startsWith("melee_") || (undefined !== weaponId && (eclipseAtlatlIdSet.has(weaponId) || weaponId === 29305))) {
     if (slayerHelmetIdSet.has(canonicalHeadId) || slayerHelmetImbuedIdSet.has(canonicalHeadId)) {
       return SLAYER_HELM_MELEE_RATIO;
     } else {
@@ -1047,7 +1048,22 @@ function selectPlayerAttackProfile(profileInput) {
   const slayerAdjustedProfile = adjustProfileForSlayerHelm(baseProfile, canonicalInput);
   const inquisitorCrushRatio = getInquisitorCrushRatio(canonicalInput);
   const inquisitorAdjustedProfile = inquisitorCrushRatio === null ? slayerAdjustedProfile : appendProfileMultiplierStage(slayerAdjustedProfile, inquisitorCrushRatio);
-  return applyRatBoneBonus(applyChinchompaAccuracy(applyObsidianBonuses(inquisitorAdjustedProfile, canonicalInput), canonicalInput), canonicalInput);
+  return applyColossalBladeBonus(
+    applyRatBoneBonus(applyChinchompaAccuracy(applyObsidianBonuses(inquisitorAdjustedProfile, canonicalInput), canonicalInput), canonicalInput),
+    canonicalInput,
+  );
+}
+// WIKI (Colossal blade): its passive effect "increases the wielder's maximum hit against larger enemies", by twice the
+// monster's size, "at most by 10 (at a monster size of 5)"; it "does stack with the bonus granted by Black mask". A
+// blow with the blade, not a spell cast with it in hand. inferred: added after the formula's stages, as the rat bone
+// weapons' 10 is; the wiki's DPS calculator adds it before the Inquisitor's armour's share, at most a point apart.
+var COLOSSAL_BLADE_ID = 27021;
+function applyColossalBladeBonus(profile, canonicalInput) {
+  if (canonicalInput.weaponId !== COLOSSAL_BLADE_ID || canonicalInput.formulaStyle?.startsWith("melee_") !== true) {
+    return profile;
+  }
+  const sizeBonus = 2 * Math.min(Math.max(canonicalInput.targetSize ?? 1, 1), 5);
+  return { ...profile, maxHitFlatBonus: (profile.maxHitFlatBonus ?? 0) + sizeBonus };
 }
 // WIKI: the rat bone weapons (Bone mace, Bone shortbow, Bone staff) are
 // "effective against all types of rats by adding 10 damage to the player's
