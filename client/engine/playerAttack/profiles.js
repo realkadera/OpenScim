@@ -170,24 +170,28 @@ var dragonWarhammerSpecialProfile = {
     },
   },
 };
-var bandosGodswordSpecialProfile = buildBoostedSingleHitProfile(RATIO_DOUBLE, {
-  numerator: 121,
-  denominator: 100,
-});
-var armadylGodswordSpecialProfile = buildBoostedSingleHitProfile(RATIO_5_OVER_4, {
+// The godswords (WIKI: Godsword): every one's special doubles the accuracy and raises the max hit by a tenth, rounded
+// down. The Bandos godsword's Warstrike and the Armadyl godsword's The Judgement raise it again after that, by a tenth
+// and by a quarter: "first by the hidden 1.1x multiplier every godsword special possesses (rounded down to an integer),
+// then by a further" 1.1x or 1.25x (WIKI: Bandos godsword, Armadyl godsword). A max hit of 45 gives 53 and 61, where
+// one multiplication by 1.21 or 1.375 gives 54 and 61, and one of 49 gives 58 and 66 against 59 and 67.
+var GODSWORD_MAX_HIT_RATIO = {
   numerator: 11,
-  denominator: 8,
-});
+  denominator: 10,
+};
+function buildGodswordSpecialProfile(secondMaxHitRatio) {
+  const profile = buildBoostedSingleHitProfile(RATIO_DOUBLE, GODSWORD_MAX_HIT_RATIO);
+  return { ...profile, maxHit: { kind: "staged", stages: [GODSWORD_MAX_HIT_RATIO, secondMaxHitRatio] } };
+}
+var bandosGodswordSpecialProfile = buildGodswordSpecialProfile(GODSWORD_MAX_HIT_RATIO);
+var armadylGodswordSpecialProfile = buildGodswordSpecialProfile(RATIO_5_OVER_4);
 var toxicBlowpipeSpecialProfile = buildBoostedSingleHitProfile(RATIO_DOUBLE, RATIO_3_OVER_2);
 var elderMaulSpecialProfile = buildBoostedSingleHitProfile(RATIO_5_OVER_4);
 var weapon31113SpecialProfile = buildBoostedSingleHitProfile(RATIO_DOUBLE, {
   numerator: 13,
   denominator: 10,
 });
-var zamorakSaradominGodswordSpecialProfile = buildBoostedSingleHitProfile(RATIO_DOUBLE, {
-  numerator: 11,
-  denominator: 10,
-});
+var zamorakSaradominGodswordSpecialProfile = buildBoostedSingleHitProfile(RATIO_DOUBLE, GODSWORD_MAX_HIT_RATIO);
 var OSMUMTENS_FANG_ID = 26219;
 var FANG_DAMAGE_TRIM_RATIO = {
   numerator: 15,
@@ -578,8 +582,9 @@ var specialAttackProfileByWeaponId = new Map([
   [26482, accuracyBoostedSpecialProfile], // Abyssal whip (or)
   [4587, accuracyBoostedSpecialProfile], // Dragon scimitar
   [30955, arkanBladeSpecialProfile], // Arkan blade
-  [12006, defaultSingleHitProfile], // Abyssal tentacle
-  [26484, defaultSingleHitProfile], // Abyssal tentacle (or)
+  // Abyssal tentacle, Binding Tentacle: the whip's 25% more accuracy (WIKI: Special attacks, "Attack roll modifier 25%").
+  [12006, accuracyBoostedSpecialProfile],
+  [26484, accuracyBoostedSpecialProfile], // Abyssal tentacle (or)
   [1215, dragonDaggerSpecialProfile], // Dragon dagger
   [1231, dragonDaggerSpecialProfile], // Dragon dagger(p)
   [5680, dragonDaggerSpecialProfile], // Dragon dagger(p+)
