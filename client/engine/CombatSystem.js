@@ -27,6 +27,7 @@ import {
 } from "./specialAttacks.js";
 import { getWeaponCategoryDefinition } from "../data/weaponCategories.js";
 import { mitigateRondacheHit } from "./rondache.js";
+import { applyJusticiarSet, wearsJusticiarSet } from "./justiciar.js";
 import { vengeanceRebound, vengeanceOverhead, vengeanceOverheadTicks } from "./vengeance.js";
 import { monsterByNpcTypeId } from "../data/monsters.js";
 
@@ -858,6 +859,7 @@ var CombatSystem = class {
       "burn" === attack.hitsplatType || "poison" === attack.hitsplatType
         ? "timer"
         : "hit-queue",
+      attack.attackKind,
     );
     combatContext.events.setCurrentTick(worldState.tick);
     const hitAppliedEvent = {
@@ -1115,7 +1117,7 @@ var CombatSystem = class {
   applyPrayerReduction(baseDamage, attackType, activePrayer, prayerReduction) {
     return applyPrayerReduction(baseDamage, attackType, activePrayer, prayerReduction);
   }
-  applyDamage(attacker, target, baseDamage, attackType, tick, combatContext, prayerReduction, applyPoison, onKillEffect, expectedHit, judgedProtectionPrayer, damageCapAtCalculation, deathCauseStage = "hit-queue") {
+  applyDamage(attacker, target, baseDamage, attackType, tick, combatContext, prayerReduction, applyPoison, onKillEffect, expectedHit, judgedProtectionPrayer, damageCapAtCalculation, deathCauseStage = "hit-queue", attackKind = undefined) {
     const hpBefore = target.vitals.hp;
     const activePrayer = undefined !== judgedProtectionPrayer ? judgedProtectionPrayer : this.getActivePrayer(target);
     if (this.isPlayer(target) && "melee" === attackType) {
@@ -1128,11 +1130,17 @@ var CombatSystem = class {
     const cappedDamage = undefined === damageCapAtCalculation ? prayerReducedDamage : Math.min(prayerReducedDamage, damageCapAtCalculation);
     // Dinh's bulwark in Block: 20% off what an NPC deals (bulwark.js).
     const bulwarkReducedDamage = this.isNpc(attacker) && this.isPlayer(target) ? applyBulwarkBlock(target, cappedDamage, tick) : cappedDamage;
-    const shieldReducedDamage =
+    // The Justiciar set takes its share off an NPC's hit, and the Elysian's quarter goes into that share when both
+    // are worn (justiciar.js). Without the set the Elysian's reduction is as it was.
+    const elysianProc =
       bulwarkReducedDamage > 0 && this.isNpc(attacker) && this.isPlayer(target) && target.equipment.shield === 12817 // Elysian spirit shield
         ? this.random() < 0.7
-          ? Math.floor(bulwarkReducedDamage * 0.75)
-          : bulwarkReducedDamage
+        : false;
+    const justiciar = this.isNpc(attacker) && this.isPlayer(target) && attackType !== "typeless" && wearsJusticiarSet(target.equipment);
+    const shieldReducedDamage = justiciar
+      ? applyJusticiarSet(target, bulwarkReducedDamage, attackType, attackKind, elysianProc ? 0.25 : 0)
+      : elysianProc
+        ? Math.floor(bulwarkReducedDamage * 0.75)
         : bulwarkReducedDamage;
     // The Rondache's flat armour, and the charges it gives (rondache.js).
     const rondacheReducedDamage =
