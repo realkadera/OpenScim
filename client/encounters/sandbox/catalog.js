@@ -52,6 +52,7 @@ import { doomSandboxEntries } from "../doom-of-mokhaiotl/sandbox.js";
 import { yamaSandboxEntries } from "../yama/sandbox.js";
 import { araxxorSandboxEntries } from "../araxxor/sandbox.js";
 import { scurriusSandboxEntries } from "../scurrius/sandbox.js";
+import { royalTitansSandboxEntries } from "../royal-titans/sandbox.js";
 
 export const curatedNpcCatalog = [
   ...infernoSandboxEntries,
@@ -62,6 +63,7 @@ export const curatedNpcCatalog = [
   ...yamaSandboxEntries,
   ...araxxorSandboxEntries,
   ...scurriusSandboxEntries,
+  ...royalTitansSandboxEntries,
 ];
 
 // What the encounters draw that is not a monster to place, each with its
@@ -121,6 +123,8 @@ export const sandboxCatalogExclusions = {
   2044: "Zulrah, tanzanite: as above",
   2045: "the snakeling (melee) has no walk of its own in the sandbox: it hatches from Zulrah's eggs",
   2046: "the snakeling (magic): as above",
+  12596: "Branda the Fire Queen stands beside her cave's strip and then on its end, and her walls, elementals, leap and Elemental Blast are that cave's: she is fought in the Royal Titans' own fight",
+  14147: "Eldric the Ice King: as above",
 };
 
 export const sandboxNpcCatalog = curatedNpcCatalog;

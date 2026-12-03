@@ -16,6 +16,7 @@ export const combatAchievementBosses = [
   { monster: "Mad Angel", kinds: ["mad_angel"] },
   { monster: "Maggot King", kinds: ["maggot_king"] },
   { monster: "Phosani's Nightmare", kinds: ["phosanis_nightmare"] },
+  { monster: "Royal Titans", kinds: ["royal_titans"] },
   { monster: "Scurrius", kinds: ["scurrius"] },
   { monster: "Vardorvis", kinds: ["vardorvis", "vardorvis_awakened"], awakened: "vardorvis_awakened" },
   { monster: "Vorkath", kinds: ["vorkath"] },
