@@ -12,6 +12,7 @@ import { getCanonicalEquipmentId } from "../../data/equipment.js";
 import { combatSpells, getSpellDefinition, getSpellBaseExperience } from "../../data/combatSpells.js";
 import { getBaseItemId } from "../../data/itemVariants.js";
 import { getSpecialAttackDefinition, getEquippedSpecialAttackItemId } from "../../data/specialAttackDefinitions.js";
+import { getBloodragerAttackSpeed } from "../bloodMoonSet.js";
 import { RONDACHE_ID, getRondacheCharges, noteRondacheAttack } from "../rondache.js";
 var ASCENSION_CROSSBOWS_ID = 34681;
 import { getActiveSpell, getWeaponCategoryDefinition } from "../../data/weaponCategories.js";
@@ -1500,7 +1501,10 @@ function performPlayerAutoAttack(player, deps) {
     formulaStyle: formulaStyle,
     styleIndex: selectedAttackStyleIndex,
     finalStyle: finalStyle,
-    finalSpeed: finalSpeed,
+    // The Blood Moon set's Bloodrager: a tick sooner after an attack that landed, a third of the time (bloodMoonSet.js).
+    finalSpeed: isSpecialAttack
+      ? finalSpeed
+      : getBloodragerAttackSpeed(player, formulaStyle, finalSpeed, primaryOutcome.hits.filter((hit) => hit.accurate).length, random),
     resources: resources,
     conflictionAttack: conflictionAttack,
     spellId: spellId,
