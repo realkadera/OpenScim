@@ -15855,10 +15855,12 @@ var SpotAnimRenderer = class e {
         return;
       }
       const s = this.resolveFrameProgress(a, n.frameLengths);
+      // A skeletal one has no baked frames to index: the frame its poser poses.
+      const poser = this.skeletalPosers.get(a.spotAnimId);
       e.push({
         actorId: `spotanim:${t}`,
         seqId: n.seqType.id,
-        currentFrame: this.resolveFrameIndex(n, s),
+        currentFrame: poser ? poser.frameAt(s) : this.resolveFrameIndex(n, s),
         seqType: n.seqType,
         position: a.hasRenderCenter
           ? [a.renderCenter[0], a.renderCenter[1]]
