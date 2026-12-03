@@ -758,6 +758,9 @@ function selectBaseProfile(canonicalInput) {
     if (ballistaIdSet.has(canonicalInput.weaponId)) {
       return buildConcentratedShotProfile(canonicalInput);
     }
+    if (tonalzticsIdSet.has(canonicalInput.weaponId)) {
+      return buildTonalzticsProfile(canonicalInput);
+    }
     const specialAttackProfile = specialAttackProfileByWeaponId.get(canonicalInput.weaponId);
     if (undefined !== specialAttackProfile) {
       return specialAttackProfile;
@@ -795,6 +798,8 @@ function selectBaseProfile(canonicalInput) {
     }
   } else if (darkBowIdSet.has(canonicalInput.weaponId)) {
     return buildDarkBowProfile(canonicalInput);
+  } else if (tonalzticsIdSet.has(canonicalInput.weaponId)) {
+    return buildTonalzticsProfile(canonicalInput);
   } else if (canonicalInput.weaponId === ZORYAS_TOME_PROFILE_ID && (canonicalInput.zoryasFlowAttacks ?? 0) > 0) {
     return buildZoryasFlowProfile(canonicalInput, false);
   } else if (canonicalInput.weaponId === CHARGED_OBLIGATOR_ID && OBLIGATOR_THRUST_STYLE_INDICES.has(canonicalInput.attackStyleIndex ?? 0)) {
@@ -1496,6 +1501,23 @@ function buildArmadylEyeProfile(profileInput) {
 // damage on the target; enchanted bolts "cannot activate their effects". The
 // multi-combat 3x3 splash (each further target 80% of the one before) is not
 // modelled: in single-way combat it "only hit[s] one target with 20% extra damage".
+// Tonalztics of Ralos (WIKI: Tonalztics of Ralos): "it hits a target for 0-75% of the player's maximum ranged hit.
+// When charged, the weapon will hit twice, with two independent damage rolls"; uncharged, once. Division, its
+// special, "increases accuracy by 50%" on the same throw; the Defence it takes is the definition's post-hit effect
+// (specialAttackDefinitions.js). The three quarters come after the formula's own stages (inferred).
+var CHARGED_TONALZTICS_ID = 28922;
+var tonalzticsIdSet = new Set([CHARGED_TONALZTICS_ID, 28919]);
+var TONALZTICS_MAX_HIT_RATIO = { numerator: 3, denominator: 4 };
+function buildTonalzticsProfile(profileInput) {
+  const formulaStages = computeFormulaStages(toFormulaStageInput(profileInput));
+  const maxHit = { kind: "staged", stages: [...formulaStages.maxHitStages, TONALZTICS_MAX_HIT_RATIO] };
+  const accuracy = standardAccuracyFromStages(
+    profileInput.isSpecialAttack ? [...formulaStages.attackRollStages, RATIO_3_OVER_2] : formulaStages.attackRollStages,
+  );
+  return profileInput.weaponId === CHARGED_TONALZTICS_ID
+    ? { kind: "independentMultiHit", maxHit, accuracy, maximumFractions: [RATIO_ONE, RATIO_ONE] }
+    : { kind: "singleHit", maxHit, hit: { accuracy, damage: { kind: "uniformToMaxHit" } } };
+}
 var dragonCrossbowIdSet = new Set([21902]);
 var ANNIHILATE_MAX_HIT_RATIO = { numerator: 6, denominator: 5 };
 function buildAnnihilateProfile(profileInput) {

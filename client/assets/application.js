@@ -7576,6 +7576,15 @@ function xce(h2) {
   };
 }
 var VERIFIED_WEAPONS = {
+  // The charged glaive, compared with 46 Fractured Archive and Archive Guardian recordings (issue #370): 179
+  // Divisions and 9 ordinary throws, their animations, graphics, projectiles and sounds; the rules from the wiki.
+  28922: {
+    name: "Tonalztics of Ralos",
+    animation: ["OBS: 46 Fractured Archive and Archive Guardian recordings, issue #370"],
+    sound: ["OBS: 46 Fractured Archive and Archive Guardian recordings, issue #370"],
+    projectile: ["OBS: 46 Fractured Archive and Archive Guardian recordings, issue #370"],
+    special: ["OBS: 46 Fractured Archive and Archive Guardian recordings, issue #370", "WIKI: Tonalztics of Ralos"],
+  },
   13263: {
     name: "Abyssal bludgeon",
     animation: [cce],
@@ -7803,6 +7812,11 @@ function Mce(h2) {
 var CHINCHOMPA_SOUNDS_UNMODELLED = "Throw and explosion sounds not modeled.";
 var CHINCHOMPA_GRAPHICS_UNVERIFIED = "Projectile graphic unverified.";
 var WEAPON_VERIFICATION_LIMITATIONS = {
+  28922: [
+    "Charges not tracked; always charged.",
+    "The glaive's flight back to the hand is not drawn.",
+    "Division's second hit is rolled before the first's Defence drain.",
+  ],
   29000: ["Special attack unavailable."],
   24424: ["Special attack unavailable."],
   27610: [
@@ -38135,6 +38149,23 @@ function vwe(h2) {
     if (h6 === 34681 && !h7) {
       return 12648;
     }
+    // Tonalztics of Ralos, the charged glaive: OBS, 133 of the recorder's 133 throws (126 Divisions and 7 ordinary)
+    // in 46 Fractured Archive and Archive Guardian recordings (issue #370), each with 2706 on its tick and 7945
+    // when the glaive reaches its target, 38 client cycles on and 2 more for each tile between (42 at two tiles to
+    // 54 at eight). The wiki's list has sounds of the special's own; none was recorded apart from these two.
+    if (h6 === 28922 || h6 === 28919) {
+      const spellCast2 = h2.spellCast;
+      const tiles = spellCast2
+        ? getDistanceToFootprint(
+            spellCast2.sourcePosition[0],
+            spellCast2.sourcePosition[1],
+            spellCast2.targetPosition[0],
+            spellCast2.targetPosition[1],
+            spellCast2.targetSize,
+          )
+        : 2;
+      return [2706, { id: 7945, delayCycles: 38 + 2 * tiles }];
+    }
     if (Ove.has(h6)) {
       return bwe(6410, 1460, h2.spellCast, projectileTimings.tumekens_shadow);
     }
@@ -38307,6 +38338,8 @@ var coreAudioRules = {
       2695,
       2699,
       12648,
+      2706,
+      7945,
       uve,
       800,
       1352,

@@ -889,6 +889,27 @@ export const scenarios = [
     },
   },
   {
+    // Tonalztics of Ralos (WIKI: Tonalztics of Ralos): the charged glaive hits twice, each up to three quarters of the
+    // maximum ranged hit; Division, at 50%, is the same throw with half as much accuracy again, and each of its hits
+    // that lands takes an eighth of the target's Magic level off its Defence. Ordinary throws to tick 60, then
+    // Divisions, then the uncharged glaive's single hit from tick 180.
+    name: "engine/tonalztics-of-ralos",
+    kind: "yama_p3",
+    seed: 61,
+    ticks: 240,
+    mechanics: { ...dummy, infiniteSpecialAttack: true },
+    ...rangedGear,
+    equipment: { ...rangedGear.equipment, weapon: 28922 /* Tonalztics of Ralos */ },
+    supplies: {},
+    inventory: [28919 /* Tonalztics of Ralos (uncharged) */],
+    script(tick, api) {
+      if (tick === 1) (offensive(api, "Rigour"), attack(api, boss(api).id));
+      if (tick === 180) (equip(api, 0, "weapon"), attack(api, boss(api).id));
+      const wantSpecial = tick >= 60 && tick < 180;
+      if (api.player().isSpecialAttackActive !== wantSpecial) special(api);
+    },
+  },
+  {
     // Four melee specials (WIKI: each weapon's page): the dragon mace's Shatter (+25% accuracy, +50% damage, 25%), the
     // dragon sword's Wild Stab (+25% and +25%, 40%), the Saradomin sword's Saradomin's Lightning (+10% damage and
     // 1-16 more when the hit lands, 100%) and the dragon longsword's Cleave (+25% max hit, 25%). Sixty ticks each:

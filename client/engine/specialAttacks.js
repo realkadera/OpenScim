@@ -252,6 +252,7 @@ function isDamageIndependentSpecialEffect(specialEffect) {
   return (
     specialEffect.effect === "drain_attack" ||
     specialEffect.effect === "drain_highest_offensive" || // "on a successful hit" (WIKI: Dinh's bulwark)
+    specialEffect.effect === "drain_defence_by_magic" || // "upon a successful hit" (WIKI: Tonalztics of Ralos)
     "freeze" === specialEffect.effect ||
     specialEffect.effect === "weaken" ||
     specialEffect.effect === "condemn"
@@ -334,6 +335,14 @@ function applySpecialAttackEffects(attacker, target, damage, specialEffects, tic
           );
           setNpcDefenceDrain(target, (target.debuffs.defenceDrain ?? 0) + extraDefenceDrain);
         }
+        break;
+      case "drain_defence_by_magic":
+        // A share of the target's Magic level off its Defence (Division: an eighth). The Magic level is the
+        // target's own, not what a drain has left of it (inferred: the wiki says "the target's Magic level").
+        setNpcDefenceDrain(
+          target,
+          (target.debuffs.defenceDrain ?? 0) + Math.floor((target.formulaStats?.levels.magic ?? 1) / specialEffect.divisor),
+        );
         break;
       case "drain_magic": {
         // `onlyIfUndrained`: nothing while the Magic is already under its level (Seercull's Soulshot).
