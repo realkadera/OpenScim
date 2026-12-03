@@ -1236,16 +1236,37 @@ function toFormulaStageInput(profileInput) {
     demonbaneVulnerability: profileInput.demonbaneVulnerability ?? 1,
   };
 }
+// The keris and the keris partisans against kalphites and scabarites.
+// WIKI (Keris): "It deals 33% bonus damage against all kalphites and scabarites, and has a 1/51 chance of ...
+// dealing triple damage". WIKI (Keris partisan): it "retains the effects of the keris"; the partisan of breaching
+// has "an additional 33% accuracy against all Kalphites and Scabarites". WIKI (Keris partisan of amascut): "this
+// variant has a damage bonus of 15%, down from the base weapon's 33%. It retains the 1/51 chance to deal triple
+// damage". The partisan of the sun's accuracy inside the Tombs was here already. CACHE (item ids): the keris and
+// its three poisoned versions, then the partisans (plain, breaching, corruption, the sun, amascut).
+var kerisWeaponIdSet = new Set([10581, 10582, 10583, 10584, 25979, 25981, 27287, 27291, 30891]);
+function isKerisWeapon(weaponId) {
+  return weaponId !== undefined && kerisWeaponIdSet.has(weaponId);
+}
+var KERIS_PARTISAN_OF_BREACHING_ID = 25981;
+var KERIS_PARTISAN_OF_THE_SUN_ID = 27291;
+var KERIS_PARTISAN_OF_AMASCUT_ID = 30891;
 function buildStandardSingleHitProfile(profileInput) {
   const formulaStages = computeFormulaStages(toFormulaStageInput(profileInput));
-  if (profileInput.weaponId === 27291 && profileInput.formulaStyle?.startsWith("melee_")) { // Keris partisan of the sun
+  if (kerisWeaponIdSet.has(profileInput.weaponId) && profileInput.formulaStyle?.startsWith("melee_")) {
     const chitin = profileInput.targetAttributes?.includes("kalphite") || profileInput.targetAttributes?.includes("scabarite");
-    const lowHp = profileInput.isTombsOfAmascut && profileInput.targetCurrentHp < Math.floor(profileInput.targetMaxHp / 4);
+    const lowHp =
+      profileInput.weaponId === KERIS_PARTISAN_OF_THE_SUN_ID && profileInput.isTombsOfAmascut && profileInput.targetCurrentHp < Math.floor(profileInput.targetMaxHp / 4);
+    const chitinDamage = percentToRatio(profileInput.weaponId === KERIS_PARTISAN_OF_AMASCUT_ID ? 115 : 133);
+    const attackRollStages = [
+      ...formulaStages.attackRollStages,
+      ...(chitin && profileInput.weaponId === KERIS_PARTISAN_OF_BREACHING_ID ? [percentToRatio(133)] : []),
+      ...(lowHp ? [percentToRatio(125)] : []),
+    ];
     return {
       kind: "singleHit",
-      maxHit: maxHitSpecFromStages(chitin ? [...formulaStages.maxHitStages, percentToRatio(133)] : formulaStages.maxHitStages),
+      maxHit: maxHitSpecFromStages(chitin ? [...formulaStages.maxHitStages, chitinDamage] : formulaStages.maxHitStages),
       hit: {
-        accuracy: standardAccuracyFromStages(lowHp ? [...formulaStages.attackRollStages, percentToRatio(125)] : formulaStages.attackRollStages),
+        accuracy: standardAccuracyFromStages(attackRollStages),
         damage: {kind: "uniformToMaxHit"},
         ...(chitin ? {proc: {kind: "kerisCritical", chance: 1 / 51}} : {}),
       },
@@ -1663,4 +1684,4 @@ function scytheHitFractionsForTargetSize(targetSize) {
     return [RATIO_ONE, RATIO_HALF, RATIO_QUARTER];
   }
 }
-export { selectPlayerAttackProfile, isRatBoneWeapon, getSalveMagicDamageBonus };
+export { selectPlayerAttackProfile, isRatBoneWeapon, isKerisWeapon, getSalveMagicDamageBonus };

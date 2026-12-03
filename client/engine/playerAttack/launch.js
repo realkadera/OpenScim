@@ -32,7 +32,7 @@ import { ZORYAS_FLOW_ATTACK_SPEED, isZoryasTome, getZoryasFlowAttacks, getZoryas
 import { isConflictionGauntletsAttack, isSameConflictionAttack } from "./projection.js";
 import { getChinchompaAreaConfig } from "./formula.js";
 import { planPlayerAttack, summarizePrimaryHitAccuracy, rollAttackPlanOutcome } from "./planPlayerAttack.js";
-import { isRatBoneWeapon } from "./profiles.js";
+import { isRatBoneWeapon, isKerisWeapon } from "./profiles.js";
 // WIKI (Crumble Undead), its chatbox line on a target that is not undead.
 const CRUMBLE_UNDEAD_REFUSAL = "This spell only affects skeletons, zombies, ghosts and shades.";
 // The hand an Ascension crossbows shot takes on `tick` (OBS: see performPlayerAutoAttack's use).
@@ -465,6 +465,8 @@ function launchPlayerAttack(attack) {
     forcedMisses: supplementalTarget.hits.map((hit) => isAttackRejectedByEncounter(attack, supplementalTarget.target, hit)),
   }));
   const sunKerisMelee = attack.player.equipment.weapon === 27291 && attack.formulaStyle.startsWith("melee_") && !attack.isSpecialAttack; // Keris partisan of the sun
+  // Any keris or keris partisan (profiles.js, kerisWeaponIdSet): the line of its critical hit.
+  const kerisMelee = isKerisWeapon(attack.player.equipment.weapon) && attack.formulaStyle.startsWith("melee_") && !attack.isSpecialAttack;
   const onKillEffect = attack.isSpecialAttack ? attack.specialAttackDef?.onKillEffect :
     sunKerisMelee && attack.deps.encounterRules?.isTombsOfAmascut ? {sunKerisHeal:true} : undefined;
   const hpAtLaunch = attack.target.vitals.hp;
@@ -536,7 +538,7 @@ function launchPlayerAttack(attack) {
     }),
     onDamageApplied: (damageApplication) => attack.deps.onDamageApplied(damageApplication),
     onAttackStarted: () => {
-      if (sunKerisMelee && primaryLanded && primaryHit.procActivated) {
+      if (kerisMelee && primaryLanded && primaryHit.procActivated) {
         attack.deps.tickEvents.emit({
           type: "game_message",
           kind: "game",
