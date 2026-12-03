@@ -355,6 +355,15 @@ function resolveBoltProcSpec(procSpec, maxHit) {
         minimumInclusive: 0,
         maximumInclusive: Math.floor((maxHit * procSpec.maxHitPercent) / 100),
       };
+    // Verac's set (barrowsSets.js): a hit of its own in place of the accuracy roll, 1 over what it rolls.
+    case "veracHit":
+      return {
+        kind: "uniformDamage",
+        chance: procSpec.chancePercent / 100,
+        ignoresAccuracy: true,
+        minimumInclusive: procSpec.extraDamage,
+        maximumInclusive: maxHit + procSpec.extraDamage,
+      };
     case "bonusBolt":
       return {
         kind: "bonusDamage",
