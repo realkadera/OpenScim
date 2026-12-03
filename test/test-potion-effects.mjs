@@ -88,3 +88,47 @@ test("the super combat potion: +19 Attack, Strength and Defence at 99; the divin
   assert.deepEqual(refused.messages, ["You need more than 10 hitpoints to survive the power of a divine potion."]);
   assert.deepEqual((await drink([DIVINE_SUPER_COMBAT], [0], { startHp: 11 })).messages, []);
 });
+
+// WIKI (Temporary skill boost, Divine potion): the potions that only boost combat stats, at level 99.
+test("attack, strength, defence and combat potions boost 3 + 10%; the supers 5 + 15%; a magic potion 4", { skip }, async () => {
+  const levels = async (id) => { const a = await drink([id], [0]); return [a.attack, a.strength, a.defence, a.ranged, a.magic, a.slot0]; };
+  assert.deepEqual(await levels(2428), [111, 99, 99, 99, 99, 121]);
+  assert.deepEqual(await levels(113), [99, 111, 99, 99, 99, 115]);
+  assert.deepEqual(await levels(2432), [99, 99, 111, 99, 99, 133]);
+  assert.deepEqual(await levels(9739), [111, 111, 99, 99, 99, 9741]);
+  assert.deepEqual(await levels(2436), [118, 99, 99, 99, 99, 145]);
+  assert.deepEqual(await levels(2440), [99, 118, 99, 99, 99, 157]);
+  assert.deepEqual(await levels(2442), [99, 99, 118, 99, 99, 163]);
+  assert.deepEqual(await levels(3040), [99, 99, 99, 99, 103, 3042]);
+  assert.deepEqual(await levels(22449), [99, 99, 118, 99, 103, 22452]);
+  assert.deepEqual((await levels(125)).slice(0, 5), [111, 99, 99, 99, 99], "the last dose");
+});
+test("the divine ones boost the same, take 10 Hitpoints and are refused at 10", { skip }, async () => {
+  const after = async (id, options) => { const a = await drink([id], [0], options); return [a.hp, a.attack, a.strength, a.defence, a.ranged, a.magic]; };
+  assert.deepEqual(await after(23697), [89, 118, 99, 99, 99, 99]);
+  assert.deepEqual(await after(23709), [89, 99, 118, 99, 99, 99]);
+  assert.deepEqual(await after(23721), [89, 99, 99, 118, 99, 99]);
+  assert.deepEqual(await after(23745), [89, 99, 99, 99, 99, 103]);
+  assert.deepEqual(await after(24635), [89, 99, 99, 118, 112, 99]);
+  assert.deepEqual(await after(24623), [89, 99, 99, 118, 99, 103]);
+  const refused = await drink([23697], [0], { startHp: 10 });
+  assert.deepEqual([refused.hp, refused.attack, refused.slot0, refused.messages], [10, 99, 23697, ["You need more than 10 hitpoints to survive the power of a divine potion."]]);
+});
+test("the Chambers of Xeric's elder, twisted and kodai potions: 4 + 10%, 5 + 13% and 6 + 16%, their vial gone with the last dose", { skip }, async () => {
+  const levels = async (id) => { const a = await drink([id], [0]); return [a.attack, a.strength, a.defence, a.ranged, a.magic]; };
+  assert.deepEqual(await levels(20916), [112, 112, 112, 99, 99]);
+  assert.deepEqual(await levels(20920), [116, 116, 116, 99, 99]);
+  assert.deepEqual(await levels(20924), [120, 120, 120, 99, 99]);
+  assert.deepEqual(await levels(20928), [99, 99, 99, 112, 99]);
+  assert.deepEqual(await levels(20932), [99, 99, 99, 116, 99]);
+  assert.deepEqual(await levels(20936), [99, 99, 99, 120, 99]);
+  assert.deepEqual(await levels(20940), [99, 99, 99, 99, 112]);
+  assert.deepEqual(await levels(20944), [99, 99, 99, 99, 116]);
+  assert.deepEqual(await levels(20948), [99, 99, 99, 99, 120]);
+  assert.equal((await drink([20921], [0])).slot0, undefined);
+});
+test("the ancient brew: +6 Magic, 11 Prayer up to 103, -11 Attack, Strength and Defence at 99", { skip }, async () => {
+  const after = await drink([26340], [0], { points: 99 });
+  assert.deepEqual([after.magic, after.points, after.attack, after.strength, after.defence, after.slot0], [105, 103, 88, 88, 88, 26342]);
+  assert.equal((await drink([26340], [0], { points: 50 })).points, 61);
+});

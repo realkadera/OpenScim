@@ -57,6 +57,52 @@ test("the anglerfish heals 22 at 99 Hitpoints and overheals to 121 at most", { s
   assert.equal(await hpAfter([ANGLER], [0], 99), 121);
   assert.equal(await hpAfter([ANGLER], [0], 110), 121);
 });
+// WIKI (Food/All food): what a plain food heals. Every one of the engine's table, as the engine has it and through a
+// fight for some; never over the player's Hitpoints level.
+test("each plain food heals what its table says, in one bite, and is gone", { skip }, async () => {
+  const { loadEnvironment } = await import("../tools/determinism/harness.mjs");
+  await loadEnvironment();
+  const { consumableDefinitionByItemId } = await import("../client/engine/consumables.js");
+  const wiki = { 385: 20, 391: 22, 397: 21, 379: 12, 373: 14, 365: 13, 361: 10, 329: 9, 333: 7, 7946: 16, 11936: 22, 7060: 22, 315: 3, 2309: 5 };
+  for (const [id, heal] of Object.entries(wiki)) {
+    assert.deepEqual(consumableDefinitionByItemId[id], { track: "food", delayTicks: 3, consume: { type: "remove" }, effects: [{ op: "heal", amount: heal }] }, id);
+  }
+  assert.equal(await hpAfter([385], [0], 20), 40);
+  assert.equal(await hpAfter([391], [0], 90), 99);
+  assert.equal(await hpAfter([7060, 3144], [0, 1], 20), 60);
+});
+test("stew leaves its bowl; a halibut goes with other food; a yellowfin restores run energy; a t-bone steak boosts Strength by 2", { skip }, async () => {
+  const STEW = 2003, BOWL = 1923, HALIBUT = 32336, YELLOWFIN = 32328, STEAK = 33109, SHARK = 385;
+  let player;
+  const eat = async (inventory, slots, before = () => {}) => {
+    await runScenario({ name: "food-more", kind: "yama_p3", seed: 3, ticks: 4, startHp: 20, mechanics: quiet, inventory,
+      script(tick, api) { if (tick === 1) before(api.player()); if (tick === 3) for (const slot of slots) api.act({ type: "itemAction", inventoryIndex: slot, option: "default" }); } },
+      { onTick(tick, engine) { if (tick === 3) player = engine.player(); } });
+    return player;
+  };
+  assert.deepEqual([(await eat([STEW], [0])).vitals.hp, player.inventory[0]?.id], [31, BOWL]);
+  assert.equal((await eat([SHARK, HALIBUT], [0, 1])).vitals.hp, 60);
+  assert.equal((await eat([HALIBUT, SHARK], [0, 1])).vitals.hp, 40, "combo food first blocks the food, as a karambwan");
+  const run = await eat([YELLOWFIN], [0], (p) => { p.runEnergy = { ...p.runEnergy, energy: 1000 }; });
+  const rested = (await eat([SHARK], [0], (p) => { p.runEnergy = { ...p.runEnergy, energy: 1000 }; })).runEnergy.energy;
+  assert.deepEqual([run.vitals.hp, run.runEnergy.energy - rested], [39, 2000], "20% of 10000, over what a shark leaves");
+  assert.deepEqual([(await eat([STEAK], [0])).vitals.hp, player.stats.strength.current], [29, 101]);
+});
+test("a hunter meat heals at once and again 7 ticks on, as the moonlight antelope", { skip }, async () => {
+  const hp = {};
+  await runScenario({ name: "food-meat", kind: "yama_p3", seed: 3, ticks: 12, startHp: 20, mechanics: quiet, inventory: [29140],
+    script(tick, api) { if (tick === 3) api.act({ type: "itemAction", inventoryIndex: 0, option: "default" }); } },
+    { onTick(tick, engine) { hp[tick] = engine.player().vitals.hp; } });
+  assert.deepEqual([hp[3], hp[9], hp[10]], [32, 32, 41]);
+});
+// WIKI (Monkfish): heals 16, never over the player's Hitpoints level; ordinary food, so a karambwan goes with it.
+test("the monkfish heals 16, to 99 at most, and a karambwan after it on the tick", { skip }, async () => {
+  const MONKFISH = 7946;
+  assert.equal(await hpAfter([MONKFISH], [0], 20), 36);
+  assert.equal(await hpAfter([MONKFISH], [0], 90), 99);
+  assert.equal(await hpAfter([MONKFISH, KARAMBWAN], [0, 1], 20), 54);
+  assert.equal(await hpAfter([MONKFISH, ANGLER], [0, 1], 20), 36);
+});
 test("food, a brew and a karambwan on one tick; a karambwan first blocks the food", { skip }, async () => {
   assert.equal(await hpAfter([ANGLER, BREW, KARAMBWAN], [0, 1, 2], 20), 20 + 22 + 16 + 18);
   assert.equal(await hpAfter([KARAMBWAN, ANGLER], [0, 1], 20), 38);
