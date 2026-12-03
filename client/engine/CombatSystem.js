@@ -28,6 +28,7 @@ import {
 import { getWeaponCategoryDefinition } from "../data/weaponCategories.js";
 import { mitigateRondacheHit } from "./rondache.js";
 import { vengeanceRebound, vengeanceOverhead, vengeanceOverheadTicks } from "./vengeance.js";
+import { rollDharokRecoil } from "./barrowsSets.js";
 import { monsterByNpcTypeId } from "../data/monsters.js";
 
 // WIKI (Category:Monsters immune to recoil): a monster the ring of recoil's and Vengeance's rebounds do not hurt, by
@@ -907,6 +908,22 @@ var CombatSystem = class {
         undefined,
         "fixed",
       );
+    }
+    // Dharok's set with the amulet of the damned (barrowsSets.js): a quarter of such hits send 15% back.
+    if (appliedDamage.effectiveDamage > 0 && this.isNpc(attacker) && this.isPlayer(target) && attacker.alive && !isImmuneToRecoil(attacker)) {
+      const dharokRecoil = rollDharokRecoil(target, appliedDamage.effectiveDamage, this.random);
+      if (dharokRecoil > 0) {
+        this.applyHit(
+          worldState,
+          target,
+          attacker,
+          { style: "typeless", attackKind: "typeless", rolledDamage: dharokRecoil, accuracySucceeded: true, impactDelayTicks: 0 },
+          combatContext,
+          undefined,
+          undefined,
+          "fixed",
+        );
+      }
     }
     // Vengeance (vengeance.js): the first hit of an NPC's that deals damage uses it up, and 75% goes back.
     if (

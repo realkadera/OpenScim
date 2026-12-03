@@ -1,6 +1,16 @@
 import { getCanonicalEquipmentId, getEquipmentDefinition } from "../../data/equipment.js";
 import { getBaseItemId } from "../../data/itemVariants.js";
 import { variantArrowsByItemId } from "../ammunition.js";
+import {
+  wearsVeracSet,
+  VERAC_EFFECT_CHANCE_PERCENT,
+  VERAC_EXTRA_DAMAGE,
+  wearsDamnedKarilSet,
+  wearsDamnedAhrimSet,
+  DAMNED_EFFECT_CHANCE_PERCENT,
+  KARIL_SECOND_HIT_FRACTION,
+  AHRIM_DAMAGE_RATIO,
+} from "../barrowsSets.js";
 import { hasSpecialAttack, getSpecialAttackDefinition } from "../../data/specialAttackDefinitions.js";
 import {
   ECLIPSE_SPECIAL_FORMULA_GAP,
@@ -1047,7 +1057,51 @@ function selectPlayerAttackProfile(profileInput) {
   const slayerAdjustedProfile = adjustProfileForSlayerHelm(baseProfile, canonicalInput);
   const inquisitorCrushRatio = getInquisitorCrushRatio(canonicalInput);
   const inquisitorAdjustedProfile = inquisitorCrushRatio === null ? slayerAdjustedProfile : appendProfileMultiplierStage(slayerAdjustedProfile, inquisitorCrushRatio);
-  return applyRatBoneBonus(applyChinchompaAccuracy(applyObsidianBonuses(inquisitorAdjustedProfile, canonicalInput), canonicalInput), canonicalInput);
+  return applyDamnedSets(
+    applyVeracSet(applyRatBoneBonus(applyChinchompaAccuracy(applyObsidianBonuses(inquisitorAdjustedProfile, canonicalInput), canonicalInput), canonicalInput), profileInput),
+    profileInput,
+  );
+}
+// Karil's and Ahrim's sets with the amulet of the damned (barrowsSets.js). `profileInput` as given: a degraded
+// crossbow or staff is an item of its own.
+function applyDamnedSets(profile, profileInput) {
+  if (profile === null || profile.kind !== "singleHit" || profileInput.isSpecialAttack) {
+    return profile;
+  }
+  const worn = {
+    head: profileInput.headId,
+    weapon: profileInput.weaponId,
+    body: profileInput.bodyId,
+    legs: profileInput.legsId,
+    amulet: profileInput.amuletId,
+  };
+  if (profileInput.formulaStyle === "ranged" && wearsDamnedKarilSet(worn)) {
+    const { hit, ...rest } = profile;
+    return {
+      ...rest,
+      kind: "priorDamageHits",
+      first: hit,
+      followUps: [{ referenceHitIndex: 0, fraction: KARIL_SECOND_HIT_FRACTION, chancePercent: DAMNED_EFFECT_CHANCE_PERCENT }],
+    };
+  }
+  if (profileInput.formulaStyle === "magic" && profile.hit.proc === undefined && wearsDamnedAhrimSet(worn)) {
+    return { ...profile, hit: { ...profile.hit, proc: { kind: "damageRatio", chance: DAMNED_EFFECT_CHANCE_PERCENT / 100, ...AHRIM_DAMAGE_RATIO } } };
+  }
+  return profile;
+}
+// Verac's set (barrowsSets.js): a quarter of its melee attacks are a hit that makes no accuracy roll. `profileInput`
+// as given: a degraded flail is an item of its own.
+function applyVeracSet(profile, profileInput) {
+  if (
+    profile === null ||
+    profile.kind !== "singleHit" ||
+    profile.hit.proc !== undefined ||
+    !profileInput.formulaStyle?.startsWith("melee_") ||
+    !wearsVeracSet({ head: profileInput.headId, weapon: profileInput.weaponId, body: profileInput.bodyId, legs: profileInput.legsId })
+  ) {
+    return profile;
+  }
+  return { ...profile, hit: { ...profile.hit, proc: { kind: "veracHit", chancePercent: VERAC_EFFECT_CHANCE_PERCENT, extraDamage: VERAC_EXTRA_DAMAGE } } };
 }
 // WIKI: the rat bone weapons (Bone mace, Bone shortbow, Bone staff) are
 // "effective against all types of rats by adding 10 damage to the player's

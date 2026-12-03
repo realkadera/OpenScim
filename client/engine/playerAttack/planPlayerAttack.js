@@ -182,6 +182,7 @@ function rollAttackPlanOutcome(attackPlan, random, primaryHitAccuracy) {
     hits: planRoll.hits.map((rolledHit) => ({
       damage: rolledHit.rolledDamage,
       accurate: rolledHit.gatePassed && rolledHit.accuracySucceeded,
+      ...(rolledHit.omitted === true ? { omitted: true } : {}),
       style: rolledHit.style,
       attackKind: rolledHit.attackKind,
       impactDelayTicks: rolledHit.impactDelayTicks,

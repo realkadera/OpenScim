@@ -355,6 +355,15 @@ function resolveBoltProcSpec(procSpec, maxHit) {
         minimumInclusive: 0,
         maximumInclusive: Math.floor((maxHit * procSpec.maxHitPercent) / 100),
       };
+    // Verac's set (barrowsSets.js): a hit of its own in place of the accuracy roll, 1 over what it rolls.
+    case "veracHit":
+      return {
+        kind: "uniformDamage",
+        chance: procSpec.chancePercent / 100,
+        ignoresAccuracy: true,
+        minimumInclusive: procSpec.extraDamage,
+        maximumInclusive: maxHit + procSpec.extraDamage,
+      };
     case "bonusBolt":
       return {
         kind: "bonusDamage",
@@ -409,6 +418,9 @@ function buildPriorDamageFollowUpHit(followUp, attackContext) {
     gate: {
       kind: "ifPriorAccurate",
       priorHitIndex: followUp.referenceHitIndex,
+      // A follow-up that comes only some of the time (Karil's set with the amulet of the damned): when it does
+      // not come there is no hit at all, not a miss.
+      ...(followUp.chancePercent === undefined ? {} : { chance: followUp.chancePercent / 100 }),
     },
     accuracy: {
       kind: "guaranteed",

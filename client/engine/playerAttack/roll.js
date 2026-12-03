@@ -1,4 +1,4 @@
-import { resolveBranchedSplatDamage, sumOutcomeWeights, projectPlayerAttack } from "./projection.js";
+import { resolveBranchedSplatDamage, sumOutcomeWeights, projectPlayerAttack, getRatioProcRatio, isRatioProc } from "./projection.js";
 function withMinimumDamage(damageSpec, hitMinimumDamage) {
   return "bySelectedBranch" === damageSpec.kind
     ? {
@@ -241,12 +241,13 @@ function pickWeightedIndex(weights, randomRoll) {
   }
   return weights.length - 1;
 }
-function isHitGatePassed(gate, priorHits) {
+function isHitGatePassed(gate, priorHits, random) {
   switch (gate.kind) {
     case "always":
       return true;
     case "ifPriorAccurate":
-      return requireResolvedPriorHit(priorHits, gate.priorHitIndex).accuracySucceeded;
+      // The gate's own chance is rolled only when the earlier hit landed.
+      return requireResolvedPriorHit(priorHits, gate.priorHitIndex).accuracySucceeded && (gate.chance === undefined || random() < gate.chance);
     case "ifPriorInaccurate":
       return !requireResolvedPriorHit(priorHits, gate.priorHitIndex).accuracySucceeded;
     default:
@@ -273,9 +274,11 @@ function rollAccuracySpec(accuracySpec, priorHits, random) {
   }
 }
 function resolvePlannedHitRoll(rollContext) {
-  const gatePassed = isHitGatePassed(rollContext.plannedHit.gate, rollContext.priorHits);
+  const gatePassed = isHitGatePassed(rollContext.plannedHit.gate, rollContext.priorHits, rollContext.random);
   const priorDamage = rollContext.priorHits.map((priorHit) => priorHit.rolledDamage);
   const resolvedHitBase = {
+    // A hit behind a gate with a chance of its own that did not open is no hit at all (launch.js leaves it out).
+    ...(!gatePassed && rollContext.plannedHit.gate.chance !== undefined ? { omitted: true } : {}),
     planIndex: rollContext.planIndex,
     style: rollContext.plannedHit.style,
     attackKind: rollContext.plannedHit.attackKind,
@@ -298,7 +301,7 @@ function resolvePlannedHitRoll(rollContext) {
   let accuracySucceeded;
   // Whether the hit itself was accurate, apart from the effect.
   let hitAccurate;
-  if (plannedProc === undefined || plannedProc.kind === "kerisCritical") {
+  if (plannedProc === undefined || isRatioProc(plannedProc)) {
     procActivated = plannedProc !== undefined && rollContext.random() < plannedProc.chance;
     accuracySucceeded = gatePassed && rollAccuracy();
     hitAccurate = accuracySucceeded;
@@ -317,7 +320,6 @@ function resolvePlannedHitRoll(rollContext) {
     hitAccurate = procActivated && plannedProc.kind !== "bonusDamage" ? true : rollAccuracy();
     accuracySucceeded = hitAccurate || procActivated;
   }
-  const kerisCritical = procActivated && plannedProc.kind === "kerisCritical";
   function rollProcDamage(proc, random) {
     if (undefined === proc) {
       throw new TypeError("Expected an activated hit proc");
@@ -326,7 +328,12 @@ function resolvePlannedHitRoll(rollContext) {
       case "fixedDamage":
         return proc.damage;
       case "kerisCritical":
-        return 3 * rollDamageSpec(rollContext.plannedHit.damage, priorDamage, rollContext.random, rollContext.selectedBranch);
+      case "damageRatio": {
+        const ratio = getRatioProcRatio(proc);
+        return Math.floor(
+          (rollDamageSpec(rollContext.plannedHit.damage, priorDamage, rollContext.random, rollContext.selectedBranch) * ratio.numerator) / ratio.denominator,
+        );
+      }
       case "bonusDamage":
         // The bonus goes on the hit as rolled: on nothing when it missed (WIKI: Opal bolts (e), Pearl bolts (e)).
         return (

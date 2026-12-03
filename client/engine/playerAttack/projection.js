@@ -1,5 +1,13 @@
 import { getEquipmentDefinition } from "../../data/equipment.js";
 import { getWeaponCategoryOrUnarmed } from "../../data/weaponCategories.js";
+// An effect that multiplies the hit as rolled, the accuracy roll made as ever: the keris's triple damage, and a
+// `damageRatio` (Ahrim's set with the amulet of the damned), whose product is rounded down.
+function isRatioProc(proc) {
+  return proc.kind === "kerisCritical" || proc.kind === "damageRatio";
+}
+function getRatioProcRatio(proc) {
+  return proc.kind === "kerisCritical" ? { numerator: 3, denominator: 1 } : { numerator: proc.numerator, denominator: proc.denominator };
+}
 function isConflictionGauntletsAttack(attackSetup) {
   if (31106 !== attackSetup.equipment.hands) { // Confliction gauntlets
     return false;
@@ -383,15 +391,25 @@ function projectPlannedHitOverBranches(projectionStep) {
           },
     );
   };
-  for (const branch of projectionStep.branches) {
-    if (!isHitGatePassedForPriorAccuracy(projectionStep.hit.gate, branch.priorAccuracy)) {
-      recordOutcome(branch, {
+  for (const wholeBranch of projectionStep.branches) {
+    if (!isHitGatePassedForPriorAccuracy(projectionStep.hit.gate, wholeBranch.priorAccuracy)) {
+      recordOutcome(wholeBranch, {
         accuracySucceeded: false,
         rolledDamage: 0,
-        probability: branch.probability,
+        probability: wholeBranch.probability,
       });
       continue;
     }
+    // A gate with a chance of its own (roll.js isHitGatePassed): the share of the branch it stays shut for.
+    const gateChance = projectionStep.hit.gate.chance ?? 1;
+    if (gateChance < 1) {
+      recordOutcome(wholeBranch, {
+        accuracySucceeded: false,
+        rolledDamage: 0,
+        probability: wholeBranch.probability * (1 - gateChance),
+      });
+    }
+    const branch = gateChance < 1 ? { ...wholeBranch, probability: wholeBranch.probability * gateChance } : wholeBranch;
     gateProbability += branch.probability;
     if (projectionStep.hit.accuracy.kind === "whenDamagePositive") {
       forEachDamageOutcome(projectionStep.hit.damage, branch.priorDamage, branch.selectedBranch, (rolledDamage, damageProbability) => {
@@ -406,7 +424,7 @@ function projectPlannedHitOverBranches(projectionStep) {
     const boltProc = projectionStep.hit.proc;
     if (
       boltProc !== undefined &&
-      boltProc.kind !== "kerisCritical" &&
+      !isRatioProc(boltProc) &&
       (boltProc.guaranteed || boltProc.ignoresAccuracy === false || boltProc.kind === "bonusDamage")
     ) {
       // The same cases as roll.js resolvePlannedHitRoll.
@@ -452,7 +470,8 @@ function projectPlannedHitOverBranches(projectionStep) {
       continue;
     }
     const procChance = projectionStep.hit.proc?.chance ?? 0;
-    const kerisCritical = projectionStep.hit.proc?.kind === "kerisCritical";
+    const kerisCritical = projectionStep.hit.proc !== undefined && isRatioProc(projectionStep.hit.proc);
+    const criticalRatio = kerisCritical ? getRatioProcRatio(projectionStep.hit.proc) : undefined;
     if (!kerisCritical && projectionStep.hit.proc !== undefined && procChance > 0) {
       forEachProcDamageOutcome(projectionStep.hit.proc, (procDamage, damageProbability) => {
         recordOutcome(branch, {
@@ -474,7 +493,7 @@ function projectPlannedHitOverBranches(projectionStep) {
       forEachDamageOutcome(projectionStep.hit.damage, branch.priorDamage, branch.selectedBranch, (rolledDamage, damageProbability) => {
         if (kerisCritical) recordOutcome(branch, {
           accuracySucceeded: true,
-          rolledDamage: 3 * rolledDamage,
+          rolledDamage: Math.floor((rolledDamage * criticalRatio.numerator) / criticalRatio.denominator),
           probability: branch.probability * procChance * accuracyChance * damageProbability,
         });
         recordOutcome(branch, {
@@ -558,7 +577,7 @@ function throwUnhandledProjectionValue(unhandledValue) {
     "Unhandled player attack projection value: " + JSON.stringify(unhandledValue),
   );
 }
-export {
+export { getRatioProcRatio, isRatioProc,
   isConflictionGauntletsAttack,
   isSameConflictionAttack,
   resolveBranchedSplatDamage,
