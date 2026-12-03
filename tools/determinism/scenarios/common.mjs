@@ -25,7 +25,7 @@ export const item = {
   ancestralHat: 21018, ancestralTop: 21021, ancestralBottom: 21024, occultNecklace: 12002,
   tormentedBracelet: 19544, eternalBoots: 13235, imbuedSaradominCape: 21791,
   // supplies
-  saradominBrew: 6685, superRestore: 3024, anglerfish: 13441, karambwan: 3144, shark: 385 /* not edible in this engine */,
+  saradominBrew: 6685, superRestore: 3024, anglerfish: 13441, karambwan: 3144, shark: 385,
   superCombat: 12695, divineSuperCombat: 23685, rangingPotion: 2444, staminaPotion: 12625, prayerPotion: 2434,
 };
 

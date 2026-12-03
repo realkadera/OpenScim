@@ -115,7 +115,7 @@ const gearStages = [
 ];
 
 const consumables = [
-  7510 /* Dwarven rock cake */, 385 /* Shark: the engine has no entry for it, nothing happens */, 3144 /* Cooked karambwan */, 13441 /* Anglerfish */, 29143 /* Cooked moonlight antelope */,
+  7510 /* Dwarven rock cake */, 385 /* Shark */, 3144 /* Cooked karambwan */, 13441 /* Anglerfish */, 29143 /* Cooked moonlight antelope */,
   6685 /* Saradomin brew(4) */, 3024 /* Super restore(4) */, 2434 /* Prayer potion(4) */, 2444 /* Ranging potion(4) */,
   12695 /* Super combat potion(4) */, 23685 /* Divine super combat potion(4) */, 23733 /* Divine ranging potion(4) */,
   22461 /* Bastion potion(4) */, 27629 /* Forgotten brew(4) */, 27641 /* Saturated heart */, 12625 /* Stamina potion(4) */,
@@ -284,7 +284,7 @@ function movementWithoutArena(engineModule, objTypeLoader, registry, controlsOf,
  */
 function prayerProjection(engineModule, objTypeLoader) {
   const level = (max) => ({ current: max, max });
-  const held = [item.prayerPotion, item.saradominBrew, item.superRestore, item.shark, item.prayerPotion];
+  const held = [item.prayerPotion, item.saradominBrew, item.superRestore, item.dragonArrow /* not a consumable */, item.prayerPotion];
   const inventory = engineModule.createEmptyInventory();
   held.forEach((id, slot) => (inventory[slot] = { id }));
   const engine = engineModule.createSimulationEngine({

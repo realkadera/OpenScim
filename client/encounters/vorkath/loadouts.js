@@ -4,7 +4,7 @@
 // mid-level account brings.
 //
 // What differs from the guide, and why:
-// - Its food is "sharks or better". Sharks are not edible in the client: anglerfish.
+// - Its food is "sharks or better": anglerfish.
 // - Its three prayer potions are super restores, which it allows ("3-4 super restores or prayer potions").
 // - Its heavy bonesack does nothing in a simulator: one more food.
 // - Ranged: the Ascension crossbows are two-handed, so there is no dragonfire ward: pray Protect from Magic, with the

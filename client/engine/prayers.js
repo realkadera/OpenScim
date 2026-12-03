@@ -223,6 +223,13 @@ var PRAYER_RESTORE_FORMULAS = {
     enhancedPercent: 0.1,
     flat: 2,
   },
+  // WIKI (Zamorak brew): "Prayer restore is calculated with" floor(Prayer level / 10). No more with a holy wrench
+  // (inferred: the wiki names none).
+  zamorak_brew: {
+    basePercent: 0.1,
+    enhancedPercent: 0.1,
+    flat: 0,
+  },
   // WIKI (Revitalisation (+)): "11 + 30% of the player's base level" per dose, of its drained stats and prayer. No
   // more with a holy wrench (inferred: the wiki names none).
   revitalisation_plus: {
