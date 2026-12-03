@@ -245,6 +245,10 @@ var VENOM_VARP_THRESHOLD = 1000000;
 // antidote++ keeps venom off for 18 to 36 seconds and an anti-venom+ for 216:
 // their values (-40 and -50) up to -39.
 var VENOM_IMMUNITY_THRESHOLD = -38;
+// The Serpentine helm, and its Tanzanite and Magma recolours (WIKI: Serpentine helm): "When charged and equipped,
+// the helmet grants immunity to venom and poison. Equipping it does not cure existing venom or poison effects."
+// The uncharged helms (12929, 13196, 13198) give none.
+var serpentineHelmIdSet = new Set([12931, 13197, 13199]);
 function decaySoulreaperStacks(soulreaper, tick) {
   if (undefined === soulreaper || tick < soulreaper.decayTick) {
     return soulreaper;
@@ -5145,6 +5149,9 @@ var SimulationEngine = class {
   // venom hit came 6 ticks later, on the immunity's 30-tick beat).
   applyPoisonToPlayer(poisonSeverity) {
     const player = this.player();
+    if (player.equipment.head !== undefined && serpentineHelmIdSet.has(player.equipment.head)) {
+      return;
+    }
     const poisonVarp = player.poisonState.poisonVarp;
     if (poisonVarp >= VENOM_VARP_THRESHOLD) {
       return;
