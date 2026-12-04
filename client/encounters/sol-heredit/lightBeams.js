@@ -268,11 +268,13 @@ var LightBeamRuntime = class {
       return [];
     }
     this.hitTick = null;
+    // OBS (Roe's osrs-boss-simulator, docs/bosses/sol.md 7: 50 recorded beam
+    // hits, every one 65 to 75). Relentless adds to the most (WIKI).
     const maxHit = 75 + relentlessMaxHitBonuses[damageOptions.relentless];
-    const rollDamage = () => 40 + Math.floor(damageOptions.random() * (maxHit - 40 + 1));
+    const minHit = 65;
     return [
       {
-        baseDamage: Math.max(rollDamage(), rollDamage()),
+        baseDamage: minHit + Math.floor(damageOptions.random() * (maxHit - minHit + 1)),
         attackType: "typeless",
         source: "SolLightBeam",
         playerPosition: [...playerPos],
