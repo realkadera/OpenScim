@@ -30,6 +30,8 @@ export const combatAchievementBosses = [
   { monster: "Yama", kinds: ["yama_p3", "yama_p3_forfeit_breath", "yama_p3_glyphic", "yama_p3_sensory", "yama_p3_divine", "yama_p3_bloodied"], shared: false },
   { monster: "Fortis Colosseum", kinds: ["colosseum"], shared: false },
   { monster: "Fortis Colosseum", kinds: ["sol_heredit"], shared: false },
+  // TzTok-Jad's wave (63) of the Fight Caves on its own: its tasks ask for the whole cave.
+  { monster: "TzTok-Jad", kinds: ["fight_caves_jad"], shared: false },
 ];
 
 /** The boss of an encounter kind, or null. */

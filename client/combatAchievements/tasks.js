@@ -1,6 +1,6 @@
 // The combat achievement tasks of the bosses client/combatAchievements/bosses.js names (WIKI: Combat
 // Achievements/All tasks, its `combat_achievement` bucket), written by tools/fetch-combat-achievements.mjs from
-// tools/combat-achievements/tasks.json, which has every task: do not edit by hand. 157 of 655 tasks.
+// tools/combat-achievements/tasks.json, which has every task: do not edit by hand. 167 of 655 tasks.
 export const combatAchievementTasks = [
   {"gameId":98,"name":"Corrupted Gauntlet Veteran","monster":"Corrupted Hunllef","description":"Complete the Corrupted Gauntlet 5 times.","tier":"elite","type":"Kill Count"},
   {"gameId":99,"name":"Corrupted Gauntlet Master","monster":"Corrupted Hunllef","description":"Complete the Corrupted Gauntlet 10 times.","tier":"master","type":"Kill Count"},
@@ -25,6 +25,16 @@ export const combatAchievementTasks = [
   {"gameId":144,"name":"Alchemical Speed-Chaser","monster":"Alchemical Hydra","description":"Kill the Alchemical Hydra in less than 1 minute 45 seconds.","tier":"master","type":"Speed"},
   {"gameId":145,"name":"Alchemical Speed-Runner","monster":"Alchemical Hydra","description":"Kill the Alchemical Hydra in less than 1 minute 20 seconds.","tier":"grandmaster","type":"Speed"},
   {"gameId":146,"name":"Working Overtime","monster":"Alchemical Hydra","description":"Kill the Alchemical Hydra 15 times without leaving the room.","tier":"master","type":"Stamina"},
+  {"gameId":147,"name":"Fight Caves Veteran","monster":"TzTok-Jad","description":"Complete the Fight Caves once.","tier":"elite","type":"Kill Count"},
+  {"gameId":148,"name":"Fight Caves Master","monster":"TzTok-Jad","description":"Complete the Fight Caves 5 times.","tier":"master","type":"Kill Count"},
+  {"gameId":149,"name":"A Near Miss!","monster":"TzTok-Jad","description":"Complete the Fight Caves after surviving a hit from TzTok-Jad without praying.","tier":"elite","type":"Mechanical"},
+  {"gameId":150,"name":"Denying the Healers","monster":"TzTok-Jad","description":"Complete the Fight caves without letting any of the Yt-MejKot heal.","tier":"master","type":"Mechanical"},
+  {"gameId":151,"name":"Denying the Healers II","monster":"TzTok-Jad","description":"Complete the Fight Caves without TzTok-Jad being healed by a Yt-HurKot.","tier":"grandmaster","type":"Mechanical"},
+  {"gameId":152,"name":"You Didn't Say Anything About a Bat","monster":"TzTok-Jad","description":"Complete the Fight Caves without being attacked by a Tz-Kih.","tier":"master","type":"Mechanical"},
+  {"gameId":153,"name":"Facing Jad Head-on","monster":"TzTok-Jad","description":"Complete the Fight Caves with only melee.","tier":"elite","type":"Restriction"},
+  {"gameId":154,"name":"No Time for a Drink","monster":"TzTok-Jad","description":"Complete the Fight Caves without losing any prayer points.","tier":"grandmaster","type":"Restriction"},
+  {"gameId":155,"name":"Fight Caves Speed-Chaser","monster":"TzTok-Jad","description":"Complete the Fight Caves in less than 30 minutes.","tier":"master","type":"Speed"},
+  {"gameId":156,"name":"Fight Caves Speed-Runner","monster":"TzTok-Jad","description":"Complete the Fight Caves in less than 26 minutes and 30 seconds.","tier":"grandmaster","type":"Speed"},
   {"gameId":268,"name":"Vorkath Veteran","monster":"Vorkath","description":"Kill Vorkath 50 times.","tier":"elite","type":"Kill Count"},
   {"gameId":269,"name":"Vorkath Master","monster":"Vorkath","description":"Kill Vorkath 100 times.","tier":"master","type":"Kill Count"},
   {"gameId":270,"name":"The Walk","monster":"Vorkath","description":"Hit Vorkath 12 times during the acid special without getting hit by his rapid fire or the acid pools.","tier":"master","type":"Mechanical"},

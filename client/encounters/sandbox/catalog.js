@@ -52,6 +52,7 @@ import { doomSandboxEntries } from "../doom-of-mokhaiotl/sandbox.js";
 import { yamaSandboxEntries } from "../yama/sandbox.js";
 import { araxxorSandboxEntries } from "../araxxor/sandbox.js";
 import { scurriusSandboxEntries } from "../scurrius/sandbox.js";
+import { fightCavesJadSandboxEntries } from "../fight-caves-jad/sandbox.js";
 
 export const curatedNpcCatalog = [
   ...infernoSandboxEntries,
@@ -62,6 +63,7 @@ export const curatedNpcCatalog = [
   ...yamaSandboxEntries,
   ...araxxorSandboxEntries,
   ...scurriusSandboxEntries,
+  ...fightCavesJadSandboxEntries,
 ];
 
 // What the encounters draw that is not a monster to place, each with its
