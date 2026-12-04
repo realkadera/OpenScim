@@ -211,10 +211,6 @@ const pauseAfterRoar = (volley) => (volley.interval > 1 ? 5 : 6);
 const firstAttackTicks = 4; // OBS: the first orb 4 ticks after it surfaces
 const pathfinderTicks = 3; // OBS, OBS 11/25 (3 of 3): it appears 3 ticks after the enrage's rocks fall,
 const pathfinderWalkTicks = 3; // OBS, OBS 11/25: and takes its first step 3 ticks after that, then one a tick.
-// WIKI: a 5 x 5, 7 x 7 awakened. OBS 11/25: awakened too, orbs met with the
-// right prayer went through it 3 tiles from its middle (2 of 2) and never
-// closer (24 of 24).
-const auraRadius = 2;
 const rockTicks = 7; // OBS: a roar's rock lands 7 ticks after it (1,151 of 1,151)
 const fallingDelayCycles = 50; // OBS
 // The rocks' graphics (one model, 49264) have a shadow and dust drawn flat at
@@ -322,6 +318,10 @@ export const versions = {
     enrageFirstAttackTicks: 5,
     enrageRockTicks: (wave) => (wave === 0 ? 8 : 10),
     pathfinderClear: 0, // OBS: a rock on the middle of a corner keeps the pathfinder from it, one beside it does not
+    // The pathfinder's aura, tiles from its middle. WIKI: a 5 x 5. OBS kills: with
+    // the right prayer, orbs went through outside a 5 x 5 (133 of 137) a little
+    // better than a 7 x 7 (131).
+    auraRadius: 2,
     rockSpread: [[0, 0]],
     // OBS kills: loose rocks with every roar's and every enraged wave's rocks, 9 to
     // 35, 20 on average (5,040 in 252), of 320 tiles.
@@ -357,6 +357,10 @@ export const versions = {
     enrageFirstAttackTicks: 6,
     enrageRockTicks: (wave) => (wave === 0 ? 8 : 10),
     pathfinderClear: 2, // OBS 11/25: past a corner with rocks 2 tiles from its middle, to one with none nearer than 3 (3 of 3)
+    // WIKI: a 7 x 7 awakened. OBS 11/25, 11/26: with the right prayer, orbs went
+    // through outside a 5 x 5 and a 7 x 7 alike (42 of 45 each); of the two 3
+    // tiles from its middle, one was blocked and one went through. The wiki decides.
+    auraRadius: 3,
     rockSpread: [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]], // WIKI, OBS 11/25: a plus, but for its tiles that are not open (7 of 8; the eighth left out one a loose rock landed on that tick)
     // OBS 11/25: 14 to 27 loose rocks a wave (8 waves of the enrage, 149), of 320
     // tiles. At its other roars too (WIKI: "cause debris to fall around the arena").
@@ -668,7 +672,7 @@ class LeviathanEncounter {
       // August 2023). OBS 11/25: as the pathfinder stands after this tick's step,
       // the player before theirs.
       const middle = this.enraged ? this.pathfinderMiddleNext(ctx) : null;
-      const pierces = middle !== null && chebyshev(middle, ctx.playerPos) > auraRadius;
+      const pierces = middle !== null && chebyshev(middle, ctx.playerPos) > this.version.auraRadius;
       // OBS 11/25: its impact is drawn on a player it hurts alone (12 of 12; none of
       // 57 that a prayer met). One whose roll misses too (inferred: none did).
       if (pierces || target.activePrayer !== prayerAgainst[style])
@@ -1049,7 +1053,7 @@ class LeviathanEncounter {
   }
   inAura(world, at) {
     const middle = this.pathfinderCentre(world);
-    return middle !== null && chebyshev(middle, at) <= auraRadius;
+    return middle !== null && chebyshev(middle, at) <= this.version.auraRadius;
   }
 
   // --- the tornado -----------------------------------------------------
