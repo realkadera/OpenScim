@@ -30,6 +30,8 @@ export const combatAchievementBosses = [
   { monster: "Yama", kinds: ["yama_p3", "yama_p3_forfeit_breath", "yama_p3_glyphic", "yama_p3_sensory", "yama_p3_divine", "yama_p3_bloodied"], shared: false },
   { monster: "Fortis Colosseum", kinds: ["colosseum"], shared: false },
   { monster: "Fortis Colosseum", kinds: ["sol_heredit"], shared: false },
+  // The Chambers of Xeric's last room, the Great Olm, solo: its tasks about the Olm are its own judges'.
+  { monster: "Chambers of Xeric", kinds: ["great_olm"], shared: false },
 ];
 
 /** The boss of an encounter kind, or null. */
