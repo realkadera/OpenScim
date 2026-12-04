@@ -204,9 +204,11 @@ export const versions = {
     axeDamage: [24, 35],
     risingTendrilHits: false, // OBS
     bleedDamage: 3, // OBS
-    // The WIKI's top is 25; the two spikes logged did 24 and 25 (OBS). 20 as the
+    // The WIKI's top is 25; the two spikes logged did 24 and 25 (OBS). OBS
+    // (Roe's osrs-boss-simulator, docs/bosses/vardorvis.md 5.2: an official
+    // world, seven kills): 22, 24, 25, 26 and 26, so the top is 26. 20 as the
     // floor is the user's choice, until more are logged.
-    spikeDamage: [20, 25],
+    spikeDamage: [20, 26],
     strangleWindowTicks: 5, // WIKI
     strangleDamage: [15, 25], // WIKI "~25"; RSPSApp rolls 60% of it to all of it: inferred
     // WIKI: one dart above 500 hitpoints, two above 130, three below.
