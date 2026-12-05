@@ -35,8 +35,27 @@ const firstAttackTick = readyTicks + 2; // inferred: preserve the tsps two-tick 
 const attacksPerStyle = 4; // WIKI: standard, prayer-disable, and tornado attacks count
 const tornadoInterval = 56; // inferred from Near-Reality-derived tsps controller
 const tornadoLifetime = 20; // WIKI
-const tornadoSummonDelay = 2; // inferred: wind-up before NPCs appear; live frame/tick offset unverified
+const tornadoSummonDelay = 3; // OBS: 18 of 18 summons, the tornadoes appear three ticks after the summon animation
 const tornadoCounts = [2, 3, 4]; // WIKI: corrupted tiers by HP thirds
+// OBS: 58 of 58 tornadoes rose in a 4 x 4 corner of the floor, each of a summon in a corner of its own.
+const tornadoCorners = [[0, 0], [8, 0], [0, 8], [8, 8]];
+// One tornado step, from its tile toward the tile the player stood on at the end
+// of the last tick (moveNpc runs before the player steps). OBS: 1141 of 1141
+// recorded steps of two kills: one tile along the straight line to that tile,
+// rounding the offset of the shorter axis; an offset of exactly half a tile rounds
+// down when the step goes east or south, up when it goes west or north. No step
+// on the player's tile.
+export function tornadoStep(from, to) {
+  const dx = to[0] - from[0], dy = to[1] - from[1];
+  if (!dx && !dy) return null;
+  const alongX = Math.abs(dx) >= Math.abs(dy);
+  const [major, minor] = alongX ? [dx, dy] : [dy, dx];
+  const twice = 2 * Math.abs(minor), span = Math.abs(major);
+  const roundsDown = alongX ? dx > 0 : dy < 0;
+  const lean = twice > span ? Math.sign(minor) : twice < span ? 0
+    : roundsDown ? Math.min(0, Math.sign(minor)) : Math.max(0, Math.sign(minor));
+  return alongX ? [from[0] + Math.sign(dx), from[1] + lean] : [from[0] + lean, from[1] + Math.sign(dy)];
+}
 const unprayedMaxHits = [68, 55, 45, 35]; // WIKI
 const prayedDamageRatios = [0.24, 0.24, 0.23, 0.23]; // inferred: WIKI prayed maxima are 16/13/10/8
 const tornadoDamage = [[15, 30], [15, 25], [10, 20], [7, 15]]; // WIKI
@@ -126,9 +145,8 @@ export class CorruptedHunllefEncounter {
       if (context.tick >= this.tornadoes.get(npc.id).expiresAt) return [];
       const player = context.world.getPlayer();
       if (!player?.alive) return [];
-      const next = [npc.position[0] + Math.sign(player.position[0] - npc.position[0]),
-        npc.position[1] + Math.sign(player.position[1] - npc.position[1])];
-      return sameTile(next, npc.position) ? [] : [{ npcId: npc.id, path: [next] }]; // inferred: one diagonal-capable step, no clipping
+      const next = tornadoStep(npc.position, player.position); // OBS: walks through Hunllef and other tornadoes
+      return next ? [{ npcId: npc.id, path: [next] }] : [];
     }
     if (npc.id !== bossId || !npc.alive) return [];
     if (context.tick < this.nextPursuitTick) return [];
@@ -224,9 +242,14 @@ export class CorruptedHunllefEncounter {
   summonTornadoes(context, player) {
     const boss = context.world.getNpc(bossId);
     const count = tornadoCounts[floorPhase(boss.vitals.hp, boss.vitals.maxHp)];
-    for (let i = 0; i < count; i++) {
+    const corners = [...tornadoCorners];
+    for (let i = corners.length - 1; i > 0; i--) { // seeded shuffle: each tornado its own corner
+      const j = Math.floor(this.random() * (i + 1));
+      [corners[i], corners[j]] = [corners[j], corners[i]];
+    }
+    for (const [cornerX, cornerY] of corners.slice(0, count)) {
       let position;
-      do { position = [arena.minX + Math.floor(this.random() * 12), arena.minY + Math.floor(this.random() * 12)]; }
+      do { position = [arena.minX + cornerX + Math.floor(this.random() * 4), arena.minY + cornerY + Math.floor(this.random() * 4)]; }
       while (sameTile(position, player.position)); // inferred from tsps: only the player's exact tile is excluded
       const id = `hunllef-tornado-${this.nextTornadoId++}`;
       context.spawnNpc({ id, kind: "npc", role: "hazard", npcTypeId: tornadoNpcTypeId, archetypeId: kind,

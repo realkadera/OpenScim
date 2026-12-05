@@ -93,14 +93,15 @@ test("a protected bow hit has zero applied max, zero HP loss, and no damage XP",
 test("final phase summons four tornadoes that expire after twenty ticks", async () => {
   const counts = new Map();
   const positions = new Map();
-  await runScenario(practice(71, 89, { corruptedHunllefStartPhase: "low" }), { onTick(tick, engine) {
+  await runScenario(practice(71, 90, { corruptedHunllefStartPhase: "low" }), { onTick(tick, engine) {
     const tornadoes = engine.worldState.getNpcs().filter(npc => npc.id.startsWith("hunllef-tornado-"));
-    if ([65, 66, 67, 68, 87, 88].includes(tick)) counts.set(tick, tornadoes.length);
-    if (tick === 68 || tick === 69) positions.set(tick, tornadoes.map(npc => [...npc.position]));
+    if ([66, 67, 68, 69, 88, 89].includes(tick)) counts.set(tick, tornadoes.length);
+    if (tick === 69 || tick === 70) positions.set(tick, tornadoes.map(npc => [...npc.position]));
   } });
-  assert.deepEqual([...counts], [[65, 0], [66, 0], [67, 0], [68, 4], [87, 4], [88, 0]]);
-  assert.ok(positions.get(69).some(([x, y], index) =>
-    x !== positions.get(68)[index][0] || y !== positions.get(68)[index][1]),
+  // OBS: the summon animation at 66, the tornadoes three ticks later.
+  assert.deepEqual([...counts], [[66, 0], [67, 0], [68, 0], [69, 4], [88, 4], [89, 0]]);
+  assert.ok(positions.get(70).some(([x, y], index) =>
+    x !== positions.get(69)[index][0] || y !== positions.get(69)[index][1]),
   "tornadoes wait through the spawn tick before their first chase step");
 });
 
@@ -159,4 +160,33 @@ test("the special Magic projectile disables all active prayers on impact", async
   } });
   assert.equal(launched, true);
   assert.equal(disabled, true);
+});
+
+test("a tornado steps along the straight line to the player's last tile, as recorded", async () => {
+  const { tornadoStep } = await import("../client/encounters/corrupted-hunllef/encounter.js");
+  // OBS: steps of the two recorded kills, arena-local: [from, player's tile a tick earlier, to].
+  const recorded = [
+    [[8, 9], [2, 6], [7, 9]], // a half tile west: stays on its row (rounds up)
+    [[7, 9], [2, 6], [6, 8]],
+    [[0, 9], [2, 5], [0, 8]], // a half tile south: stays on its column (rounds down)
+    [[4, 4], [7, 0], [5, 3]],
+    [[7, 2], [11, 0], [8, 1]], // a half tile east: rounds down
+    [[1, 7], [2, 5], [1, 6]],
+    [[10, 1], [11, 4], [10, 2]],
+    [[0, 2], [2, 4], [1, 3]],
+    [[9, 7], [11, 8], [10, 7]],
+    [[3, 6], [2, 8], [3, 7]], // a half tile north: rounds up
+  ];
+  for (const [from, target, to] of recorded) assert.deepEqual(tornadoStep(from, target), to, `${from} toward ${target}`);
+  assert.equal(tornadoStep([4, 4], [4, 4]), null);
+});
+
+test("each tornado of a summon rises in a corner of its own", async () => {
+  const corners = [];
+  await runScenario(practice(71, 70, { corruptedHunllefStartPhase: "low" }), { onTick(tick, engine) {
+    const tornadoes = engine.worldState.getNpcs().filter(npc => npc.id.startsWith("hunllef-tornado-"));
+    if (tornadoes.length && !corners.length) corners.push(...tornadoes.map(({ position: [x, y] }) =>
+      `${x - 50 < 4 ? "west" : x - 50 >= 8 ? "east" : "middle"}-${y - 50 < 4 ? "south" : y - 50 >= 8 ? "north" : "middle"}`));
+  } });
+  assert.deepEqual(corners.sort(), ["east-north", "east-south", "west-north", "west-south"]);
 });
