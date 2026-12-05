@@ -95,7 +95,7 @@ function shuffle(items, random) {
   }
   return shuffled;
 }
-const inTurnOrder = (spawns) => [...spawns].sort((spawn, otherSpawn) => turnOrder.indexOf(spawn.kind) - turnOrder.indexOf(otherSpawn.kind));
+export const inTurnOrder = (spawns) => [...spawns].sort((spawn, otherSpawn) => turnOrder.indexOf(spawn.kind) - turnOrder.indexOf(otherSpawn.kind));
 function isNearSpawnPoint(spawnPoint, tile) {
   return Math.max(Math.abs(spawnPoint[0] - tile[0]), Math.abs(spawnPoint[1] - tile[1])) <= spawnPointExclusionDistance;
 }
