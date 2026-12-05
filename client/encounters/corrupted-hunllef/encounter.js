@@ -182,15 +182,21 @@ export class CorruptedHunllefEncounter {
       const style = attack.style;
       if (!protectionStyles.includes(style)) return damage;
       if (attack.protectedByNpcPrayer) return 0; // inferred: launch-time verdict keeps damage and XP aligned
-      // tsps controller: an off-protection hit counts even when it rolls zero.
-      if (++this.offProtectionHits === 6) {
-        this.protection = style;
-        this.offProtectionHits = 0;
-        target.overheadPrayers = [style];
-        target.npcTypeId = protectionForms[style];
-      }
       return damage;
     } };
+  }
+  // OBS: 33 of 33 recorded swaps came on the tick the sixth attack of another style was
+  // launched, before it landed; that attack is not protected. tsps: a miss counts too.
+  onPlayerAttackStarted(attack, context) {
+    const style = attack.attackType;
+    if (attack.targetId !== bossId || !protectionStyles.includes(style) || style === this.protection) return;
+    if (++this.offProtectionHits < 6) return;
+    const boss = context.world.getNpc(bossId);
+    if (!boss?.alive) return;
+    this.protection = style;
+    this.offProtectionHits = 0;
+    boss.overheadPrayers = [style];
+    boss.npcTypeId = protectionForms[style];
   }
   processNpcTick(npc, context) {
     const result = { environmentalDamages: [], npcAttacks: [] };

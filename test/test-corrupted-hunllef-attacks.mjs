@@ -212,3 +212,19 @@ test("each tornado of a summon rises in a corner of its own", async () => {
   } });
   assert.deepEqual(corners.sort(), ["east-north", "east-south", "west-north", "west-south"]);
 });
+
+test("Hunllef swaps its prayer as the sixth attack of another style is launched", async () => {
+  const launches = [];
+  let opened;
+  let swappedAt;
+  const scenario = { ...practice(1, 60), start: [55, 52], equipment: { weapon: 23854 },
+    script(tick, api) { if (tick === 1) api.act({ type: "attackTarget", targetId: "corrupted-hunllef" }); } };
+  await runScenario(scenario, { onTick(tick, engine) {
+    opened ??= engine.encounter.protection;
+    if (engine.getLastTickEvents().some(event => event.type === "attack_started" && event.targetId === "corrupted-hunllef")) launches.push(tick);
+    if (swappedAt === undefined && engine.encounter.protection === "magic") swappedAt = tick;
+  } });
+  assert.equal(opened, "range", "seed 1 opens on Protect from Missiles");
+  assert.ok(launches.length >= 6);
+  assert.equal(swappedAt, launches[5], "OBS: on the sixth cast's launch, not its landing");
+});
