@@ -26,6 +26,7 @@ test("scene resolves its render config and the encounter's audio layer", () => {
   const presentation = corruptedHunllefPresentation(Scene);
   const scene = presentation.sceneBuilder({ encounterRenderConfig: { ...presentation.renderConfig, mapOffset: [40, 40] } });
   assert.deepEqual(scene.config.mapOffset, [40, 40]);
+  scene.controller.consumeEvents([{ type: "inferno_visual", eventId: 1, animations: [] }]); // the renderer calls it every frame
   const { rules } = presentation.audio;
   assert.deepEqual(rules.inferno_visual.resolve({ hunllefSounds: [{ id: 6994 }, { id: 1315, range: 16, position: [56, 56] }] }),
     { kind: "play", sound: [{ id: 6994, delayCycles: 0, channel: "sfx" },

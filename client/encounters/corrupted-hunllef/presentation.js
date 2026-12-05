@@ -61,6 +61,7 @@ const weaponVisuals = Object.fromEntries([0, 1, 2].flatMap(offset => [
   [23852 + offset, staffVisual], [23855 + offset, bowVisual], // TABLE: corrupted weapon IDs by tier
 ]));
 const floorScene = () => ({
+  consumeEvents() {}, // the renderer hands every controller the tick's events; the sounds are audio.js's
   update({ state }) {
     return (state.encounter.state.floor ?? []).map(({ x, y, state: floorState }) => {
       const id = `hunllef-floor-${x}-${y}`;
