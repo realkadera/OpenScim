@@ -23,6 +23,15 @@ export const mapSquare = { x: 30, y: 88 }; // CACHE: template chunks (246,710) a
 // tsps controller: combat floor begins two tiles into the 16 x 16 room.
 export const arena = { minX: 50, maxX: 61, minY: 50, maxY: 61 };
 export const bossStart = [56, 57]; // supplied arena-local (6,7), 5 x 5 footprint
+// OBS: before the player comes in, Hunllef wanders the room, so a kill starts with it on any tile
+// its footprint fits (south-west corner 0 to 7 each way); never on the player (inferred).
+// Drawn from its own generator, so that setting up the run again gives the same tile.
+export function rollBossStart(seed, playerTile) {
+  const random = createSeededRandom((seed ^ 0x5eed) >>> 0);
+  const covers = ([x, y]) => playerTile && playerTile[0] >= x && playerTile[0] < x + 5 && playerTile[1] >= y && playerTile[1] < y + 5;
+  const tiles = Array.from({ length: 64 }, (_, i) => [arena.minX + i % 8, arena.minY + Math.floor(i / 8)]).filter(tile => !covers(tile));
+  return tiles[Math.floor(random() * tiles.length)];
+}
 const playerStart = [55, 52]; // user-specified practice spawn on a final-phase-safe tile
 const readyTicks = 4; // inferred simulator grace after the countdown: 2.4 seconds to prepare
 const firstPatternTick = readyTicks + 7; // OBS: 2 of 2 kills, seven ticks after the player steps onto the floor
@@ -98,6 +107,7 @@ const armourTier = player => {
 };
 const rollBetween = (random, [min, max]) => min + Math.floor(random() * (max - min + 1));
 export const startPhaseKey = "corruptedHunllefStartPhase";
+export const randomStartKey = "corruptedHunllefRandomStart";
 export const prayerTileMarkersKey = "corruptedHunllefPrayerTileOutline";
 export const tornadoTileMarkerColorKey = "corruptedHunllefTornadoTileMarkerColor";
 export const prayerTileMarkerColorKeys = { range: "corruptedHunllefRangeTileColor", magic: "corruptedHunllefMagicTileColor", melee: "corruptedHunllefMeleeTileColor" };
@@ -123,6 +133,7 @@ export class CorruptedHunllefEncounter {
     this.nextPatternTick = firstPatternTick;
     this.lastPattern = null;
     this.startPhase = 0;
+    this.bossStart = [...bossStart];
     this.nextPursuitTick = readyTicks;
     this.attackStyle = "range"; // WIKI: always opens with Ranged, independent of starting HP
     this.countedAttacks = 0;
@@ -138,12 +149,21 @@ export class CorruptedHunllefEncounter {
     this.nextTornadoId = 0;
   }
   getSeeds() { return { encounterSeed: this.seed }; }
-  getDefaultMechanicsConfig() { return { infiniteHealth: true, [startPhaseKey]: "full", [prayerTileMarkersKey]: false,
+  getDefaultMechanicsConfig() { return { infiniteHealth: true, [startPhaseKey]: "full", [randomStartKey]: true, [prayerTileMarkersKey]: false,
     [tornadoTileMarkerColorKey]: "#ffffff", [prayerTileMarkerColorKeys.range]: "#00ff00",
     [prayerTileMarkerColorKeys.magic]: "#0000ff", [prayerTileMarkerColorKeys.melee]: "#ff0000" }; } // staging practice
   configureRunStart(mechanics, context) {
     this.startPhase = startPhases.find(({ value }) => value === mechanics[startPhaseKey])?.phase ?? 0;
     const player = context?.world?.getPlayer();
+    this.bossStart = mechanics[randomStartKey] === false ? [...bossStart] : rollBossStart(this.seed, player?.position);
+    const boss = context?.world?.getNpc(bossId);
+    if (boss) { // the setup changed after the run was built: tick 0, before anything moved
+      context.world.occupancy.remove(boss);
+      boss.position = [...this.bossStart];
+      boss.previousPosition = [...this.bossStart];
+      boss.history.set(0, [...this.bossStart]);
+      context.world.occupancy.add(boss);
+    }
     if (player) {
       player.activePrayer = Prayer.ProtectRange; // inferred simulator convenience: Hunllef always opens Ranged
       player.prayerState.activePrayers = [Prayer.ProtectRange];
@@ -158,7 +178,7 @@ export class CorruptedHunllefEncounter {
   createNpcs() {
     const hp = getMonsterHitpoints(npcTypeId); // TABLE
     return [{ id: bossId, kind: "npc", role: "boss", npcTypeId: protectionForms[this.protection], archetypeId: kind,
-      size: 5, alive: true, position: [...bossStart], previousPosition: [...bossStart], facing: 0, history: new Map(),
+      size: 5, alive: true, position: [...this.bossStart], previousPosition: [...this.bossStart], facing: 0, history: new Map(),
       overheadPrayers: [this.protection],
       vitals: { hp: hpAtPhase(hp, this.startPhase), maxHp: hp }, formulaStats: structuredClone(getMonsterFormulaStats(npcTypeId)),
       combat: { attackSpeed: attackInterval, attackRange: bossAttackRange, attackStyle: "range", nextActionTick: 0,
@@ -429,12 +449,14 @@ export const corruptedHunllefDefinition = { kind, factory: () => new CorruptedHu
   // Its own judges of its combat achievements (client/combatAchievements/tracker.js).
   combatAchievements: corruptedHunllefCombatAchievements,
   victory: { title: "VICTORY", narrative: "CORRUPTED HUNLLEF DEFEATED", accent: "blood" },
-}, controls: { defaultMechanicsConfig: { infiniteHealth: true, [startPhaseKey]: "full", [prayerTileMarkersKey]: false,
+}, controls: { defaultMechanicsConfig: { infiniteHealth: true, [startPhaseKey]: "full", [randomStartKey]: true, [prayerTileMarkersKey]: false,
     [tornadoTileMarkerColorKey]: "#ffffff", [prayerTileMarkerColorKeys.range]: "#00ff00",
     [prayerTileMarkerColorKeys.magic]: "#0000ff", [prayerTileMarkerColorKeys.melee]: "#ff0000" },
   mechanicsToggles: [
     { key: startPhaseKey, label: "Starting boss health", setup: true,
       choices: startPhases.map(({ value, label }) => ({ value, label })) },
+    { key: randomStartKey, label: "Random boss starting tile", setup: true,
+      info: "Hunllef starts anywhere in the room, as it does in the game. Off, it always starts in the north-east." },
     { key: prayerTileMarkersKey, label: "Outline tile by protection prayer", section: "Tile indicators", setup: true,
       info: "Draw a colored outline around Hunllef's true tile footprint according to its protection prayer." },
     { key: prayerTileMarkerColorKeys.magic, label: "Mage", type: "color", groupLabel: "Protect from", section: "Tile indicators", setup: true, dependsOn: prayerTileMarkersKey },

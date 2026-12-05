@@ -91,7 +91,7 @@ test("tornadoes come every 10 to 14 attacks and never as the fourth of a style",
 test("the projectile lands, and hits, by the distance from Hunllef's footprint", async () => {
   const flights = new Map();
   for (const start of [[55, 52], [56, 55], [56, 56]]) { // five, two and one tiles from the footprint at (56, 57)
-    await runScenario({ ...practice(71, 8), start }, { onTick(tick, engine) {
+    await runScenario({ ...practice(71, 8, { corruptedHunllefRandomStart: false }), start }, { onTick(tick, engine) {
       const projectile = engine.getLastTickEvents().find(event => event.type === "inferno_visual" && event.projectiles?.length)?.projectiles[0];
       const pending = engine.worldState.pendingHits?.find(hit => hit.targetId === "player");
       if (projectile) flights.set(start.join(","), [projectile.startDelayCycles, projectile.endDelayCycles, pending?.impactTick - tick]);

@@ -3,12 +3,13 @@ import { test } from "node:test";
 import { loadEnvironment } from "../tools/determinism/harness.mjs";
 await loadEnvironment(); // the client uses web-root imports resolved by the harness loader
 const [{ setArenaConfig }, { CorruptedHunllefEncounter, corruptedHunllefDefinition, startPhaseKey,
-  prayerTileMarkersKey, prayerTileMarkerColorKeys, tornadoTileMarkerColorKey }, { floorPatterns },
-  { corruptedHunllefPresentation, finalPhaseSafeTiles, withFinalPhaseSafeMarkers }] = await Promise.all([
+  prayerTileMarkersKey, prayerTileMarkerColorKeys, tornadoTileMarkerColorKey, randomStartKey, rollBossStart, bossStart }, { floorPatterns },
+  { corruptedHunllefPresentation, finalPhaseSafeTiles, withFinalPhaseSafeMarkers }, { runScenario }] = await Promise.all([
   import("../client/engine/arena.js"),
   import("../client/encounters/corrupted-hunllef/encounter.js"),
   import("../client/encounters/corrupted-hunllef/floorPatterns.js"),
   import("../client/encounters/corrupted-hunllef/presentation.js"),
+  import("../tools/determinism/harness.mjs"),
 ]);
 
 function fixture(hp = 1000) {
@@ -108,6 +109,46 @@ test("starting health choices load the matching floor phase", () => {
     assert.equal(boss.vitals.hp, hp);
     assert.equal(encounter.getSnapshot({ world: { getNpc: () => boss } }).state.phase, phase);
   }
+});
+
+test("Hunllef starts on a random tile of the room, the same one for the same seed", () => {
+  const starts = new Set();
+  for (let seed = 1; seed <= 200; seed++) {
+    const [x, y] = rollBossStart(seed, [55, 52]);
+    assert.ok(x >= 50 && x <= 57 && y >= 50 && y <= 57, "OBS: its footprint inside the room");
+    assert.ok(!(55 >= x && 55 < x + 5 && 52 >= y && 52 < y + 5), "never on the player");
+    assert.deepEqual(rollBossStart(seed, [55, 52]), [x, y]);
+    starts.add(`${x},${y}`);
+  }
+  assert.ok(starts.size > 30);
+  const fixed = new CorruptedHunllefEncounter();
+  fixed.reset({ encounterSeed: 9 });
+  fixed.configureRunStart({ [randomStartKey]: false });
+  const boss = fixed.createNpcs()[0];
+  assert.deepEqual(boss.position, bossStart, "off, the old fixed tile");
+  boss.history.set(0, boss.position);
+  const occupancy = [];
+  const world = { getPlayer: () => null, getNpc: () => boss,
+    occupancy: { remove: () => occupancy.push("out"), add: (npc) => occupancy.push([...npc.position]) } };
+  fixed.configureRunStart({ [randomStartKey]: true }, { world });
+  assert.deepEqual(boss.position, rollBossStart(9, undefined), "turned on in the setup, it moves there");
+  assert.deepEqual([boss.previousPosition, boss.history.get(0)], [boss.position, boss.position]);
+  assert.deepEqual(occupancy, ["out", boss.position]);
+  const toggle = corruptedHunllefDefinition.controls.mechanicsToggles.find(({ key }) => key === randomStartKey);
+  assert.equal(toggle.label, "Random boss starting tile");
+  assert.equal(corruptedHunllefDefinition.controls.defaultMechanicsConfig[randomStartKey], true);
+});
+
+test("the boss is on its rolled tile from the first tick of a run", async () => {
+  let first;
+  let seed;
+  await runScenario({ name: "hunllef-start-test", kind: "corrupted_hunllef", seed: 12, ticks: 1,
+    mechanics: { infiniteHealth: true }, script() {} }, { onTick(tick, engine) {
+    first ??= [...engine.worldState.actors.get("corrupted-hunllef").position];
+    seed = engine.encounter.getSeeds().encounterSeed;
+  } });
+  assert.deepEqual(first, rollBossStart(seed, [55, 52]));
+  assert.notDeepEqual(first, bossStart, "this seed's tile is not the fixed one");
 });
 
 test("practice starts the player on the requested safe tile", () => {
