@@ -44,6 +44,7 @@ export const encounterCatalog = {
   doom_of_mokhaiotl: { category: "boss", aliases: ["doom", "delve", "mokhaiotl", "delves"] },
   scurrius: { category: "boss", aliases: ["rat", "rat king", "varrock sewers", "giant rat"] },
   maggot_king: { category: "boss", aliases: ["maggot"] },
+  xarpus: { category: "boss", aliases: ["theatre of blood", "tob", "exhumes", "xarp"] },
   mad_angel: { category: "boss", aliases: ["angel", "golem", "ardeaglais", "wyrmscraig", "fallen from grace"] },
   vorkath: { category: "boss", aliases: ["vork", "dragon", "zombified spawn", "dragon slayer ii", "ungael"] },
   zulrah: { category: "boss", aliases: ["zulrah", "snake", "profit snake", "tanzanite", "magma"] },
