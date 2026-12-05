@@ -44759,6 +44759,10 @@ var UIOverlayRenderer = class e {
       magic_range: "/assets/ui/overhead_magic_missiles.png",
       melee_range: "/assets/ui/overhead_melee_missiles.png",
       magic_melee: "/assets/ui/overhead_melee_magic.png",
+      // The Ancient Curses an NPC shows (CACHE: sprite 440, frames 11, 15 and 16).
+      soulSplit: "/assets/ui/overhead_soul_split.png",
+      deflectMelee: "/assets/ui/overhead_deflect_melee.png",
+      deflectRange: "/assets/ui/overhead_deflect_missiles.png",
     };
     const h = e.OSRS_HEALTHBAR_HEIGHT;
     for (const l of n) {
