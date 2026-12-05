@@ -10,7 +10,7 @@ const weaponSets = [
 export const scenarios = [
   {
     name: "corrupted-hunllef/pursuit-into-range", kind: "corrupted_hunllef",
-    seed: 71, ticks: 12, start: [50, 50], mechanics: { infiniteHealth: true },
+    seed: 71, ticks: 12, start: [50, 50], mechanics: { infiniteHealth: true, corruptedHunllefRandomStart: false },
     script() {},
   },
   ...["middle", "low"].map((startPhase) => ({
@@ -21,7 +21,7 @@ export const scenarios = [
   {
     name: "corrupted-hunllef/halberd-one-tile-gap", kind: "corrupted_hunllef",
     seed: 71, ticks: 50, start: [56, 55], equipment: { weapon: 23851 },
-    mechanics: { infiniteHealth: true },
+    mechanics: { infiniteHealth: true, corruptedHunllefRandomStart: false },
     script(tick, api) { if (tick === 1) attack(api, "corrupted-hunllef"); },
   },
   ...weaponSets.flatMap(({ name, ids }) => ids.map((weapon, tier) => ({
