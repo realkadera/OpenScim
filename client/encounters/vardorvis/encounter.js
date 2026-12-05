@@ -101,9 +101,6 @@ const headChance = 32 / 49; // OBS, four fights
 const headFlightTicks = 3; // OBS
 const headPrayerDrain = 10; // WIKI, OBS
 const headDisableTicks = 3; // WIKI, OBS
-// OBS: the first darts at F+31 and F+41, then 32, 32, 36 and 42 ticks apart.
-// The chance is RSPSApp's, fitted to its recordings: inferred.
-const dartRules = { firstTicks: 30, cooldownTicks: 30, chance: 0.6 };
 // OBS: where a dart lands him, as offsets from the player of his 2 x 2's
 // south-west tile: west, east, north, south; each dart takes the side
 // opposite the last (RSPSApp's table; the three darts logged agree).
@@ -180,9 +177,10 @@ const barrierTiles = (() => {
 
 // What differs between the two versions.
 // https://oldschool.runescape.wiki/w/Vardorvis/Strategies (Awakened mode)
-// Nothing of the awakened fight is logged yet: its numbers are the WIKI's, and
-// where the WIKI gives none, the post-quest one scaled to his hitpoints
-// (inferred).
+// The awakened numbers marked OBS are from 14 awakened fights logged by the
+// Outside plugin (12/03/2026: 450 axe sets, 145 sets of darts, 77 single gazes);
+// the rest are the WIKI's, or where it gives none, the post-quest one scaled
+// to his hitpoints (inferred).
 export const versions = {
   postQuest: {
     tableVersion: "Post-quest", // TABLE
@@ -196,6 +194,10 @@ export const versions = {
     strength: [270, 360],
     defence: [215, 145],
     axeClock: { first: 14, every: 13, enraged: 8 }, // OBS, ticks from the first hit on him
+    // OBS: the first darts at F+31 and F+41, then 32, 32, 36 and 42 ticks apart.
+    // The chance is RSPSApp's, fitted to its recordings: inferred. Only below
+    // specialsHp.
+    darts: { firstTicks: 30, cooldownTicks: 30, chance: 0.6, belowHp: 570 },
     // WIKI: one axe above 690 hitpoints, two from 231 (OBS: a third 60% of the time), three below.
     axeCount: (hp, random) => (hp > 690 ? 1 : hp >= 231 ? (random() < 0.6 ? 3 : 2) : 3),
     // OBS: a cut never rolls low. Under Protect from Melee (which halves it, WIKI)
@@ -225,12 +227,14 @@ export const versions = {
     strength: [391, 522],
     defence: [268, 181],
     // WIKI: "Swinging Axes spawn on par with normal mode enrage speed for the
-    // entire fight". The first set as in the post-quest fight: inferred.
-    axeClock: { first: 14, every: 8, enraged: 8 },
-    // WIKI: two if he has lost less than 20 hitpoints, three from 462 to 1380
-    // "with a possibility of a fourth" (60%, as the post-quest third: inferred),
-    // four below 462.
-    axeCount: (hp, random) => (hp > 1380 ? 2 : hp >= 462 ? (random() < 0.6 ? 4 : 3) : 4),
+    // entire fight". OBS (14 fights): the first set 9 ticks after the first
+    // hit on him in all 14, then 8 apart.
+    axeClock: { first: 9, every: 8, enraged: 8 },
+    // OBS (450 sets): never a fourth axe above three quarters of his
+    // hitpoints (0 of 116), half the time from there to half (58 of 121),
+    // mostly below half (185 of 213: the WIKI's "four below 462" is not
+    // always so). Two above 1380 is the WIKI's: no set came that early.
+    axeCount: (hp, random) => (hp > 1380 ? 2 : hp > 1050 ? 3 : random() < (hp >= 700 ? 0.5 : 0.87) ? 4 : 3),
     // WIKI: up to 96. The floor is the post-quest 24 of 35, scaled: inferred.
     axeDamage: [66, 96],
     // WIKI: "Swinging Axes will deal damage upon appearing. This will not cause
@@ -241,12 +245,21 @@ export const versions = {
     spikeDamage: [32, 40], // WIKI: up to 40; the floor is the post-quest 20 of 25, scaled: inferred
     strangleWindowTicks: 3, // WIKI
     strangleDamage: [24, 40], // WIKI "~40"; the floor as the post-quest one: inferred
-    // inferred: the post-quest 500 and 130 of 700.
-    dartCount: (hp) => (hp > 1000 ? 1 : hp > 260 ? 2 : 3),
-    // WIKI: the head "may use a magic attack" (as often as the ranged one:
-    // inferred); below half his hitpoints it launches a magic and a ranged
-    // projectile 1 tick apart, in a random order.
-    magicHeadChance: 0.5,
+    // OBS (145 sets of darts): one in every set at 67% of his hitpoints and
+    // above, two in most below (8 of 10 from 62 to 66%); three in most below
+    // about 200 (6 of 7 at 13% and below, none of 15 from 15 to 25%).
+    dartCount: (hp) => (hp > 933 ? 1 : hp > 200 ? 2 : 3),
+    // OBS (14 fights): he darts from the start, at any hitpoints: the first
+    // dart on his slot 26 ticks after the first hit on him (13 of 14; the
+    // other came on his first slot after it, a catch-up), and after that on
+    // his first slot 23 or 24 ticks after the last (two darts put his slots
+    // a tick later: 27 apart, never 22), unless a head is due. Every time.
+    darts: { firstTicks: 26, cooldownTicks: 24, chance: 1, belowHp: Infinity },
+    // WIKI: the head "may use a magic attack"; OBS: 19 of 77 single gazes
+    // were magic. Below half his hitpoints it launches a magic and a ranged
+    // projectile 1 tick apart, in a random order (WIKI; OBS: the first pair
+    // came at 40 to 50% in all 14 fights).
+    magicHeadChance: 0.25,
     headPairsBelowHp: 700,
   },
 };
@@ -550,11 +563,12 @@ class VardorvisEncounter {
   isHeadDue(boss, tick) {
     return this.headDueTick !== null && tick >= this.headDueTick && boss.vitals.hp < this.version.specialsHp;
   }
-  // RSPSApp, fitted to recordings: below 570, from 30 ticks into the fight, at
-  // most every 15, not while a head is due, 60% of the time. Inferred.
+  // The version's darts: below its hitpoints, from a number of ticks into
+  // the fight, at most so often, not while a head is due, by its chance.
   wantsDart(boss, tick) {
-    return boss.vitals.hp < this.version.specialsHp && tick - this.fightStart >= dartRules.firstTicks && tick - this.lastDartTick >= dartRules.cooldownTicks
-      && !this.isHeadDue(boss, tick) && this.random() < dartRules.chance;
+    const darts = this.version.darts;
+    return boss.vitals.hp < darts.belowHp && tick - this.fightStart >= darts.firstTicks && tick - this.lastDartTick >= darts.cooldownTicks
+      && !this.isHeadDue(boss, tick) && (darts.chance >= 1 || this.random() < darts.chance);
   }
   // His 2 x 2 beside the player on `side`, or the side opposite, or the other two; it must stand on the floor.
   dartLandingFor(side, [px, py]) {
@@ -784,7 +798,7 @@ export const vardorvisDefinition = {
     // The awakened fight is a variant kind (client/dt2/bosses.js, awakenedKind); both use the post-quest presets.
     variants: [
       { id: "post_quest", encounterKind: vardorvisKind, name: "Post-quest", subtitle: "700 hitpoints.", available: true, presetsKey: vardorvisKind },
-      { id: "awakened", encounterKind: vardorvisAwakenedKind, name: "Awakened", subtitle: "1,400 hitpoints; harder axes, bleed, spikes and strangle; a magic head. From the wiki, not yet logged.", available: true, presetsKey: vardorvisKind },
+      { id: "awakened", encounterKind: vardorvisAwakenedKind, name: "Awakened", subtitle: "1,400 hitpoints; harder axes, bleed, spikes and strangle; a magic head. From the wiki and 14 logged fights.", available: true, presetsKey: vardorvisKind },
     ],
     variantLabel: "Version",
   },
