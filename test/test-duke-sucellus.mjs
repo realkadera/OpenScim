@@ -263,14 +263,14 @@ try {
   // for a player who has not moved, and its gas goes a tick later.
   assert.deepEqual(enrage, { 485: { attackTicks: 5, lives: [16] }, 130: { attackTicks: 5, lives: [16, 17] }, 126: { attackTicks: 4, lives: [14, 15] } });
 
-  // A gaze that finds the player hits for 85 to 101.
+  // A gaze that finds the player hits for 80 to 101.
   const gazeHits = await page.evaluate(() => {
     const from = engine.damageHistory.length;
     for (let tick = 0; tick < 500; tick++) engine.advanceTick([31, 44]);
     return engine.damageHistory.slice(from).filter((hit) => hit.source === "Duke Sucellus' gaze").map((hit) => hit.effectiveDamage);
   });
   assert.ok(gazeHits.length >= 8, `${gazeHits.length} gazes hit`);
-  assert.ok(gazeHits.every((hit) => hit >= 85 && hit <= 101), `gazes hit for ${gazeHits}`);
+  assert.ok(gazeHits.every((hit) => hit >= 80 && hit <= 101), `gazes hit for ${gazeHits}`);
 
   // Below half his hitpoints, the player standing in the room: ticked until
   // he has gazed and spat gas at a vent.

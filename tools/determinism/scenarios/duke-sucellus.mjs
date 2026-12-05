@@ -67,6 +67,41 @@ export const scenarios = [
     },
   },
   {
+    // The awakened fight below 65% of his hitpoints, the player pacing south of
+    // the vents under Protect from Magic: four spits of gas and then his bile,
+    // its pools dropped on every tile walked through, and those stood on when
+    // the walk stops.
+    name: "duke-sucellus/awakened-bile",
+    kind: "duke_sucellus_awakened",
+    seed: 1,
+    ticks: 200,
+    mechanics: { infiniteHealth: true },
+    ...scytheGear,
+    script(tick, api) {
+      if (tick === 1) setBossHp(api, 1000);
+      if (tick === 1) protect(api, "ProtectMagic");
+      if (tick === 1) attack(api, BOSS);
+      if (tick === 8) attack(api, null);
+      if (tick >= 8 && tick % 6 === 2) api.moveTo(...(tick % 12 === 2 ? [29, 38] : [34, 38]));
+    },
+  },
+  {
+    // The awakened fight below 32% of his hitpoints, the player fighting from
+    // the row in front of him under Protect from Melee: the Orb of Darkness
+    // rolls along the row from the east end and back, and rolls over them.
+    name: "duke-sucellus/awakened-orb",
+    kind: "duke_sucellus_awakened",
+    seed: 2,
+    ticks: 90,
+    mechanics: { infiniteHealth: true },
+    ...scytheGear,
+    script(tick, api) {
+      if (tick === 1) setBossHp(api, 540);
+      if (tick === 1) protect(api, "ProtectMelee");
+      if (tick >= 1 && api.player().attackTarget !== BOSS) attack(api, BOSS);
+    },
+  },
+  {
     // Clicked on every tick from beside him: nothing lands before the tick after
     // he wakes.
     name: "duke-sucellus/wake-beside",

@@ -1,11 +1,28 @@
 // What draws Duke Sucellus: the default scene, with what it has to load. His
 // model and sequences, the vents' gas and his projectiles are the game
-// cache's (encounter.js names each). The scene adds the gaze's eye to his
+// cache's (encounter.js names each), as are the awakened orb and the bile's
+// pools, the object they are in the game, drawn from the fight's snapshot. The scene adds the gaze's eye to his
 // model and draws him as the sleeping NPC type until he has woken; the gaze's
 // overlay (sight.js) is brought in step with the fight every frame.
 import { buildScene } from "../shared/buildScene.js";
 import { dukeAudio } from "./audio.js";
 import { bossStart, dukeKind, dukeMapSquare, ids, models, seqs, sightStrength, sightTint, spots, wakeAnimationTicks } from "./encounter.js";
+
+const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+// The bile's pools (object 30032, shape 10, turned once: OBS (Roe's), encounter.js).
+const bileScene = () => ({
+  consumeEvents() {},
+  update({ state }) {
+    return (state.encounter?.state?.pools ?? []).map(([x, y]) => {
+      const id = `duke-bile-${x}-${y}`;
+      return {
+        id, meshId: id, materialId: "osrs-npc", modelMatrix: identity, lifecycle: { kind: "sync" }, classification: "sceneMesh",
+        data: { kind: "loc", locId: ids.biles, modelType: 10, rotation: 1, localX: x, localY: y, level: 0, seqId: -1 },
+      };
+    });
+  },
+});
 import { setSightTools, syncSight } from "./sight.js";
 
 // The two types share their model, so the one that wakes has the wake and the
@@ -23,8 +40,10 @@ const renderConfig = {
       npcTypeId: ids.boss, idleSeqId: seqs.idle, walkSeqId: seqs.idle, ...typeClips,
       attackClips: { wake: seqs.wake, melee: seqs.melee, magic: seqs.magic, gas: seqs.gas, gaze: seqs.gaze },
     },
+    { npcTypeId: ids.orb, idleSeqId: seqs.orbIdle, walkSeqId: seqs.orbWalk },
   ],
   spotAnimIds: [...new Set(Object.values(spots).flat())],
+  createSceneObjectController: bileScene,
 };
 
 // `npcModelLoader` with the eye among the models of his awake type. A loader

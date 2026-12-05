@@ -24,7 +24,11 @@
 // worlds, the post-quest Duke) as RSPSApp/tsps reads them (its
 // docs/duke-sucellus.md and server/plugins/bosses/data/duke-sucellus.json).
 // What RSPSApp calls provisional or chose without a recording is marked
-// inferred here, as is what no source says.
+// inferred here, as is what no source says. The awakened bile and Orb of
+// Darkness are from Roe's osrs-boss-simulator (github.com/roe69/
+// osrs-boss-simulator, MIT, Copyright (c) 2026 Roe), docs/bosses/duke.md 6
+// and 7, which read them from Leagues and Grid Master recordings (event
+// worlds: their timings, not their damage); "OBS (Roe's)" below.
 // Ids are the cache's; their names are from its gameval index.
 import { getMonsterFormulaStats } from "../../engine/monsterStats.js";
 import { createSeededRandom } from "../../engine/random.js";
@@ -63,6 +67,8 @@ export const ids = {
   // "Feed", so a click on it would not reach the fight as an attack.
   asleep: 12167,
   boss: 12191, // CACHE duke_sucellus_awake
+  orb: 11708, // CACHE; OBS (Roe's): the Orb of Darkness, 1 x 1
+  biles: 30032, // OBS (Roe's): the bile's pools, loc 30032, shape 10, turned once
 };
 export const models = {
   // CACHE: his NPC types name one model, 49194, which has none of the faces
@@ -81,6 +87,8 @@ export const seqs = {
   gas: 10178, // CACHE npc_duke_sucellus01_magic_attack_faster01; his gas spit: inferred (RSPSApp's)
   gaze: 10180, // CACHE npc_duke_sucellus01_sight_attack_01
   death: 10181, // CACHE npc_duke_sucellus01_death_01
+  orbIdle: 8652, // CACHE: the orb's NPC's own; OBS (Roe's)
+  orbWalk: 9542, // CACHE: the orb's NPC's own; OBS (Roe's)
 };
 export const spots = {
   gasSpawn: 2431, // CACHE spotanim_duke_vent_01_spawn_01
@@ -93,6 +101,9 @@ export const spots = {
   // CACHE vfx_duke_sucellus_attack_melee_spotanim_tile_01 to _04. OBS: all
   // seven along the row in front of him, in this order, with every melee.
   meleeRow: [2440, 2441, 2442, 2443, 2442, 2441, 2440],
+  bileProjectile: 1354, // OBS (Roe's): from his mouth to the player, with the gas spit's sequence
+  orbWarning: 382, // OBS (Roe's): on the tile the orb comes from, 3 ticks before
+  orbSpawn: 379, // OBS (Roe's): as the orb comes and as it goes
 };
 
 export const bossActorId = "duke-sucellus";
@@ -160,7 +171,11 @@ export function sightStrength(startTick, cycle) {
 // The gas. WIKI: the first spit three standard attacks after the first gaze,
 // never straight after a gaze (one more standard attack first).
 const firstGasAutos = 3;
-const spitTicks = 3; // OBS, OBS 11/24: two spits three ticks apart
+// When each spit of a volley comes, from the first. OBS, OBS 11/24: two spits
+// three ticks apart. OBS (Roe's osrs-boss-simulator, docs/bosses/duke.md 2:
+// two awakened volleys recorded, 2 of 2): the awakened four come 3, 2 and 2
+// ticks apart.
+const spitOffsets = [0, 3, 5, 7];
 // OBS 11/24: his next attack is an attack's time after the spit, and 2 ticks
 // more after two spits (4 of 4 after one, 6 of 6 after two, enraged or not).
 // More for each further one (the awakened four) is inferred.
@@ -178,6 +193,43 @@ const gasIdleEvery = 2; // OBS 11/24: its cloud is drawn again every 2 ticks
 const gasPrayerDrain = 4;
 const deathTicks = 4; // OBS 11/24: the kill is told 4 and 5 ticks after the last hit
 const demonbaneVulnerability = 0.7; // WIKI: demonbane does 70% of its usual effect
+
+// The bile (awakened). WIKI: from 65% of his hitpoints, only ever after gas,
+// "not guaranteed each time"; it covers the player, who leaks poison and drips
+// pools; a pool hurts 9 to 12 a tick (OBS (Roe's): 8 to 11) and poisons from 2.
+// OBS (Roe's): after a volley of four spits, 3 ticks after the last; then a
+// pool on each tile the player ends a tick on or runs through, from the tick
+// after to the eighth, all gone at the ninth; a pool under the player hurts
+// from the tick after it came. How often it follows the gas: 2 of 4 volleys
+// recorded, so half (inferred).
+const bileShare = 0.65;
+const bileChance = 0.5;
+const bileTicks = 3; // after the last spit, and as much later his next attack
+const bilePoolsFrom = 1;
+const bilePoolsUntil = 8;
+const bileClearTicks = 9;
+const bilePoolHit = [8, 12];
+const bilePoison = 10; // the engine's poison scale: 2 a hit (ceil(10 / 5))
+// OBS (Roe's): its projectile, in cycles.
+const bileProjectile = { startDelayCycles: 32, endDelayCycles: 51, slope: 0, startHeight: 32, endHeight: 40 };
+const bileMessage = "Duke Sucellus covers you in bile. It slowly drips off your body and onto the floor."; // WIKI
+
+// The Orb of Darkness (awakened). WIKI: from about 32% of his hitpoints, side
+// to side along the row in front of him, until the fight ends; it hits up to 27
+// and drains every stat by 8. OBS (Roe's): first from the east end of the row
+// (first seen at 30% and 29%), the warning 3 ticks before it comes, 2 ticks on
+// its first tile and then a tile a tick, to the far end 11 ticks after it came,
+// where it goes; the next comes there the tick after, going back. That it hits
+// once a pass, as it moves onto the player's tile, is Roe's (inferred).
+const orbShare = 0.32;
+const orbWarnTicks = 3;
+const orbPassTicks = 11;
+const orbRow = { y: bossStart[1] - 1, east: 36, west: 26 }; // the row in front of him, between the pillars (CACHE)
+const orbHit = [0, 27];
+const orbDrain = 8;
+export const orbActorId = "duke-orb";
+// Where the orb is `age` ticks into its pass from `fromX`.
+export const orbX = (fromX, age) => fromX + Math.sign(orbRow.east + orbRow.west - 2 * fromX) * Math.max(0, Math.min(age, orbPassTicks) - 1);
 
 const key = ([x, y]) => x + "," + y;
 const pillarTiles = new Set(pillars.flatMap(([x, y]) => [0, 1, 2].map((dx) => key([x + dx, y]))));
@@ -220,8 +272,8 @@ export function dukeRoomArena(arena) {
 // https://oldschool.runescape.wiki/w/Duke_Sucellus/Strategies (Awakened mode)
 // Nothing of the awakened fight has been read from a recording: its numbers
 // are the WIKI's, and where the WIKI gives none, the post-quest one scaled to
-// his max hits (inferred). Not yet in either: the awakened orb of darkness and
-// bile, face protection against the gas, his immunity to stat drains.
+// his max hits (inferred); its bile and orb are Roe's (above). Not yet in
+// either: face protection against the gas, his immunity to stat drains.
 export const versions = {
   postQuest: {
     tableVersion: undefined, // TABLE: the first entry of 12191, 485 hitpoints
@@ -232,13 +284,17 @@ export const versions = {
     iciclesMaxHit: 11, // WIKI
     slamMaxHit: 56, // WIKI
     magicMaxHit: 48, // WIKI
-    // inferred: no source gives the least. WIKI: "almost assured to kill", and
-    // a player's lowest was in the high 80s or low 90s, rounded down here.
-    gazeMinHit: 85,
+    // OBS (Roe's osrs-boss-simulator, docs/bosses/duke.md 3.3): four gazes
+    // that found the player, the least 80. WIKI: "almost assured to kill".
+    gazeMinHit: 80,
     gazeMaxHit: 101, // WIKI
-    gasMaxHit: 12, // WIKI
+    // OBS (Roe's osrs-boss-simulator, docs/bosses/duke.md 4.3): 11 hits of 10
+    // to 12. WIKI: up to 12.
+    gasHit: [10, 12],
     // WIKI: one spit above half his hitpoints (242), two below.
     spits: (hp) => (hp > 242 ? 1 : 2),
+    bile: false,
+    orb: false,
   },
   awakened: {
     tableVersion: "Awake", // TABLE: the second "Awake" entry of 12191, 1,697 hitpoints
@@ -247,11 +303,15 @@ export const versions = {
     iciclesMaxHit: 16, // inferred: the post-quest 11 of 56, of his 81
     slamMaxHit: 81, // WIKI
     magicMaxHit: 71, // WIKI
-    gazeMinHit: 102, // inferred: the post-quest 85 of 101, of his 121
+    gazeMinHit: 96, // inferred: the post-quest 80 of 101, of his 121
     gazeMaxHit: 121, // WIKI
-    gasMaxHit: 27, // WIKI: "about 26-27"
+    // WIKI: "about 26-27". The least is Roe's (osrs-boss-simulator,
+    // docs/bosses/duke.md 4.3), near the post-quest 10 of 12: inferred.
+    gasHit: [24, 27],
     // WIKI: one spit above 76% of his hitpoints, four in a row below.
     spits: (hp) => (hp >= 1697 * 0.76 ? 1 : 4),
+    bile: true, // WIKI
+    orb: true, // WIKI
   },
 };
 
@@ -294,6 +354,13 @@ class DukeSucellusEncounter {
     this.sight = null; // the tick the gaze's overlay opened
     this.spits = []; // { tick, endTick }: the spits still to come, and when their gas goes
     this.clouds = []; // { vent, riseTick, hurtFrom, endTick }
+    // The awakened fight's own (the post-quest one has neither).
+    if (this.version.bile) {
+      this.bile = null; // { tick, landed }: the tick he spits it, and once he has, the pools' start
+      this.pools = new Map(); // tile key -> [x, y]
+      this.trail = []; // the player's tiles at the end of the last two ticks
+    }
+    if (this.version.orb) this.orb = null; // { warnTick, fromX, pass: { start, fromX, hit } | null }
   }
   getSeeds() {
     return { encounterSeed: this.seed };
@@ -325,8 +392,12 @@ class DukeSucellusEncounter {
         animations: { idle: seqs.idle, walk: seqs.idle, run: seqs.idle, attack: seqs.melee, death: seqs.death } },
     }];
   }
-  moveNpc() {
-    return []; // he never moves
+  moveNpc(npc, context) {
+    // He never moves; the orb rolls along the row in front of him.
+    const pass = this.orb?.pass;
+    if (npc.id !== orbActorId || !pass) return [];
+    const x = orbX(pass.fromX, context.tick - pass.start);
+    return x === npc.position[0] ? [] : [{ npcId: npc.id, path: [[x, orbRow.y]] }];
   }
 
   // --- each tick, before the NPCs ---------------------------------------
@@ -350,6 +421,8 @@ class DukeSucellusEncounter {
       this.gaze = null;
     }
     this.stepClouds(context, hits, at, alive);
+    if (boss?.alive) this.stepPools(context, hits, at, alive);
+    if (boss?.alive && this.wakeTick !== null && context.tick > this.wakeTick) this.stepOrb(boss, context, hits, at, alive);
     return hits;
   }
   // --- each tick, after the player -------------------------------------
@@ -359,6 +432,8 @@ class DukeSucellusEncounter {
     if (this.wakeTick === null && boss?.alive && player?.alive && player.attackTarget === boss.id && isSquarelyBeside(player.position)) this.rouse(boss, context.tick);
     for (const { endTick } of this.spits.filter(({ tick }) => tick === context.tick)) if (boss?.alive && player?.alive) this.spit(boss, player, context, endTick);
     this.spits = this.spits.filter(({ tick }) => tick > context.tick);
+    if (this.bile?.tick === context.tick && boss?.alive && player?.alive) this.spitBile(boss, player, context);
+    if (this.version.bile) this.trail = [this.trail[1] ?? [...context.playerPos], [...context.playerPos]];
     if (this.outcome.phase === "resolving" && context.tick >= this.outcome.completionTick) this.outcome = { ...this.outcome, phase: "victory" };
     return [];
   }
@@ -396,7 +471,12 @@ class DukeSucellusEncounter {
       const count = this.version.spits(npc.vitals.hp);
       npc.combat.nextActionTick = context.tick + speed + (count - 1) * furtherSpitTicks;
       const life = npc.vitals.hp <= this.version.enrageHp ? enragedGasLifeTicks : gasLifeTicks;
-      for (let n = 0; n < count; n++) this.spits.push({ tick: context.tick + n * spitTicks, endTick: context.tick + gasHolderTicks + life + n });
+      for (let n = 0; n < count; n++) this.spits.push({ tick: context.tick + spitOffsets[n], endTick: context.tick + gasHolderTicks + life + n });
+      // The bile, after the last spit; his next attack as much later.
+      if (this.version.bile && count > 1 && npc.vitals.hp <= this.version.maxHp * bileShare && this.random() < bileChance) {
+        this.bile = { tick: context.tick + spitOffsets[count - 1] + bileTicks, landed: null };
+        npc.combat.nextActionTick += bileTicks;
+      }
       return idle;
     }
     npc.combat.nextActionTick = context.tick + speed;
@@ -487,8 +567,12 @@ class DukeSucellusEncounter {
       graphics: [],
     });
   }
-  // OBS: the gas hurts whoever stands in its 3 x 3 every tick from 2 ticks
-  // after it rises to the tick before it goes.
+  // The gas hurts whoever stands in its 3 x 3 as its cloud is drawn again,
+  // every 2 ticks from 2 ticks after it rises to the tick before it goes. OBS
+  // (Roe's osrs-boss-simulator, docs/bosses/duke.md 4.3: a recorded kill, a
+  // player in the 3 x 3 hurt on the puffs 2, 4, ... 14 ticks after it rose,
+  // and 11 hits in all); OBS 11/24: the puffs every 2 ticks. RSPSApp's every
+  // tick, kept till now, hurt twice as often as the game.
   stepClouds(context, hits, at, alive) {
     const graphics = [];
     for (const cloud of this.clouds) {
@@ -496,11 +580,86 @@ class DukeSucellusEncounter {
       if (age === 0) graphics.push({ spotAnimId: spots.gasSpawn, target: tileTarget(cloud.vent), height: 0, delayCycles: 30 * gasWarnTicks });
       else if (age > 0 && age % gasIdleEvery === 0 && context.tick < cloud.endTick) graphics.push({ spotAnimId: spots.gasIdle, target: tileTarget(cloud.vent), height: 0, delayCycles: 0 });
       if (context.tick === cloud.endTick) graphics.push({ spotAnimId: spots.gasEnd, target: tileTarget(cloud.vent), height: 0, delayCycles: 0 });
-      if (alive && context.tick >= cloud.hurtFrom && context.tick < cloud.endTick && inGas(at, cloud.vent))
-        hits.push({ source: "Duke Sucellus' gas", attackType: "typeless", baseDamage: [0, this.version.gasMaxHit], playerPosition: at });
+      if (alive && context.tick >= cloud.hurtFrom && context.tick < cloud.endTick && age % gasIdleEvery === 0 && inGas(at, cloud.vent))
+        hits.push({ source: "Duke Sucellus' gas", attackType: "typeless", baseDamage: this.version.gasHit, playerPosition: at });
     }
     if (graphics.length) emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [], graphics });
     this.clouds = this.clouds.filter((cloud) => cloud.endTick > context.tick);
+  }
+
+  // --- the bile and the orb (awakened) ------------------------------------
+  spitBile(boss, player, context) {
+    this.bile.landed = context.tick;
+    emitInfernoVisual(context.tickEvents, {
+      animations: [{ actorId: boss.id, clipId: "gas", delayCycles: 0 }],
+      projectiles: [{ spotAnimId: spots.bileProjectile, sourcePosition: [mouth[0] + 0.5, mouth[1] + 0.5], target: buildActorVisualTarget(player), startOffset: 0, ...bileProjectile }],
+      graphics: [],
+    });
+    context.tickEvents.emit({ type: "game_message", kind: "game", segments: [{ text: bileMessage, color: "#ff3045" }] });
+  }
+  // Before the NPCs, with the player where they ended the tick before: a pool
+  // under them hurts, then the bile drips on that tile (and the one they ran
+  // through), as Roe's has it.
+  stepPools(context, hits, at, alive) {
+    if (this.bile?.landed == null) return;
+    const age = context.tick - this.bile.landed;
+    if (alive && this.pools.has(key(at)))
+      hits.push({ source: "Duke Sucellus' bile", attackType: "typeless", baseDamage: [...bilePoolHit], playerPosition: [...at], hitsplatType: "poison", applyPoison: bilePoison });
+    if (age >= bileClearTicks) {
+      this.pools.clear();
+      this.bile = null;
+      return;
+    }
+    if (!alive || age < bilePoolsFrom || age > bilePoolsUntil) return;
+    const [before, last] = this.trail;
+    const tiles = [last ?? at];
+    if (before && last && Math.max(Math.abs(last[0] - before[0]), Math.abs(last[1] - before[1])) === 2)
+      tiles.push([before[0] + Math.sign(last[0] - before[0]), before[1] + Math.sign(last[1] - before[1])]);
+    for (const tile of tiles) if (!this.pools.has(key(tile))) this.pools.set(key(tile), [...tile]);
+  }
+  stepOrb(boss, context, hits, at, alive) {
+    if (!this.version.orb) return;
+    if (!this.orb && boss.vitals.hp <= this.version.maxHp * orbShare) this.orb = { warnTick: context.tick, fromX: orbRow.east, pass: null };
+    const orb = this.orb;
+    if (!orb) return;
+    const graphics = [];
+    const touch = (x) => {
+      if (!alive || orb.pass.hit || at[1] !== orbRow.y || at[0] !== x) return;
+      orb.pass.hit = true;
+      hits.push({ source: "Orb of Darkness", attackType: "typeless", baseDamage: [...orbHit], playerPosition: [...at] });
+    };
+    if (orb.pass) {
+      const age = context.tick - orb.pass.start;
+      const x = orbX(orb.pass.fromX, age);
+      touch(x);
+      if (age >= orbPassTicks) {
+        graphics.push({ spotAnimId: spots.orbSpawn, target: tileTarget([x, orbRow.y]), height: 0, delayCycles: 0 });
+        if (context.world.getNpc(orbActorId)) context.despawnNpc(orbActorId);
+        orb.pass = null;
+      }
+    }
+    if (context.tick === orb.warnTick) graphics.push({ spotAnimId: spots.orbWarning, target: tileTarget([orb.fromX, orbRow.y]), height: 0, delayCycles: 0 });
+    let orbCame = false;
+    if (context.tick === orb.warnTick + orbWarnTicks) {
+      const tile = [orb.fromX, orbRow.y];
+      if (context.world.getNpc(orbActorId)) context.despawnNpc(orbActorId);
+      context.spawnNpc({
+        id: orbActorId, kind: "npc", role: "npc", npcTypeId: ids.orb, archetypeId: orbActorId, size: 1, alive: true,
+        position: [...tile], previousPosition: [...tile], facing: 0,
+        untargetable: true, blocksNpcMovement: false, passThruNpcs: true, history: new Map(),
+        vitals: { hp: 1, maxHp: 1 },
+        combat: { attackSpeed: 1, attackRange: 0, attackStyle: "typeless", nextActionTick: Infinity, targetId: null, lastAttackTick: null,
+          animations: { idle: seqs.orbIdle, walk: seqs.orbWalk, run: seqs.orbWalk, attack: null, death: null } },
+      });
+      graphics.push({ spotAnimId: spots.orbSpawn, target: tileTarget(tile), height: 0, delayCycles: 0 });
+      orbCame = true;
+      orb.pass = { start: context.tick, fromX: orb.fromX, hit: false };
+      touch(orb.fromX);
+      // The next from the far end, the tick after this one goes.
+      orb.fromX = orb.fromX === orbRow.east ? orbRow.west : orbRow.east;
+      orb.warnTick = context.tick + orbPassTicks + 1 - orbWarnTicks;
+    }
+    if (graphics.length || orbCame) emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [], graphics, ...(orbCame ? { orbCame: true } : {}) });
   }
 
   // --- the rest --------------------------------------------------------
@@ -508,6 +667,9 @@ class DukeSucellusEncounter {
     return {
       onPlayerDamageTaken: (hit) => {
         if (hit.source === "Duke Sucellus' gas") return { prayerPointsDelta: -gasPrayerDrain };
+        // WIKI: every stat drained by 8, Prayer among them.
+        if (hit.source === "Orb of Darkness")
+          return { prayerPointsDelta: -orbDrain, playerStatDrains: { attack: orbDrain, strength: orbDrain, defence: orbDrain, ranged: orbDrain, magic: orbDrain } };
       },
     };
   }
@@ -522,6 +684,13 @@ class DukeSucellusEncounter {
       emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [],
         graphics: this.clouds.filter((cloud) => cloud.riseTick <= context.tick).map((cloud) => ({ spotAnimId: spots.gasEnd, target: tileTarget(cloud.vent), height: 0, delayCycles: 0 })) });
     this.clouds = [];
+    // OBS (Roe's): the orb goes as he dies; the bile stops dripping (inferred).
+    if (context.world.getNpc(orbActorId)) context.despawnNpc(orbActorId);
+    if (this.version.orb) this.orb = null;
+    if (this.version.bile) {
+      this.bile = null;
+      this.pools.clear();
+    }
     if (completionOwnership !== "encounter-owned") return;
     this.outcome = { phase: "resolving", decisiveTick: defeat.tick, completionTick: defeat.tick + deathTicks, primaryActorId: bossActorId, completionActorIds: [bossActorId] };
   }
@@ -536,6 +705,12 @@ class DukeSucellusEncounter {
         gaze: this.gaze && { checkTick: this.gaze.checkTick, hitTick: this.gaze.hitTick },
         sight: this.sight,
         gas: this.clouds.map((cloud) => ({ vent: [...cloud.vent], riseTick: cloud.riseTick, hurtFrom: cloud.hurtFrom, endTick: cloud.endTick })),
+        // The awakened fight's own (the post-quest one has neither).
+        ...(this.version.bile && {
+          bile: this.bile && { tick: this.bile.tick, landed: this.bile.landed },
+          pools: [...this.pools.values()].map((tile) => [...tile]), // drawn as their object (presentation.js)
+        }),
+        ...(this.version.orb && { orb: this.orb && { warnTick: this.orb.warnTick, fromX: this.orb.fromX, pass: this.orb.pass && { ...this.orb.pass } } }),
       },
       visuals: {},
     };
@@ -558,7 +733,7 @@ export const dukeDefinition = {
   descriptor: {
     kind: dukeKind,
     displayName: "Duke Sucellus",
-    description: "Desert Treasure II. Ghorrock Prison's asylum: icicles and slams, the Freezing Gaze and gas from the vents.",
+    description: "Desert Treasure II. Ghorrock Prison's asylum: icicles and slams, the Freezing Gaze and gas from the vents; awakened, bile and the Orb of Darkness.",
     // The texts of the page for search engines (client/seo/routes.js).
     seo: {
       title: "OSRS Duke Sucellus Simulator",
@@ -579,7 +754,7 @@ export const dukeDefinition = {
     // The awakened fight is a variant kind (client/dt2/bosses.js, awakenedKind).
     variants: [
       { id: "post_quest", encounterKind: dukeKind, name: "Post-quest", subtitle: "485 hitpoints.", available: true, presetsKey: dukeKind },
-      { id: "awakened", encounterKind: dukeAwakenedKind, name: "Awakened", subtitle: "1,697 hitpoints; harder hits, four spits of gas. From the wiki, without the orb or the bile.", available: true, presetsKey: dukeKind },
+      { id: "awakened", encounterKind: dukeAwakenedKind, name: "Awakened", subtitle: "1,697 hitpoints; harder hits, four spits of gas, the bile from 65% and the Orb of Darkness from 32%.", available: true, presetsKey: dukeKind },
     ],
     variantLabel: "Version",
     loadouts: dukeLoadouts,

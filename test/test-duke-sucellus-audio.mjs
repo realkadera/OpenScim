@@ -30,7 +30,9 @@ assert.deepEqual(
   visual.resolve(event({ graphics: [graphic(2432, 28, 50), graphic(2432, 31, 46)] })),
   play({ id: 3052, range: 3, position: [28, 50], channel: "area" }, { id: 3052, range: 3, position: [31, 46], channel: "area" }),
 );
-for (const fields of [clip("wake"), clip("magic"), clip("gas"), clip("gaze", "zebak"), clip("melee", "vardorvis"), {}, { projectiles: [projectile(2434)] }, { graphics: [graphic(2431, 28, 50), graphic(2433, 28, 50)] }])
+// The awakened orb as it comes, from its tile; not as it goes, nor its warning.
+assert.deepEqual(visual.resolve(event({ orbCame: true, graphics: [graphic(379, 36, 51)] })), play({ id: 6545, range: 4, position: [36, 51], channel: "area" }));
+for (const fields of [clip("wake"), clip("magic"), clip("gas"), clip("gaze", "zebak"), clip("melee", "vardorvis"), {}, { projectiles: [projectile(2434)] }, { graphics: [graphic(2431, 28, 50), graphic(2433, 28, 50)] }, { graphics: [graphic(379, 26, 51), graphic(382, 26, 51)] }])
   assert.deepEqual(visual.resolve(event(fields)), pass, JSON.stringify(fields));
 assert.deepEqual(visual.resolve({ type: "inferno_visual" }), pass);
 
@@ -41,5 +43,5 @@ for (const targetId of ["player", "zebak", "vardorvis"]) assert.deepEqual(hit.re
 
 const listed = new Set(readCacheGroups()[4]);
 const ids = Object.values(dukeAudio.rules).flatMap((rule) => rule.preloadIds);
-assert.deepEqual(new Set(ids), new Set([168, 2707, 3052, 5002, 7181, 7215, 7249]));
+assert.deepEqual(new Set(ids), new Set([168, 2707, 3052, 5002, 6545, 7181, 7215, 7249]));
 for (const id of ids) assert.ok(listed.has(id), `sound ${id} is not under "4" in a list of tools/assets/cache-groups.mjs`);
