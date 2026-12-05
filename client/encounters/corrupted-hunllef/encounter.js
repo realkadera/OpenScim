@@ -4,7 +4,7 @@ import { getMonsterFormulaStats, getMonsterHitpoints } from "../../engine/monste
 import { createSeededRandom } from "../../engine/random.js";
 import { createOccupancyStepCheck } from "../../engine/occupancy.js";
 import { canFootprintStepInArena } from "../shared/npcMovement.js";
-import { floorPatterns, floorPhase } from "./floorPatterns.js";
+import { floorPatterns, floorPhase, floorWarningTicks } from "./floorPatterns.js";
 import { rollNpcAttack } from "../shared/npcAttack.js";
 import { buildActorVisualTarget, faceActorToward } from "../shared/npcHelpers.js";
 import { emitInfernoVisual } from "../inferno/events.js";
@@ -25,8 +25,7 @@ export const arena = { minX: 50, maxX: 61, minY: 50, maxY: 61 };
 export const bossStart = [56, 57]; // supplied arena-local (6,7), 5 x 5 footprint
 const playerStart = [55, 52]; // user-specified practice spawn on a final-phase-safe tile
 const readyTicks = 4; // inferred simulator grace after the countdown: 2.4 seconds to prepare
-const firstPatternTick = readyTicks + 4; // inferred: preserve the Near-Reality-derived four-tick floor offset
-const patternInterval = 30; // inferred from Near-Reality-derived tsps controller
+const firstPatternTick = readyTicks + 7; // OBS: 2 of 2 kills, seven ticks after the player steps onto the floor
 const floorDamage = [10, 20]; // inferred from Near-Reality-derived tsps controller; WIKI confirms damage every orange tick
 const bossAttackRange = 6; // Overridden original value of 5 inferred from Near-Reality-derived tsps controller that caused the boss to jump 2 tiles.
 const pursuitStepTicks = 2; // inferred: separate visible tile steps during staged boss movement
@@ -297,27 +296,29 @@ export class CorruptedHunllefEncounter {
           graphics: [{ spotAnimId: impactIds.tornado, target: buildActorVisualTarget(player), height: 0, delayCycles: 0 }] });
       }
     }
-    for (const [key, tile] of this.floor) {
-      if (tick >= tile.clearAt) this.floor.delete(key);
-      else if (tick >= tile.damageAt) tile.state = "damage";
-    }
-    if (tick >= this.nextPatternTick) {
-      const phase = floorPhase(boss.vitals.hp, boss.vitals.maxHp);
-      const pool = floorPatterns[phase];
-      const pattern = pool[Math.floor(this.random() * pool.length)]; // seeded, uniform pool choice
-      this.lastPattern = { patternId: pattern.patternId, phase, startTick: tick };
-      for (const [x, y] of pattern.tiles) {
-        const key = `${x},${y}`;
-        if (!this.floor.has(key)) this.floor.set(key, { x, y, state: "warning",
-          damageAt: tick + pattern.warningTicks, clearAt: tick + pattern.warningTicks + pattern.damageTicks });
-      }
-      this.nextPatternTick = tick + patternInterval;
-    }
+    // OBS: the floor hits on the tick after the player ends a tick on a burning tile (4 of 4),
+    // so the tile is read before the floor moves on.
     const [px, py] = context.playerPos;
     const tile = this.floor.get(`${px - arena.minX},${py - arena.minY}`);
     if (tile?.state === "damage") hazards.push({ source: "Corrupted Hunllef's floor", attackType: "typeless",
       baseDamage: floorDamage, playerPosition: [px, py] });
+    this.advanceFloor(tick, floorPhase(boss.vitals.hp, boss.vitals.maxHp));
     return hazards;
+  }
+  // The floor's clock (floorPatterns.js): a warning, then a burn of twice the warning of the phase
+  // the boss is in by then, then the next pattern on the tick the burn clears.
+  advanceFloor(tick, phase) {
+    const current = this.lastPattern;
+    if (current && this.floor.size > 0) {
+      if (tick === current.damageAt) for (const tile of this.floor.values()) tile.state = "damage";
+      if (tick < current.damageAt || tick - current.damageAt < 2 * floorWarningTicks[phase]) return;
+      this.floor.clear();
+    } else if (tick < this.nextPatternTick) return;
+    const pool = floorPatterns[phase].filter(({ patternId }) => patternId !== current?.patternId); // OBS: 0 repeats in 90 pairs
+    const pattern = pool[Math.floor(this.random() * pool.length)]; // seeded, uniform pool choice
+    const damageAt = tick + pattern.warningTicks + (current ? 0 : 1); // OBS: the first warns a tick longer
+    this.lastPattern = { patternId: pattern.patternId, phase, startTick: tick, damageAt };
+    for (const [x, y] of pattern.tiles) this.floor.set(`${x},${y}`, { x, y, state: "warning", damageAt });
   }
   processPostTick(context) {
     if (this.outcome.phase === "active" && this.pendingMagicImpacts.some(tick => tick <= context.tick)) {
@@ -350,8 +351,8 @@ export class CorruptedHunllefEncounter {
     nextTornadoTick: this.nextTornadoTick, pendingTornadoSummonTick: this.pendingTornadoSummonTick,
     magicDisableUsed: this.magicDisableUsed,
     tornadoes: [...this.tornadoes.keys()].map(id => world?.getNpc(id)).filter(Boolean).map(actor => ({ id: actor.id, position: [...actor.position] })),
-    offProtectionHits: this.offProtectionHits, floor: [...this.floor.values()].map(({ x, y, state, damageAt, clearAt }) =>
-      ({ x: arena.minX + x, y: arena.minY + y, state, damageAt, clearAt })),
+    offProtectionHits: this.offProtectionHits, floor: [...this.floor.values()].map(({ x, y, state, damageAt }) =>
+      ({ x: arena.minX + x, y: arena.minY + y, state, damageAt })),
     lastPattern: this.lastPattern, nextPatternTick: this.nextPatternTick }, visuals: {} }; }
   getNpcDamageSourceLabel() { return "Corrupted Hunllef"; }
 }

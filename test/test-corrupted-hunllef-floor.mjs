@@ -23,42 +23,59 @@ function fixture(hp = 1000) {
   return { encounter, boss, player, context };
 }
 
-test("floor warns, damages each tick, then clears on the source clock", () => {
+test("floor warns, burns, then gives way to the next pattern on the recorded clock", () => {
   const { encounter, player, context } = fixture();
-  for (let tick = 1; tick <= 8; tick++) assert.deepEqual(encounter.resolveHazards(context(tick)), []);
+  for (let tick = 1; tick <= 10; tick++) assert.deepEqual(encounter.resolveHazards(context(tick)), []);
+  assert.equal(encounter.floor.size, 0);
+  encounter.resolveHazards(context(11));
   const first = encounter.lastPattern;
-  assert.equal(first.phase, 0);
-  assert.equal(first.startTick, 8);
+  assert.deepEqual([first.phase, first.startTick, first.damageAt], [0, 11, 19], "OBS: the first warns 8 ticks");
   const pattern = floorPatterns[0].find((entry) => entry.patternId === first.patternId);
   assert.ok(pattern);
   player.position = pattern.tiles[0].map((coordinate) => coordinate + 50);
-  for (let tick = 9; tick <= 12; tick++) {
-    assert.deepEqual(encounter.resolveHazards(context(tick)), []);
-    assert.equal(encounter.floor.get(pattern.tiles[0].join(",")).state, "warning");
+  for (let tick = 12; tick <= 19; tick++) {
+    assert.deepEqual(encounter.resolveHazards(context(tick)), [], `no hit at ${tick}`);
   }
-  for (let tick = 13; tick <= 18; tick++) {
+  assert.equal(encounter.floor.get(pattern.tiles[0].join(",")).state, "damage");
+  for (let tick = 20; tick <= 33; tick++) {
     const hits = encounter.resolveHazards(context(tick));
-    assert.equal(hits.length, 1);
+    assert.equal(hits.length, 1, `a hit at ${tick}`);
     assert.deepEqual(hits[0].baseDamage, [10, 20]);
-    assert.equal(encounter.floor.get(pattern.tiles[0].join(",")).state, "damage");
   }
-  assert.deepEqual(encounter.resolveHazards(context(19)), []);
-  assert.equal(encounter.floor.size, 0);
+  const second = encounter.lastPattern;
+  assert.deepEqual([second.startTick, second.damageAt], [33, 40], "OBS: the next starts as the burn clears");
+  assert.notEqual(second.patternId, first.patternId);
+  assert.ok([...encounter.floor.values()].every(({ state }) => state === "warning"));
 });
 
-test("HP phase chooses the appropriate pool and existing tiles keep their timing", () => {
+test("HP phase chooses the pool and the warning, and the burn follows the current phase", () => {
   const { encounter, boss, context } = fixture(200);
-  for (let tick = 1; tick <= 8; tick++) encounter.resolveHazards(context(tick));
-  assert.equal(encounter.lastPattern.phase, 2);
-  assert.equal(encounter.floor.values().next().value.damageAt, 11);
-  const tile = encounter.floor.values().next().value;
-  const oldDamageAt = tile.damageAt;
-  encounter.nextPatternTick = 9;
-  encounter.resolveHazards(context(9));
-  assert.equal(encounter.floor.get(`${tile.x},${tile.y}`).damageAt, oldDamageAt);
+  for (let tick = 1; tick <= 11; tick++) encounter.resolveHazards(context(tick));
+  assert.deepEqual([encounter.lastPattern.phase, encounter.lastPattern.damageAt], [2, 15]);
+  for (let tick = 12; tick <= 21; tick++) encounter.resolveHazards(context(tick));
+  assert.deepEqual([encounter.lastPattern.startTick, encounter.lastPattern.damageAt], [21, 24], "3 + 6 ticks");
   boss.alive = false;
-  encounter.resolveHazards(context(10));
+  encounter.resolveHazards(context(22));
   assert.equal(encounter.floor.size, 0);
+
+  // OBS (first kill, tick 355): a burn begun in the second phase clears once the third phase's six ticks have passed.
+  const later = fixture(700);
+  for (let tick = 1; tick <= 25; tick++) later.encounter.resolveHazards(later.context(tick));
+  assert.equal(later.encounter.lastPattern.damageAt, 19);
+  later.boss.vitals.hp = 300;
+  later.encounter.resolveHazards(later.context(26));
+  assert.equal(later.encounter.lastPattern.startTick, 26);
+});
+
+test("no pattern follows itself", () => {
+  const { encounter, context } = fixture(200);
+  const seen = [];
+  for (let tick = 1; tick <= 400; tick++) {
+    encounter.resolveHazards(context(tick));
+    if (encounter.lastPattern?.startTick === tick) seen.push(encounter.lastPattern.patternId);
+  }
+  assert.ok(seen.length > 40);
+  assert.ok(seen.every((id, index) => index === 0 || id !== seen[index - 1]));
 });
 
 test("Hunllef approaches only outside its five tile footprint range", () => {
