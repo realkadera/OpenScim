@@ -1,4 +1,5 @@
 import { buildScene } from "../shared/buildScene.js";
+import { corruptedHunllefAudio } from "./audio.js";
 import { kind, mapSquare, bossId, bossStart, npcTypeId, protectionForms, arena,
   prayerTileMarkersKey, prayerTileMarkerColorKeys, tornadoTileMarkerColorKey } from "./encounter.js";
 
@@ -59,21 +60,7 @@ const bowVisual = { attackAnimation: 426, castSpotanim: -1, castSpotanimHeight: 
 const weaponVisuals = Object.fromEntries([0, 1, 2].flatMap(offset => [
   [23852 + offset, staffVisual], [23855 + offset, bowVisual], // TABLE: corrupted weapon IDs by tier
 ]));
-const floorScene = (eventAudioPlayer) => ({
-  playedEvents: new Set(),
-  consumeEvents(events) {
-    for (const event of events ?? []) {
-      if (event.type !== "inferno_visual" || this.playedEvents.has(event.eventId)) continue;
-      this.playedEvents.add(event.eventId);
-      if (event.animations?.some(animation => animation.actorId === bossId &&
-        (animation.clipId === "switchMagic" || animation.clipId === "switchRange")))
-        eventAudioPlayer?.engine?.play(4454, { channel: "sfx" }, "hunllef-style-switch"); // WIKI: sote_hunleff_change
-      if (event.animations?.some(animation => animation.actorId === bossId && animation.clipId === "tornado"))
-        eventAudioPlayer?.engine?.play(4161, { channel: "sfx" }, "hunllef-tornado-summon"); // inferred: sote_hunleff_attack2 is a candidate for the special attack; confirm against a live capture
-      if (event.projectiles?.some(projectile => projectile.spotAnimId === 1714))
-        eventAudioPlayer?.engine?.play(134, { channel: "sfx" }, "hunllef-prayer-disable"); // WIKI: prayer-disabling sound
-    }
-  },
+const floorScene = () => ({
   update({ state }) {
     return (state.encounter.state.floor ?? []).map(({ x, y, state: floorState }) => {
       const id = `hunllef-floor-${x}-${y}`;
@@ -104,9 +91,10 @@ export const corruptedHunllefPresentation = BaseScene => ({
       build(input, ...rest) { return super.build(withFinalPhaseSafeMarkers(input), ...rest); }
     }
     const resolvedConfig = { ...(context?.encounterRenderConfig ?? renderConfig),
-      createSceneObjectController: () => floorScene(context?.eventAudioPlayer) };
+      createSceneObjectController: floorScene };
     return buildScene(HunllefScene, resolvedConfig, { ...context, encounterRenderConfig: resolvedConfig });
   },
+  audio: corruptedHunllefAudio,
   defaultCamera: { yaw: 180, pitch: -55, zoom: 260 },
   presentation: {
     title: "Corrupted Hunllef", tagline: "The Corrupted Gauntlet", wikiUrl: "https://oldschool.runescape.wiki/w/Corrupted_Hunllef",

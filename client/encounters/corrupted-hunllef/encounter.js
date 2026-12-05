@@ -69,6 +69,24 @@ const projectileFlight = (distance) => 49 + 5 * distance;
 const projectileVisual = { startDelayCycles: 19, slope: 18, startOffset: 0, startHeight: 214, endHeight: 124 };
 const impactIds = { magic: 1710, disable: 1716, tornado: 1718 }; // CACHE
 const tornadoNpcTypeId = 9039; // CACHE
+// The sounds the game's server sends (audio.js plays them): ids, delays in client cycles and
+// ranges are OBS from the two recorded kills, each every time what it goes with happened.
+// Without a position, heard as loud anywhere.
+export const hunllefSoundIds = {
+  range: [4161, 1965], // 107 of 107: sote_hunleff_attack2, 2 cycles in; zygo_spore_cast_and_fire, 6
+  magic: [4154, 222, 223], // 80 of 80: sote_hunleff_magic, 2; windwave_cast_and_fire, 6; windwave_hit as it lands
+  disable: [4154, 134, 135], // 23 of 23: the same, earthwave_cast_and_fire, 6; earthwave_hit as it lands
+  tornado: [4180, 3752, 975], // 18 of 18: sote_hunleff_ranged; dragonslayer_dragonstomp3, 60; poh_sphere_powerup, 65
+  growl: { magic: 6997, range: 6996 }, // 29 and 28: two ticks before the fourth attack, by the style that follows
+  change: 6994, // 56 of 56 switches, sent twice
+  floor: 1315, // 183 of 183: a pattern's warning and its burn, range 16 from the middle of the floor
+  prayer: { range: 2677, magic: 2675, melee: 2676 }, // 33 of 33 swaps, range 16 from its middle; melee inferred
+  tornadoHit: 4114, // 2 of 2: range 16, from the tile
+  hurt: 4166, // 165 of 165 hitsplats on it
+  death: 4167, // 2 of 2: the tick after the kill
+};
+const growlLead = 3; // OBS: 57 of 57 growls, three ticks after the third attack of a style
+const floorMiddle = [arena.minX + 6, arena.minY + 6]; // OBS: the floor sound's tile
 const sameTile = (a, b) => a[0] === b[0] && a[1] === b[1];
 const armourTier = player => {
   const ids = [player.equipment.head, player.equipment.body, player.equipment.legs];
@@ -113,6 +131,7 @@ export class CorruptedHunllefEncounter {
     this.tornadoDueAttack = this.rollTornadoGap(-1);
     this.pendingTornadoSummonTick = null;
     this.pendingSwitchTick = null;
+    this.pendingGrowl = null;
     this.pendingPrayerDisables = [];
     this.pendingMagicImpacts = [];
     this.tornadoes = new Map();
@@ -197,6 +216,8 @@ export class CorruptedHunllefEncounter {
     this.offProtectionHits = 0;
     boss.overheadPrayers = [style];
     boss.npcTypeId = protectionForms[style];
+    this.sounds(context, [{ id: hunllefSoundIds.prayer[style], range: 16,
+      position: [boss.position[0] + 2, boss.position[1] + 2] }]);
   }
   processNpcTick(npc, context) {
     const result = { environmentalDamages: [], npcAttacks: [] };
@@ -217,7 +238,8 @@ export class CorruptedHunllefEncounter {
     }
     if (this.attacksMade >= this.tornadoDueAttack && this.countedAttacks < attacksPerStyle - 1 &&
       this.tornadoes.size === 0 && this.pendingTornadoSummonTick === null) {
-      this.animate(context, "tornado");
+      const [summon, stomp, powerUp] = hunllefSoundIds.tornado;
+      this.animate(context, "tornado", [], [{ id: summon }, { id: stomp, delayCycles: 60 }, { id: powerUp, delayCycles: 65 }]);
       this.pendingTornadoSummonTick = context.tick + tornadoSummonDelay;
       this.tornadoDueAttack = this.rollTornadoGap(this.attacksMade);
     } else {
@@ -237,10 +259,15 @@ export class CorruptedHunllefEncounter {
       }
       this.animate(context, "attack", [{ spotAnimId: projectileIds[disable ? "disable" : style],
         sourcePosition: [npc.position[0] + 2.5, npc.position[1] + 2.5],
-        target: buildActorVisualTarget(player), endDelayCycles: flight, ...projectileVisual }]);
+        target: buildActorVisualTarget(player), endDelayCycles: flight, ...projectileVisual }],
+      style === "range" ? [{ id: hunllefSoundIds.range[0], delayCycles: 2 }, { id: hunllefSoundIds.range[1], delayCycles: 6 }]
+        : (([cast, spell, impact]) => [{ id: cast, delayCycles: 2 }, { id: spell, delayCycles: 6 }, { id: impact, delayCycles: flight }])(
+          hunllefSoundIds[disable ? "disable" : "magic"]));
     }
     this.countedAttacks++;
     this.attacksMade++;
+    if (this.countedAttacks === attacksPerStyle - 1) this.pendingGrowl = { tick: context.tick + growlLead,
+      id: hunllefSoundIds.growl[this.attackStyle === "range" ? "magic" : "range"] };
     if (this.countedAttacks === attacksPerStyle) {
       this.countedAttacks = 0;
       this.pendingSwitchTick = context.tick + 2; // OBS: 56 of 56 switches, two ticks after the fourth attack
@@ -251,9 +278,13 @@ export class CorruptedHunllefEncounter {
     const [fewest, most] = tornadoAttackGap;
     return lastTornadoAttack + fewest + Math.floor(this.random() * (most - fewest + 1));
   }
-  animate(context, clipId, projectiles = []) {
+  animate(context, clipId, projectiles = [], hunllefSounds = []) {
     emitInfernoVisual(context.tickEvents, { animations: [{ actorId: bossId, clipId, delayCycles: 0 }],
-      projectiles, graphics: [] });
+      projectiles, graphics: [], hunllefSounds });
+  }
+  // Sounds alone: [{ id, delayCycles?, range?, position? }] (audio.js).
+  sounds(context, hunllefSounds) {
+    emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [], graphics: [], hunllefSounds });
   }
   summonTornadoes(context, player) {
     const boss = context.world.getNpc(bossId);
@@ -295,7 +326,12 @@ export class CorruptedHunllefEncounter {
       this.attackStyle = this.attackStyle === "range" ? "magic" : "range";
       boss.combat.attackStyle = this.attackStyle;
       this.pendingSwitchTick = null;
-      this.animate(context, this.attackStyle === "magic" ? "switchMagic" : "switchRange"); // CACHE: distinct transition sequences
+      this.animate(context, this.attackStyle === "magic" ? "switchMagic" : "switchRange", [], // CACHE: distinct transition sequences
+        [{ id: hunllefSoundIds.change }, { id: hunllefSoundIds.change }]);
+    }
+    if (this.pendingGrowl && tick >= this.pendingGrowl.tick) {
+      this.sounds(context, [{ id: this.pendingGrowl.id }]);
+      this.pendingGrowl = null;
     }
     const hazards = [];
     const player = context.world.getPlayer();
@@ -309,7 +345,8 @@ export class CorruptedHunllefEncounter {
           baseDamage: rollBetween(this.random, tornadoDamage[armourTier(player)]),
           playerPosition: [...player.position] }); // WIKI: same-tile damage every tick
         emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [],
-          graphics: [{ spotAnimId: impactIds.tornado, target: buildActorVisualTarget(player), height: 0, delayCycles: 0 }] });
+          graphics: [{ spotAnimId: impactIds.tornado, target: buildActorVisualTarget(player), height: 0, delayCycles: 0 }],
+          hunllefSounds: [{ id: hunllefSoundIds.tornadoHit, range: 16, position: [...player.position] }] });
       }
     }
     // OBS: the floor hits on the tick after the player ends a tick on a burning tile (4 of 4),
@@ -318,23 +355,26 @@ export class CorruptedHunllefEncounter {
     const tile = this.floor.get(`${px - arena.minX},${py - arena.minY}`);
     if (tile?.state === "damage") hazards.push({ source: "Corrupted Hunllef's floor", attackType: "typeless",
       baseDamage: floorDamage, playerPosition: [px, py] });
-    this.advanceFloor(tick, floorPhase(boss.vitals.hp, boss.vitals.maxHp));
+    if (this.advanceFloor(tick, floorPhase(boss.vitals.hp, boss.vitals.maxHp)))
+      this.sounds(context, [{ id: hunllefSoundIds.floor, range: 16, position: [...floorMiddle] }]);
     return hazards;
   }
   // The floor's clock (floorPatterns.js): a warning, then a burn of twice the warning of the phase
   // the boss is in by then, then the next pattern on the tick the burn clears.
+  // True when the floor changed this tick.
   advanceFloor(tick, phase) {
     const current = this.lastPattern;
     if (current && this.floor.size > 0) {
       if (tick === current.damageAt) for (const tile of this.floor.values()) tile.state = "damage";
-      if (tick < current.damageAt || tick - current.damageAt < 2 * floorWarningTicks[phase]) return;
+      if (tick < current.damageAt || tick - current.damageAt < 2 * floorWarningTicks[phase]) return tick === current.damageAt;
       this.floor.clear();
-    } else if (tick < this.nextPatternTick) return;
+    } else if (tick < this.nextPatternTick) return false;
     const pool = floorPatterns[phase].filter(({ patternId }) => patternId !== current?.patternId); // OBS: 0 repeats in 90 pairs
     const pattern = pool[Math.floor(this.random() * pool.length)]; // seeded, uniform pool choice
     const damageAt = tick + pattern.warningTicks + (current ? 0 : 1); // OBS: the first warns a tick longer
     this.lastPattern = { patternId: pattern.patternId, phase, startTick: tick, damageAt };
     for (const [x, y] of pattern.tiles) this.floor.set(`${x},${y}`, { x, y, state: "warning", damageAt });
+    return true;
   }
   processPostTick(context) {
     if (this.outcome.phase === "active" && this.pendingMagicImpacts.some(tick => tick <= context.tick)) {
@@ -351,6 +391,8 @@ export class CorruptedHunllefEncounter {
       emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [],
         graphics: [{ spotAnimId: impactIds.disable, target: buildActorVisualTarget(player), height: 100, delayCycles: 0 }] });
     }
+    if (this.outcome.phase === "resolving" && context.tick === this.outcome.decisiveTick + 1)
+      this.sounds(context, [{ id: hunllefSoundIds.death }]);
     if (this.outcome.phase === "resolving" && context.tick >= this.outcome.completionTick)
       this.outcome = { ...this.outcome, phase: "victory" };
     return [];

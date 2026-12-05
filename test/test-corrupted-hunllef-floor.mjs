@@ -19,7 +19,7 @@ function fixture(hp = 1000) {
   const player = { id: "player", alive: true, size: 1, position: [50, 50] };
   const context = (tick) => ({ tick, world: { getNpc: () => boss, getPlayer: () => player,
     occupancy: { isBlocked: (x, y) => x === player.position[0] && y === player.position[1] } },
-    playerPos: [...player.position] });
+    tickEvents: { emit() {} }, playerPos: [...player.position] });
   return { encounter, boss, player, context };
 }
 

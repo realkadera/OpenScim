@@ -16,8 +16,7 @@ test("corrupted staff and bow retain their crystal projectiles", () => {
   }
 });
 
-test("scene resolves its render config with audible Hunllef cues", () => {
-  const calls = [];
+test("scene resolves its render config and the encounter's audio layer", () => {
   class Scene {
     setEncounterRenderConfig(config) { this.config = config; this.controller = config.createSceneObjectController(); }
     setEventAudioPlayer() {}
@@ -25,20 +24,36 @@ test("scene resolves its render config with audible Hunllef cues", () => {
     setGroundItemLoaderSource() {}
   }
   const presentation = corruptedHunllefPresentation(Scene);
-  const scene = presentation.sceneBuilder({
-    encounterRenderConfig: { ...presentation.renderConfig, mapOffset: [40, 40] },
-    eventAudioPlayer: { engine: { play: (...args) => calls.push(args) } },
-  });
+  const scene = presentation.sceneBuilder({ encounterRenderConfig: { ...presentation.renderConfig, mapOffset: [40, 40] } });
   assert.deepEqual(scene.config.mapOffset, [40, 40]);
-  const events = [
-    { type: "inferno_visual", eventId: 1, animations: [{ actorId: "corrupted-hunllef", clipId: "switchMagic" }] },
-    { type: "inferno_visual", eventId: 2, animations: [{ actorId: "corrupted-hunllef", clipId: "tornado" }] },
-    { type: "inferno_visual", eventId: 3, projectiles: [{ spotAnimId: 1714 }] },
-    { type: "inferno_visual", eventId: 4, animations: [{ actorId: "corrupted-hunllef", clipId: "switchRange" }] },
-  ];
-  scene.controller.consumeEvents(events);
-  scene.controller.consumeEvents(events);
-  assert.deepEqual(calls.map(([soundId]) => soundId), [4454, 4161, 134, 4454]);
+  const { rules } = presentation.audio;
+  assert.deepEqual(rules.inferno_visual.resolve({ hunllefSounds: [{ id: 6994 }, { id: 1315, range: 16, position: [56, 56] }] }),
+    { kind: "play", sound: [{ id: 6994, delayCycles: 0, channel: "sfx" },
+      { id: 1315, delayCycles: 0, range: 16, position: [56, 56], channel: "area" }] });
+  assert.deepEqual(rules.inferno_visual.resolve({ animations: [] }), { kind: "pass" });
+  const hurt = (hit) => rules.hit_applied.resolve({ targetId: "corrupted-hunllef", damage: 0, ...hit }).kind;
+  assert.equal(hurt({ attackKind: "ranged", accurate: false }), "play", "OBS: a zero is still a hitsplat");
+  assert.equal(hurt({ attackKind: "magic", accurate: false }), "pass", "a splash makes none");
+  assert.equal(hurt({ targetId: "player", attackKind: "ranged", accurate: true }), "pass");
+});
+
+test("Hunllef's cues are sent on the recorded ticks with the recorded delays", async () => {
+  const heard = [];
+  await runScenario(practice(71, 70), { onTick(tick, engine) {
+    for (const event of engine.getLastTickEvents().filter(event => event.type === "inferno_visual"))
+      for (const { id, delayCycles = 0 } of event.hunllefSounds ?? []) heard.push([tick, id, delayCycles]);
+  } });
+  const at = (tick) => heard.filter(([when]) => when === tick).map(([, id, delay]) => [id, delay]);
+  assert.deepEqual(at(7), [[4161, 2], [1965, 6]], "OBS: the ranged attack");
+  assert.deepEqual(at(20), [[6997, 0]], "OBS: the growl three ticks after the third, before magic");
+  assert.deepEqual(at(24), [[6994, 0], [6994, 0]], "OBS: the switch");
+  const magic = at(27);
+  assert.deepEqual(magic.slice(0, 2), [[4154, 2], [222, 6]], "OBS: the magic attack");
+  assert.ok([223, 135].includes(magic[2][0]) && magic[2][1] >= 54, "the spell's hit as it lands");
+  assert.deepEqual(at(11), [[1315, 0]], "OBS: the first pattern's warning");
+  assert.deepEqual(at(19), [[1315, 0]], "OBS: and its burn");
+  const growls = heard.filter(([, id]) => id === 6996 || id === 6997).map(([tick, id]) => [tick, id]);
+  assert.deepEqual(growls, [[20, 6997], [40, 6996], [60, 6997]], "by the style that follows");
 });
 
 // Every launch of a run: [tick, the clip, the projectile's spot animation].
@@ -217,14 +232,35 @@ test("Hunllef swaps its prayer as the sixth attack of another style is launched"
   const launches = [];
   let opened;
   let swappedAt;
+  let swapSound;
   const scenario = { ...practice(1, 60), start: [55, 52], equipment: { weapon: 23854 },
     script(tick, api) { if (tick === 1) api.act({ type: "attackTarget", targetId: "corrupted-hunllef" }); } };
   await runScenario(scenario, { onTick(tick, engine) {
     opened ??= engine.encounter.protection;
     if (engine.getLastTickEvents().some(event => event.type === "attack_started" && event.targetId === "corrupted-hunllef")) launches.push(tick);
     if (swappedAt === undefined && engine.encounter.protection === "magic") swappedAt = tick;
+    for (const event of engine.getLastTickEvents().filter(event => event.type === "inferno_visual"))
+      for (const sound of event.hunllefSounds ?? []) if (sound.id === 2675) swapSound = [tick, sound];
   } });
   assert.equal(opened, "range", "seed 1 opens on Protect from Missiles");
   assert.ok(launches.length >= 6);
   assert.equal(swappedAt, launches[5], "OBS: on the sixth cast's launch, not its landing");
+  const boss = [swapSound[1].position[0] - 2, swapSound[1].position[1] - 2];
+  assert.deepEqual([swapSound[0], swapSound[1].range], [swappedAt, 16], "OBS: heard from its middle, range 16");
+  assert.ok(boss.every(coordinate => coordinate >= 50 && coordinate <= 57));
+});
+
+test("Hunllef's death cry follows the kill by a tick", async () => {
+  let killedAt;
+  const cries = [];
+  const scenario = { ...practice(1, 40), start: [55, 52], equipment: { weapon: 23854 },
+    script(tick, api) { if (tick === 1) api.act({ type: "attackTarget", targetId: "corrupted-hunllef" }); } };
+  await runScenario(scenario, { onTick(tick, engine) {
+    if (tick === 1) engine.worldState.actors.get("corrupted-hunllef").vitals.hp = 1;
+    killedAt ??= engine.encounter.outcome?.decisiveTick;
+    for (const event of engine.getLastTickEvents().filter(event => event.type === "inferno_visual"))
+      if (event.hunllefSounds?.some(({ id }) => id === 4167)) cries.push(tick);
+  } });
+  assert.ok(killedAt !== undefined, "the boss died");
+  assert.deepEqual(cries, [killedAt + 1], "OBS: 2 of 2");
 });
