@@ -18,6 +18,12 @@ function getProjectileBlockFlag(directionX, directionY) {
     return CollisionFlag.BLOCK_SOUTH_PROJECTILE;
   }
 }
+// Whether a projectile moving one tile along (moveX, moveY) may enter a tile:
+// the tile is on the map and has no blocker facing that way.
+function canProjectileEnter(collisionMap, tileX, tileY, moveX, moveY) {
+  const flag = collisionMap.getFlag(tileX, tileY);
+  return flag !== -1 && (flag & getProjectileBlockFlag(moveX, moveY)) === 0;
+}
 function hasLineOfSight(fromX, fromY, toX, toY) {
   const collisionMap = getArenaCollisionMap();
   if (!collisionMap) {
@@ -32,15 +38,6 @@ function hasLineOfSight(fromX, fromY, toX, toY) {
   const distanceY = Math.abs(dy);
   const stepX = Math.sign(dx);
   const stepY = Math.sign(dy);
-  const canProjectileEnter = (tileX, tileY, moveX, moveY) => {
-    const flag = collisionMap.getFlag(tileX, tileY);
-    return (
-      flag !== -1 &&
-      (flag &
-        getProjectileBlockFlag(moveX, moveY)) ===
-        0
-    );
-  };
   if (distanceX > distanceY) {
     let fixedY = 32768 + (fromY << 16);
     const slopeY = distanceX === 0 ? 0 : Math.floor((distanceY << 16) / distanceX);
@@ -51,12 +48,12 @@ function hasLineOfSight(fromX, fromY, toX, toY) {
     while (x !== toX) {
       x += stepX;
       const tileY = fixedY >> 16;
-      if (!canProjectileEnter(x, tileY, stepX, 0)) {
+      if (!canProjectileEnter(collisionMap, x, tileY, stepX, 0)) {
         return false;
       }
       fixedY += slopeY * stepY;
       const nextTileY = fixedY >> 16;
-      if (nextTileY !== tileY && !canProjectileEnter(x, nextTileY, 0, stepY)) {
+      if (nextTileY !== tileY && !canProjectileEnter(collisionMap, x, nextTileY, 0, stepY)) {
         return false;
       }
     }
@@ -71,12 +68,12 @@ function hasLineOfSight(fromX, fromY, toX, toY) {
   while (y !== toY) {
     y += stepY;
     const tileX = fixedX >> 16;
-    if (!canProjectileEnter(tileX, y, 0, stepY)) {
+    if (!canProjectileEnter(collisionMap, tileX, y, 0, stepY)) {
       return false;
     }
     fixedX += slopeX * stepX;
     const nextTileX = fixedX >> 16;
-    if (nextTileX !== tileX && !canProjectileEnter(nextTileX, y, stepX, 0)) {
+    if (nextTileX !== tileX && !canProjectileEnter(collisionMap, nextTileX, y, stepX, 0)) {
       return false;
     }
   }
