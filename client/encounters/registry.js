@@ -51,6 +51,16 @@ import { buildSandboxDefinition } from "./sandbox/encounter.js";
 //                      from it
 //   variantPlayers     optional { kind: { min, max } }: a variant kind's own
 //                      limits, over `players` (Yama's contracts: alone)
+//   recordingTakeover  optional: how a run takes over a game recording of
+//                      the fight at one of its ticks (engine/
+//                      recordingTakeover.js): kindOf(observation, asked)
+//                      answers the kind the recording is a fight of (or
+//                      null, not this encounter's); read(observation,
+//                      { kind, toLocal }) answers { takeover, notes? }, the
+//                      encounter's options.takeover (with playerStart
+//                      added: its getDefaultPlayerStart answers it, so a
+//                      restart begins there). findRecordingTakeover
+//                      answers from it
 // A definition is written beside its encounter, in the encounter.js of its
 // directory, and found here: see the list below.
 //
@@ -105,6 +115,17 @@ function getDefinitionKinds(definition) {
 var definitionByKind = new Map(registeredEncounterDefinitions.flatMap((definition) => getDefinitionKinds(definition).map((kind) => [kind, definition])));
 function getDefinitionOfKind(kind) {
   return definitionByKind.get(kind);
+}
+// The encounter that can take over a game recording (engine/recordingTakeover.js), and the kind it is a fight
+// of: { kind, recordingTakeover }, or null. `askedKind`, when given, is the kind the player chose.
+function findRecordingTakeover(observation, askedKind) {
+  for (const definition of registeredEncounterDefinitions) {
+    const takeover = definition.recordingTakeover;
+    if (!takeover || (askedKind !== undefined && !getDefinitionKinds(definition).includes(askedKind))) continue;
+    const kind = takeover.kindOf(observation, askedKind);
+    if (kind) return { kind, recordingTakeover: takeover };
+  }
+  return null;
 }
 var infiniteHealthToggle = {
   key: "infiniteHealth",
@@ -239,4 +260,4 @@ for (const definition of registeredEncounterDefinitions) {
 for (const definition of registeredEncounterDefinitions) {
   for (const [variantKind, descriptor] of Object.entries(definition.variantDescriptors ?? {})) variantDescriptors.set(variantKind, descriptor);
 }
-export { registeredEncounterDefinitions, encounterDirectories, getDefinitionKinds, controlsByKind, getEncounterControls, isIntroEnabledForKind, hasCountdownMovement, getEncounterPlayerLimits, resolveKindOrRetiredEntry, encounterRegistry };
+export { registeredEncounterDefinitions, encounterDirectories, getDefinitionKinds, findRecordingTakeover, controlsByKind, getEncounterControls, isIntroEnabledForKind, hasCountdownMovement, getEncounterPlayerLimits, resolveKindOrRetiredEntry, encounterRegistry };

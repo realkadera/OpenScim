@@ -25,6 +25,7 @@ import { getNpcPursuitMoves } from "../shared/npcMovement.js";
 import { buildNpcProjectileVisual, healNpc } from "../shared/npcHelpers.js";
 import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import { vardorvisCombatAchievements } from "./combatAchievements.js";
+import { readVardorvisTakeover, vardorvisKindOf } from "./takeover.js";
 
 export const vardorvisKind = "vardorvis";
 export const vardorvisAwakenedKind = "vardorvis_awakened";
@@ -163,6 +164,11 @@ const closeOrOpen = (map, closed) => {
 // The tick's event buffer, for the heal's hitsplat: the engine's rules hook
 // (getEngineRules) is not handed one. Kept off the encounter, out of its state.
 const tickEventsOf = new WeakMap();
+// A run that takes over a recorded fight (takeover.js, restore): the actors it starts with beside him, for
+// createNpcs, and the visuals of what was already under way, drawn again on its first tick. Kept off the
+// encounter, out of its state: a run that takes nothing over is as it was.
+const restoredActorsOf = new WeakMap();
+const restoredVisualsOf = new WeakMap();
 const onFootprint = ([px, py], [x, y], size) => px >= x && px < x + size && py >= y && py < y + size;
 const onFloor = ([x, y]) => x >= ring.minX && x <= ring.maxX && y >= ring.minY && y <= ring.maxY && !pillars.has(x + "," + y);
 
@@ -263,9 +269,11 @@ function plainActor(id, npcTypeId, size, position, idle) {
 }
 
 class VardorvisEncounter {
-  constructor(kind = vardorvisKind, version = versions.postQuest) {
+  constructor(kind = vardorvisKind, version = versions.postQuest, takeover = null) {
     this.kind = kind;
     Object.defineProperty(this, "version", { value: version }); // fixed for the fight: not state
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     this.reset();
   }
   reset(seeds) {
@@ -292,6 +300,46 @@ class VardorvisEncounter {
     this.strangles = 0;
     this.lastSetWasStrangle = false;
     this.setBarrier(false);
+    if (this.takeover) this.restore(this.takeover);
+  }
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is). Every
+  // reset starts the run there again.
+  restore(takeover) {
+    this.tick = 0;
+    this.fightStart = takeover.fightStart;
+    this.barrierTick = takeover.barrierTick;
+    this.nextAxesTick = takeover.nextAxesTick;
+    this.strangleDue = takeover.strangleDue;
+    this.strangles = takeover.strangles;
+    this.lastSetWasStrangle = takeover.lastSetWasStrangle;
+    this.lastDartTick = takeover.lastDartTick ?? -Infinity;
+    this.darts = takeover.darts && { ...takeover.darts, side: takeover.darts.side ?? Math.floor(this.random() * 4) };
+    this.bleed = takeover.bleed && { end: takeover.bleed.end, due: new Set(takeover.bleed.due) };
+    this.cracks = takeover.cracks.map(({ tick, tiles }) => ({ tick, tiles: tiles.map((tile) => [...tile]) }));
+    if (takeover.headRollTick !== null && this.random() < headChance) this.headDueTick = takeover.headRollTick;
+    const actors = [];
+    const visuals = { animations: [], projectiles: [], graphics: [] };
+    for (const { position, dir, throwTick } of takeover.tendrils) {
+      const actor = plainActor("vardorvis-tendril-" + ++this.serial, ids.tendril, 3, position, seqs.tendrilIdle);
+      this.tendrils.push({ actor, dir: [...dir], throwTick });
+      actors.push(actor);
+      visuals.animations.push({ actorId: actor.id, clipId: "windup", delayCycles: 0 });
+    }
+    for (const { position, dir, step, cut } of takeover.axes) {
+      const actor = plainActor("vardorvis-axe-" + ++this.serial, ids.axe, 3, position, seqs.axeSpin);
+      this.axes.set(actor.id, { actor, dir: [...dir], step, cut });
+      actors.push(actor);
+    }
+    for (const { position, impacts } of takeover.heads) {
+      const actor = plainActor("vardorvis-head-" + ++this.serial, ids.head, 1, position, seqs.headScream);
+      impacts.forEach(({ style, impactTick }, n) => this.heads.push({ actor, style, impactTick, last: n === impacts.length - 1 }));
+      actors.push(actor);
+    }
+    for (const { tiles } of this.cracks) {
+      for (const [x, y] of tiles) visuals.graphics.push({ spotAnimId: spots.crackWarning, target: { kind: "tile", position: [x, y] }, height: crackLift, delayCycles: 0 });
+    }
+    restoredActorsOf.set(this, actors);
+    restoredVisualsOf.set(this, visuals);
   }
   getSeeds() {
     return { encounterSeed: this.seed };
@@ -300,7 +348,7 @@ class VardorvisEncounter {
     return {};
   }
   getDefaultPlayerStart() {
-    return [...playerStart];
+    return [...(this.takeover?.playerStart ?? playerStart)]; // a run that takes over: where the recording had the player
   }
   getIntroConfig() {
     return null;
@@ -344,13 +392,22 @@ class VardorvisEncounter {
     const formulaStats = structuredClone(getMonsterFormulaStats(ids.boss, tableVersion));
     formulaStats.levels.strength = strength[0];
     formulaStats.levels.defence = defence[0];
-    return [{
+    const boss = {
       id: bossActorId, kind: "npc", role: "boss", npcTypeId: ids.boss, archetypeId: "vardorvis", size: 2, alive: true,
       position: [...bossStart], previousPosition: [...bossStart], facing: 0, history: new Map(),
       vitals: { hp: maxHp, maxHp }, formulaStats,
       combat: { attackSpeed: attackTicks, attackRange: 1, attackStyle: "melee", nextActionTick: Infinity, targetId: "player", lastAttackTick: null,
         animations: { idle: seqs.idle, walk: seqs.walk, run: seqs.walk, attack: seqs.melee, death: seqs.death } },
-    }];
+    };
+    if (!this.takeover) return [boss];
+    // A run that takes over: him as the recording had him, and what stood beside him (restore).
+    const { position, hp, facing, nextActionTick, lastAttackTick } = this.takeover.boss;
+    Object.assign(boss, { position: [...position], previousPosition: [...position], facing });
+    boss.vitals.hp = hp;
+    if (this.fightStart !== null) Object.assign(boss.combat, { nextActionTick, lastAttackTick });
+    this.scaleStats(boss);
+    this.boss = boss;
+    return [boss, ...(restoredActorsOf.get(this) ?? [])];
   }
   // WIKI: he is not aggressive. OBS: his clock and the barrier start on the
   // tick the first hit on him lands.
@@ -378,6 +435,8 @@ class VardorvisEncounter {
     const player = context.world.getPlayer();
     const at = [...context.playerPos];
     tickEventsOf.set(this, context.tickEvents);
+    // A run that takes over draws again, on its first tick, what was already under way (restore).
+    if (restoredVisualsOf.has(this) && context.tick === 1) emitInfernoVisual(context.tickEvents, restoredVisualsOf.get(this));
     if (boss?.alive) this.scaleStats(boss);
     if (this.barrierStands(context.tick)) this.setBarrier(true);
     // OBS: an axe cuts whoever is under it, then moves; once per axe.
@@ -755,9 +814,18 @@ class VardorvisEncounter {
   }
 }
 
+// How a run takes over a recorded fight (takeover.js): his numbers, handed to it.
+const takeoverRules = {
+  kinds: { [vardorvisKind]: versions.postQuest, [vardorvisAwakenedKind]: versions.awakened },
+  defaultKind: vardorvisKind,
+  ids, seqs, spots, tendrilAnchors, axeSteps, bleed, dartSides, oppositeSide, strangle,
+  attackTicks, firstAttackTicks, throwTicks, eruptTicks, headRideTicks, headFlightTicks,
+  dirOf: (anchor) => [Math.sign(centre[0] - (anchor[0] + 1)), Math.sign(centre[1] - (anchor[1] + 1))],
+};
+
 export const vardorvisDefinition = {
   kind: vardorvisKind,
-  factory: () => new VardorvisEncounter(),
+  factory: (options) => new VardorvisEncounter(vardorvisKind, versions.postQuest, options?.takeover),
   descriptor: {
     kind: vardorvisKind,
     displayName: "Vardorvis",
@@ -789,8 +857,13 @@ export const vardorvisDefinition = {
     variantLabel: "Version",
   },
   controls: { defaultMechanicsConfig: {}, mechanicsToggles: [], debugActions: [] },
-  variantFactories: { [vardorvisAwakenedKind]: () => new VardorvisEncounter(vardorvisAwakenedKind, versions.awakened) },
+  variantFactories: { [vardorvisAwakenedKind]: (options) => new VardorvisEncounter(vardorvisAwakenedKind, versions.awakened, options?.takeover) },
   variantControls: { [vardorvisAwakenedKind]: { defaultMechanicsConfig: {}, mechanicsToggles: [], debugActions: [] } },
+  // A run that takes over a game recording of the fight (engine/recordingTakeover.js).
+  recordingTakeover: {
+    kindOf: (observation, asked) => vardorvisKindOf(observation, asked, takeoverRules),
+    read: (observation, { kind, toLocal }) => readVardorvisTakeover(observation, { kind, toLocal }, takeoverRules),
+  },
 };
 // How the registry finds it (encounters/registry.js), and where it stands in the encounter picker.
 export { vardorvisDefinition as definition };
