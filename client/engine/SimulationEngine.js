@@ -2244,7 +2244,12 @@ var SimulationEngine = class {
   }
   findNextNpcByProcessingOrder(lastProcessingOrder) {
     let nextNpc = null;
-    for (const npc of this.worldState.getNpcs()) {
+    // The actors themselves, not getNpcs(): that copies every NPC into a
+    // new array, and this runs once for every NPC's turn.
+    for (const npc of this.worldState.actors.values()) {
+      if (npc.kind !== "npc") {
+        continue;
+      }
       const processingOrder = npc.processingOrder;
       if (processingOrder === undefined) {
         throw new Error(
