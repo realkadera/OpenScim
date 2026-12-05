@@ -68,6 +68,7 @@ import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import { centre, heading, isSheltered, lightningSectors, ring, sectorCount, sectorOf, turnSector } from "./geometry.js";
 import { leviathanLoadouts } from "./loadouts.js";
 import { leviathanCombatAchievements } from "./combatAchievements.js";
+import { leviathanKindOf, readLeviathanTakeover } from "./takeover.js";
 
 export const leviathanKind = "leviathan";
 export const leviathanAwakenedKind = "leviathan_awakened"; // dt2/bosses.js, awakenedKind
@@ -457,10 +458,40 @@ function tableFormulaStats(version) {
 
 const shadowSpells = new Set(["Shadow Rush", "Shadow Burst", "Shadow Blitz", "Shadow Barrage"]);
 
+// The pathfinder and the tornado as they come up, from their south-west tile.
+const pathfinderActor = (position) => ({
+  id: pathfinderActorId, kind: "npc", role: "npc", npcTypeId: ids.pathfinder, archetypeId: pathfinderActorId, size: 3, alive: true,
+  position: [...position], previousPosition: [...position], facing: 0,
+  untargetable: true, blocksNpcMovement: false, passThruNpcs: true, history: new Map(),
+  vitals: { hp: 1, maxHp: 1 },
+  combat: { attackSpeed: 1, attackRange: 0, attackStyle: "typeless", nextActionTick: Infinity, targetId: null, lastAttackTick: null,
+    animations: { idle: seqs.pathfinderIdle, walk: seqs.pathfinderIdle, run: seqs.pathfinderIdle, attack: null, death: null } },
+});
+const tornadoActor = (position) => ({
+  id: tornadoActorId, kind: "npc", role: "npc", npcTypeId: ids.tornado, archetypeId: tornadoActorId, size: 1, alive: true,
+  position: [...position], previousPosition: [...position], facing: 0,
+  untargetable: true, blocksNpcMovement: false, passThruNpcs: true, history: new Map(),
+  vitals: { hp: 1, maxHp: 1 },
+  combat: { attackSpeed: 1, attackRange: 0, attackStyle: "typeless", nextActionTick: Infinity, targetId: null, lastAttackTick: null,
+    animations: { idle: seqs.tornado, walk: seqs.tornado, run: seqs.tornado, attack: null, death: null } },
+});
+// The sector a strike lit, by its tiles (the one that shares the most of them).
+function sectorOfStrike(tiles) {
+  const lit = new Set(tiles.map(key));
+  let best = 0, most = -1;
+  lightningSectors.forEach((sector, n) => {
+    const shared = sector.filter((tile) => lit.has(key(tile))).length;
+    if (shared > most) [best, most] = [n, shared];
+  });
+  return best;
+}
+
 class LeviathanEncounter {
-  constructor(kind = leviathanKind, version = versions.postQuest) {
+  constructor(kind = leviathanKind, version = versions.postQuest, takeover = null) {
     this.kind = kind;
     Object.defineProperty(this, "version", { value: version }); // fixed for the fight: not state
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     // Not state: the arena as the engine handed it, its open tiles, the world,
     // for the hooks that are handed none, and its undrained levels.
     for (const name of ["arenaBase", "floor", "world", "levels"]) Object.defineProperty(this, name, { value: null, writable: true });
@@ -501,7 +532,68 @@ class LeviathanEncounter {
     this.pushed = null; // { tick, to }: where the last rock on the player put them
     // The awakened fight's own state; the post-quest one has none of it.
     if (this.version === versions.awakened) this.awakened = { enrageTick: null, tornado: null };
+    if (this.takeover) this.restore(this.takeover);
     if (this.arenaBase) setArenaConfig(this.arenaWithRubble(), getArenaDefaultWalkable());
+  }
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is). Every
+  // tick in it is the run's: what was in the air or due is queued again, a special under way goes on from where it is.
+  restore(takeover) {
+    this.surfaced = takeover.surfaced;
+    this.volley = takeover.volley;
+    this.orbs = takeover.orbs;
+    this.bites = takeover.bites;
+    this.stuns = takeover.stuns;
+    this.nextAttackTick = takeover.nextAttackTick;
+    this.firstRoar = takeover.firstRoar;
+    if (takeover.nextSpecial) this.nextSpecial = takeover.nextSpecial; // else drawn, as for a fight from its start
+    this.enraged = takeover.enraged;
+    this.nextEnrageRockTick = takeover.nextEnrageRockTick;
+    this.rockWaves = takeover.rockWaves;
+    for (const [x, y, rotation] of takeover.rubble) this.rubble.set(key([x, y]), [x, y, rotation]);
+    if (takeover.stun) this.stun = { ...takeover.stun, face: [...takeover.stun.face] };
+    if (this.awakened) {
+      this.awakened.enrageTick = takeover.enrageTick;
+      if (takeover.tornado) this.awakened.tornado = { holdUntil: takeover.tornado.holdUntil, hitTick: null };
+    }
+    const pathfinder = takeover.pathfinder;
+    if (pathfinder?.position) this.pathfinder = { walkTick: pathfinder.walkTick, destination: pathfinder.destination };
+    else if (pathfinder) {
+      const corner = pathfinder.corner ?? this.pathfinderCorner();
+      this.at(pathfinder.spawnTick, (ctx) => this.spawnPathfinder(ctx, corner));
+    }
+    if (takeover.special) {
+      const { kind, start, lastStrike, seen, aim } = takeover.special;
+      const special = { kind, start, id: this.epoch };
+      // The lightning: the sector it last struck and where the player stood for the next; before its first strike,
+      // the one beside where the player stood as it began.
+      if (kind === "lightning" && lastStrike) {
+        special.sector = sectorOfStrike(lastStrike);
+        if (seen) special.seen = [...seen];
+      } else if (kind === "lightning" && aim && start + lightning.start <= 0) special.sector = (sectorOf(aim) + 1) % sectorCount;
+      this.special = special;
+      const on = () => this.special === special;
+      if (kind === "lightning") this.lightning(null, on, start);
+      else this.smoke(null, on, start);
+    }
+    const { due } = takeover;
+    for (const { style, lands } of due.orbs) {
+      this.inFlight.push({ style, lands });
+      this.at(lands, (ctx, hits) => this.landOrb(ctx, hits, style, null));
+    }
+    if (due.bite) this.later(1, (ctx, hits) => this.landBite(ctx, hits));
+    if (due.chip) this.chip();
+    if (due.roar) this.queueRoar(due.roar.tick, due.roar.late);
+    const epoch = this.epoch;
+    if (due.roarSeq) this.later(1, (ctx) => this.epoch === epoch && this.animate(ctx, "roar"));
+    if (due.stunnedSeq) this.later(1, (ctx) => {
+      if (this.epoch !== epoch || !this.stun) return;
+      this.animate(ctx, "stunned");
+      this.onBoss(ctx, spots.stunned, 30);
+    });
+    for (const { tile, rotation, lands } of due.rocks) this.fallRock(tile, rotation, lands);
+    for (const { tile, lands } of due.debris) this.fallDebris(tile, lands);
+    for (const { tile, lands } of due.thrown) this.fallThrown(tile, lands);
+    for (const { tile, lands } of due.sideOrbs) this.fallSideOrb(tile, lands);
   }
   getSeeds() {
     return { encounterSeed: this.seed };
@@ -510,7 +602,7 @@ class LeviathanEncounter {
     return {};
   }
   getDefaultPlayerStart() {
-    return [...climbedTo];
+    return [...(this.takeover?.playerStart ?? climbedTo)]; // a run that takes over: where the recording had the player
   }
   getIntroConfig() {
     return null;
@@ -535,13 +627,27 @@ class LeviathanEncounter {
     const formulaStats = tableFormulaStats(this.version);
     const { maxHp } = this.version;
     this.levels = { ...formulaStats.levels };
-    return [{
+    const boss = {
       id: bossActorId, kind: "npc", role: "boss", npcTypeId: ids.boss, archetypeId: "leviathan", size: bossSize, alive: true,
       position: [...bossStart], previousPosition: [...bossStart], facing: 0, history: new Map(),
       vitals: { hp: maxHp, maxHp }, formulaStats,
       combat: { attackSpeed: volleys[0].interval, attackRange: 30, attackStyle: "magic", nextActionTick: firstAttackTicks, targetId: "player", lastAttackTick: null,
         animations: { idle: seqs.idle, walk: seqs.idle, run: seqs.idle, attack: seqs.orbStart, death: seqs.death } },
-    }];
+    };
+    if (!this.takeover) return [boss];
+    // A run that takes over: it as the recording had it, and the pathfinder and the tornado where they stood (restore).
+    const { boss: was, pathfinder, tornado } = this.takeover;
+    boss.position = [...was.position];
+    boss.previousPosition = [...was.position];
+    boss.facing = was.facing ?? 0;
+    boss.vitals.hp = was.hp;
+    boss.combat.nextActionTick = this.nextAttackTick;
+    boss.combat.lastAttackTick = was.lastAttackTick;
+    if (this.stun) boss.lockedFacing = boss.facing;
+    const npcs = [boss];
+    if (pathfinder?.position) npcs.push(pathfinderActor(pathfinder.position));
+    if (tornado) npcs.push(tornadoActor(tornado.position));
+    return npcs;
   }
   moveNpc(npc, context) {
     if (npc.id === tornadoActorId) return this.moveTornado(npc, context);
@@ -637,15 +743,7 @@ class LeviathanEncounter {
     // OBS: the startup sequence and its launch for the first orb of a volley
     // and every orb of a slower one, and the single a tick later.
     const startup = volley.interval > 1 || this.orbs === 0;
-    const attack = rollNpcAttack({
-      attacker: boss, target: player, random: this.random,
-      // Accuracy is rolled (inferred: its attack bonuses in the monster table
-      // are for that; a melee orb as a crush, inferred). The prayer is the one
-      // up as the orb lands (WIKI).
-      plan: { formulaStyle: style === "melee" ? "melee_crush" : style === "range" ? "ranged" : "magic", damageType: style, attackKind: style,
-        maxHit: this.version.orbMaxHit[style], impactDelayTicks: volley.flight, sourceDeathPolicy: "cancel-before-impact" },
-    });
-    const damage = attack?.accuracySucceeded ? attack.rolledDamage : 0;
+    const damage = this.orbDamage(boss, player, style, volley.flight);
     const mouth = mouthFor(player.position);
     const flightCycles = volley.flight > 1 ? volley.flight * cyclesPerTick : oneTickOrbCycles;
     emitInfernoNpcAttack(context, {
@@ -660,35 +758,53 @@ class LeviathanEncounter {
     if (volley.interval > 1) this.later(1, (ctx) => {
       if (this.epoch === epoch && !this.stun && !this.special) this.animate(ctx, "orbSingle");
     });
-    this.later(volley.flight, (ctx, hits) => {
-      const target = ctx.world.getPlayer();
-      if (!target?.alive) return;
-      // WIKI: enraged, its attacks go through the prayer of a player out of the
-      // pathfinder's aura (not before the pathfinder is there: the update of 16
-      // August 2023). OBS 11/25: as the pathfinder stands after this tick's step,
-      // the player before theirs.
-      const middle = this.enraged ? this.pathfinderMiddleNext(ctx) : null;
-      const pierces = middle !== null && chebyshev(middle, ctx.playerPos) > auraRadius;
-      // OBS 11/25: its impact is drawn on a player it hurts alone (12 of 12; none of
-      // 57 that a prayer met). One whose roll misses too (inferred: none did).
-      if (pierces || target.activePrayer !== prayerAgainst[style])
-        emitInfernoVisual(ctx.tickEvents, { animations: [], projectiles: [],
-          graphics: [{ spotAnimId: spots.impact[style], target: buildActorVisualTarget(target), height: impactHeight, delayCycles: 0 }] });
-      hits.push({ source: "The Leviathan's orb", attackType: style, baseDamage: damage, playerPosition: [...ctx.playerPos], ...(pierces ? { prayerReduction: { type: "bypass" } } : {}) });
-    });
+    this.later(volley.flight, (ctx, hits) => this.landOrb(ctx, hits, style, damage));
     this.nextAttackTick = tick + volley.interval;
     if (this.enraged) {
       if (volley.interval === 1) this.orbs++; // its startup is the first orb's alone
     } else if (++this.orbs >= volley.orbs) {
       this.orbs = 0;
       this.nextAttackTick += pauseAfterRoar(volley);
-      this.later(volley.interval, (ctx) => {
-        if (this.epoch !== epoch || this.enraged || this.stun || this.special) return;
-        this.roar(ctx, volley.interval === 1);
-        this.volley = Math.min(volleys.length - 1, this.volley + 1);
-      });
+      this.queueRoar(tick + volley.interval, volley.interval === 1);
     }
     return { environmentalDamages: [] };
+  }
+  // An orb's hit, rolled as it is sent: accuracy is rolled (inferred: its attack bonuses in the monster table are for
+  // that; a melee orb as a crush, inferred). The prayer is the one up as the orb lands (WIKI).
+  orbDamage(boss, player, style, flight) {
+    const attack = rollNpcAttack({
+      attacker: boss, target: player, random: this.random,
+      plan: { formulaStyle: style === "melee" ? "melee_crush" : style === "range" ? "ranged" : "magic", damageType: style, attackKind: style,
+        maxHit: this.version.orbMaxHit[style], impactDelayTicks: flight, sourceDeathPolicy: "cancel-before-impact" },
+    });
+    return attack?.accuracySucceeded ? attack.rolledDamage : 0;
+  }
+  // An orb lands. `damage`: its roll, or null for one a run took over in the air, rolled now.
+  landOrb(ctx, hits, style, damage) {
+    const target = ctx.world.getPlayer();
+    if (!target?.alive) return;
+    // WIKI: enraged, its attacks go through the prayer of a player out of the
+    // pathfinder's aura (not before the pathfinder is there: the update of 16
+    // August 2023). OBS 11/25: as the pathfinder stands after this tick's step,
+    // the player before theirs.
+    const middle = this.enraged ? this.pathfinderMiddleNext(ctx) : null;
+    const pierces = middle !== null && chebyshev(middle, ctx.playerPos) > auraRadius;
+    // OBS 11/25: its impact is drawn on a player it hurts alone (12 of 12; none of
+    // 57 that a prayer met). One whose roll misses too (inferred: none did).
+    if (pierces || target.activePrayer !== prayerAgainst[style])
+      emitInfernoVisual(ctx.tickEvents, { animations: [], projectiles: [],
+        graphics: [{ spotAnimId: spots.impact[style], target: buildActorVisualTarget(target), height: impactHeight, delayCycles: 0 }] });
+    const baseDamage = damage ?? this.orbDamage(ctx.world.getNpc(bossActorId), target, style, 0);
+    hits.push({ source: "The Leviathan's orb", attackType: style, baseDamage, playerPosition: [...ctx.playerPos], ...(pierces ? { prayerReduction: { type: "bypass" } } : {}) });
+  }
+  // The roar after a volley, unless a stun, a special or the enrage comes first.
+  queueRoar(tick, late) {
+    const epoch = this.epoch;
+    this.at(tick, (ctx) => {
+      if (this.epoch !== epoch || this.enraged || this.stun || this.special) return;
+      this.roar(ctx, late);
+      this.volley = Math.min(volleys.length - 1, this.volley + 1);
+    });
   }
   // The bite, for a player beside the pool (WIKI: Protect from Melee blocks it).
   // OBS kills: it lands a tick after it starts (7 of 7), and the volley goes on
@@ -698,11 +814,12 @@ class LeviathanEncounter {
     this.nextAttackTick = context.tick + biteRest;
     emitInfernoNpcAttack(context, { actor: boss, target: player, clipId: "bite", kind: "leviathan_bite", impactDelayTicks: 1 });
     this.animateTails(context, "bite"); // OBS
-    this.later(1, (ctx, hits) => {
-      if (!ctx.world.getPlayer()?.alive) return;
-      hits.push({ source: "The Leviathan's bite", attackType: "melee", baseDamage: [...this.version.biteHit], playerPosition: [...ctx.playerPos] });
-    });
+    this.later(1, (ctx, hits) => this.landBite(ctx, hits));
     return { environmentalDamages: [] };
+  }
+  landBite(ctx, hits) {
+    if (!ctx.world.getPlayer()?.alive) return;
+    hits.push({ source: "The Leviathan's bite", attackType: "melee", baseDamage: [...this.version.biteHit], playerPosition: [...ctx.playerPos] });
   }
   // A roar: its chip a tick later, the rocks on the player, and the first time
   // the two rocks that tell its first special. `late`: after a one-tick volley,
@@ -752,9 +869,12 @@ class LeviathanEncounter {
       const fall = debrisFalls[Math.floor(this.random() * debrisFalls.length)];
       const spotAnimId = spots.debris[Math.floor(this.random() * spots.debris.length)];
       emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [], graphics: [{ spotAnimId, target: tileTarget(tile), height: rockLift, delayCycles: fall.delay }] });
-      this.falling.push({ tile: [...tile], lands: this.tick + fall.ticks });
-      this.later(fall.ticks, (ctx, hits) => this.rockHits(ctx, hits, tile, "A falling rock", true, false));
+      this.fallDebris(tile, this.tick + fall.ticks);
     }
+  }
+  fallDebris(tile, lands) {
+    this.falling.push({ tile: [...tile], lands });
+    this.at(lands, (ctx, hits) => this.rockHits(ctx, hits, tile, "A falling rock", true, false));
   }
   isOpen(tile) {
     return (this.arenaBase?.walkableTiles?.has(key(tile)) ?? true) && !this.rubble.has(key(tile));
@@ -792,8 +912,11 @@ class LeviathanEncounter {
     const tile = [...at];
     const rotation = Math.floor(this.random() * 4);
     emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [], graphics: [{ spotAnimId: spots.falling[rotation], target: tileTarget(tile), height: rockLift, delayCycles: fallingDelayCycles }] });
-    this.falling.push({ tile, lands: this.tick + rockTicks });
-    this.later(rockTicks, (ctx, hits) => {
+    this.fallRock(tile, rotation, this.tick + rockTicks);
+  }
+  fallRock(tile, rotation, lands) {
+    this.falling.push({ tile, lands });
+    this.at(lands, (ctx, hits) => {
       this.rockHits(ctx, hits, tile, "A falling rock", false, true);
       this.placeRubble(tile, rotation);
     });
@@ -890,17 +1013,19 @@ class LeviathanEncounter {
     this.special = null;
     this.nextAttackTick = this.tick + rest;
   }
-  lightning(context, on) {
-    emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [], graphics: [], lightningCharges: true });
-    this.later(lightning.start, (ctx) => {
+  // `start`: the tick it began; a run that takes one over (restore) queues what is still to come of it, with no context.
+  lightning(context, on, start = this.tick) {
+    if (context) emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [], graphics: [], lightningCharges: true });
+    const after = (ticks, run) => start + ticks > this.tick && this.at(start + ticks, run);
+    after(lightning.start, (ctx) => {
       if (!on()) return;
       this.animate(ctx, "lightning");
       this.special.sector = (sectorOf(ctx.playerPos) + 1) % sectorCount;
     });
-    this.later(lightning.loop, (ctx) => on() && this.animate(ctx, "lightningLoop"));
-    for (let n = 0; n < lightning.strikes; n++) this.later(lightning.first + n, (ctx, hits) => on() && this.strike(ctx, hits));
-    this.later(lightning.end, (ctx) => on() && this.animate(ctx, "lightningEnd"));
-    this.later(lightning.over, () => on() && this.endSpecial(lightning.rest));
+    after(lightning.loop, (ctx) => on() && this.animate(ctx, "lightningLoop"));
+    for (let n = 0; n < lightning.strikes; n++) after(lightning.first + n, (ctx, hits) => on() && this.strike(ctx, hits));
+    after(lightning.end, (ctx) => on() && this.animate(ctx, "lightningEnd"));
+    after(lightning.over, () => on() && this.endSpecial(lightning.rest));
   }
   // One strike, on every tile of a sector at once.
   strike(context, hits) {
@@ -928,18 +1053,22 @@ class LeviathanEncounter {
         projectiles: [{ spotAnimId: spots.sideOrb, sourcePosition: [centre[0] + 0.5, centre[1] + 0.5], target: tileTarget(tile),
           startDelayCycles: flight.from, endDelayCycles: flight.ticks * cyclesPerTick, ...sideOrbProjectile }],
         graphics: [{ spotAnimId: spots.sideOrbShadow, target: tileTarget(tile), height: 0, delayCycles: flight.shadow }] });
-      this.later(flight.ticks, (later, hits) => {
-        emitInfernoVisual(later.tickEvents, { animations: [], projectiles: [], graphics: [{ spotAnimId: spots.sideOrbLands, target: tileTarget(tile), height: 0, delayCycles: 0 }] });
-        if (later.world.getPlayer()?.alive && key(later.playerPos) === key(tile))
-          hits.push({ source: "The Leviathan's lightning orb", attackType: "typeless", baseDamage: [...this.version.sideOrbHit], playerPosition: [...later.playerPos] });
-      });
+      this.fallSideOrb(tile, this.tick + flight.ticks);
     }
   }
-  smoke(context, on) {
+  fallSideOrb(tile, lands) {
+    this.at(lands, (later, hits) => {
+      emitInfernoVisual(later.tickEvents, { animations: [], projectiles: [], graphics: [{ spotAnimId: spots.sideOrbLands, target: tileTarget(tile), height: 0, delayCycles: 0 }] });
+      if (later.world.getPlayer()?.alive && key(later.playerPos) === key(tile))
+        hits.push({ source: "The Leviathan's lightning orb", attackType: "typeless", baseDamage: [...this.version.sideOrbHit], playerPosition: [...later.playerPos] });
+    });
+  }
+  smoke(context, on, start = this.tick) {
     this.cover = new Set();
-    this.later(smoke.spit, (ctx) => on() && this.animate(ctx, "spit"));
+    const after = (ticks, run) => start + ticks > this.tick && this.at(start + ticks, run);
+    after(smoke.spit, (ctx) => on() && this.animate(ctx, "spit"));
     for (let n = 0; n < smoke.rocks; n++)
-      this.later(smoke.firstRock + n, (ctx) => {
+      after(smoke.firstRock + n, (ctx) => {
         if (!on() || !ctx.world.getPlayer()?.alive) return;
         if (n === 0) this.animate(ctx, "spitLoop");
         const tile = [...ctx.playerPos];
@@ -947,22 +1076,25 @@ class LeviathanEncounter {
         emitInfernoVisual(ctx.tickEvents, { animations: [], graphics: [],
           projectiles: [{ spotAnimId: spots.boulder, sourcePosition: [mouth[0] + 0.5, mouth[1] + 0.5], target: tileTarget(tile),
             startDelayCycles: 0, endDelayCycles: smoke.rockFlight * cyclesPerTick, ...boulderProjectile }] });
-        this.falling.push({ tile, lands: ctx.tick + smoke.rockFlight });
-        this.later(smoke.rockFlight, (later, hits) => {
-          if (this.outcome.phase !== "active") return;
-          this.rockHits(later, hits, tile, "A thrown rock", true, true);
-          // OBS 11/25: a second rock on a tile leaves nothing more, and is not drawn landing.
-          if (this.placeRubble(tile, 0))
-            emitInfernoVisual(later.tickEvents, { animations: [], projectiles: [], graphics: [{ spotAnimId: spots.boulderLands, target: tileTarget(tile), height: rockLift, delayCycles: 0 }] });
-        });
+        this.fallThrown(tile, ctx.tick + smoke.rockFlight);
       });
-    this.later(smoke.charge, (ctx) => {
+    after(smoke.charge, (ctx) => {
       if (!on()) return;
       this.animate(ctx, "blast");
       this.onBoss(ctx, spots.blastCharge);
     });
-    this.later(smoke.blast, (ctx, hits) => on() && this.blast(ctx, hits));
-    this.later(smoke.over, () => on() && this.endSpecial(smoke.rest));
+    after(smoke.blast, (ctx, hits) => on() && this.blast(ctx, hits));
+    after(smoke.over, () => on() && this.endSpecial(smoke.rest));
+  }
+  fallThrown(tile, lands) {
+    this.falling.push({ tile, lands });
+    this.at(lands, (later, hits) => {
+      if (this.outcome.phase !== "active") return;
+      this.rockHits(later, hits, tile, "A thrown rock", true, true);
+      // OBS 11/25: a second rock on a tile leaves nothing more, and is not drawn landing.
+      if (this.placeRubble(tile, 0))
+        emitInfernoVisual(later.tickEvents, { animations: [], projectiles: [], graphics: [{ spotAnimId: spots.boulderLands, target: tileTarget(tile), height: rockLift, delayCycles: 0 }] });
+    });
   }
   blast(context, hits) {
     this.animate(context, "lightningEnd");
@@ -1027,14 +1159,7 @@ class LeviathanEncounter {
     const [cx, cy] = pathfinderCorners[corner];
     this.say(context, messages.enraged); // OBS 11/25: as it appears (3 of 3)
     this.pathfinder = { walkTick: context.tick + pathfinderWalkTicks, destination: (corner + 1) % pathfinderCorners.length };
-    context.spawnNpc({
-      id: pathfinderActorId, kind: "npc", role: "npc", npcTypeId: ids.pathfinder, archetypeId: pathfinderActorId, size: 3, alive: true,
-      position: [cx - 1, cy - 1], previousPosition: [cx - 1, cy - 1], facing: 0,
-      untargetable: true, blocksNpcMovement: false, passThruNpcs: true, history: new Map(),
-      vitals: { hp: 1, maxHp: 1 },
-      combat: { attackSpeed: 1, attackRange: 0, attackStyle: "typeless", nextActionTick: Infinity, targetId: null, lastAttackTick: null,
-        animations: { idle: seqs.pathfinderIdle, walk: seqs.pathfinderIdle, run: seqs.pathfinderIdle, attack: null, death: null } },
-    });
+    context.spawnNpc(pathfinderActor([cx - 1, cy - 1]));
     this.animate(context, "spawn", pathfinderActorId);
   }
   pathfinderCentre(world) {
@@ -1057,14 +1182,7 @@ class LeviathanEncounter {
     const near = this.floor.filter((tile) => chebyshev(tile, context.playerPos) <= tornadoNear && !this.rubble.has(key(tile)));
     const at = near[Math.floor(this.random() * near.length)] ?? [...context.playerPos];
     this.awakened.tornado = { holdUntil: context.tick + 1, hitTick: null };
-    context.spawnNpc({
-      id: tornadoActorId, kind: "npc", role: "npc", npcTypeId: ids.tornado, archetypeId: tornadoActorId, size: 1, alive: true,
-      position: [...at], previousPosition: [...at], facing: 0,
-      untargetable: true, blocksNpcMovement: false, passThruNpcs: true, history: new Map(),
-      vitals: { hp: 1, maxHp: 1 },
-      combat: { attackSpeed: 1, attackRange: 0, attackStyle: "typeless", nextActionTick: Infinity, targetId: null, lastAttackTick: null,
-        animations: { idle: seqs.tornado, walk: seqs.tornado, run: seqs.tornado, attack: null, death: null } },
-    });
+    context.spawnNpc(tornadoActor(at));
   }
   moveTornado(npc, context) {
     const { tornado } = this.awakened;
@@ -1091,7 +1209,10 @@ class LeviathanEncounter {
     if (attack.targetId === bossActorId && attack.attackType === "melee") this.say(context, messages.melee);
   }
   later(ticks, run) {
-    this.queue.push({ tick: this.tick + ticks, run });
+    this.at(this.tick + ticks, run);
+  }
+  at(tick, run) {
+    this.queue.push({ tick, run });
   }
   animate(context, clipId, actorId = bossActorId) {
     emitInfernoVisual(context.tickEvents, { animations: [{ actorId, clipId, delayCycles: 0 }], projectiles: [], graphics: [] });
@@ -1190,9 +1311,33 @@ class LeviathanEncounter {
   }
 }
 
+// How a run takes over a recorded fight (takeover.js): its numbers, handed to it.
+const takeoverVersion = (version) => ({
+  maxHp: version.maxHp, enrageHp: version.enrageHp, tornadoHp: version.tornadoHp, firstVolley: version.firstVolley, stunTicks: version.stunTicks,
+  volleyAfterStun: version.volleyAfterStun, enraged: version.enraged, enrageDelay: version.enrageDelay,
+  enrageFirstAttackTicks: version.enrageFirstAttackTicks, enrageRockTicks: version.enrageRockTicks,
+});
+export const leviathanTakeoverRules = {
+  kinds: { [leviathanKind]: takeoverVersion(versions.postQuest), [leviathanAwakenedKind]: takeoverVersion(versions.awakened) },
+  defaultKind: leviathanKind,
+  ids,
+  seqs: { spawn: seqs.spawn, death: seqs.death, bite: seqs.bite, roar: seqs.roar, orbEnd: seqs.orbEnd },
+  spots: {
+    orb: spots.orb, falling: spots.falling, debris: spots.debris, boulder: spots.boulder, sideOrb: spots.sideOrb,
+    lightningGround: spots.lightningGround, pathfinderMark: spots.pathfinderMark, tornadoHit: spots.tornadoHit,
+  },
+  messages: Object.fromEntries(Object.entries(messages).map(([name, { text }]) => [name, text])),
+  volleys,
+  pauses: volleys.map(pauseAfterRoar),
+  firstAttackTicks, biteRest, rockTicks, debrisFalls, cyclesPerTick,
+  lightning: { start: lightning.start, over: lightning.over, rest: lightning.rest },
+  smoke: { over: smoke.over, rest: smoke.rest },
+  pathfinderTicks, pathfinderWalkTicks, pathfinderCorners, tornadoHold, tells, centre,
+};
+
 export const leviathanDefinition = {
   kind: leviathanKind,
-  factory: () => new LeviathanEncounter(),
+  factory: (options) => new LeviathanEncounter(leviathanKind, versions.postQuest, options?.takeover),
   descriptor: {
     kind: leviathanKind,
     displayName: "The Leviathan",
@@ -1222,8 +1367,13 @@ export const leviathanDefinition = {
     combatAchievements: leviathanCombatAchievements,
   },
   controls: { defaultMechanicsConfig: {}, mechanicsToggles: [], debugActions: [] },
-  variantFactories: { [leviathanAwakenedKind]: () => new LeviathanEncounter(leviathanAwakenedKind, versions.awakened) },
+  variantFactories: { [leviathanAwakenedKind]: (options) => new LeviathanEncounter(leviathanAwakenedKind, versions.awakened, options?.takeover) },
   variantControls: { [leviathanAwakenedKind]: { defaultMechanicsConfig: {}, mechanicsToggles: [], debugActions: [] } },
+  // A run that takes over a game recording of the fight (engine/recordingTakeover.js).
+  recordingTakeover: {
+    kindOf: (observation, asked) => leviathanKindOf(observation, asked, leviathanTakeoverRules),
+    read: (observation, { kind, toLocal, recording }) => readLeviathanTakeover(observation, { kind, toLocal, recording }, leviathanTakeoverRules),
+  },
 };
 // How the registry finds it (encounters/registry.js), and where it stands in the encounter picker.
 export { leviathanDefinition as definition };

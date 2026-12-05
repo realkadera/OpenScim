@@ -12,6 +12,7 @@ import { isCorrectProtectionPrayer } from "../../engine/damage.js";
 import { Prayer } from "../../engine/prayerTables.js";
 import { corruptedHunllefLoadouts } from "./loadouts.js";
 import { corruptedHunllefCombatAchievements } from "./combatAchievements.js";
+import { readHunllefTakeover, hunllefKindOf } from "./takeover.js";
 
 export const kind = "corrupted_hunllef";
 export const bossId = "corrupted-hunllef";
@@ -67,9 +68,21 @@ const startPhases = [
   { value: "low", label: "Phase 3", phase: 2 },
 ];
 
+// A tornado (CACHE: 9039), walking at the player till it goes.
+const tornadoActor = (id, position) => ({ id, kind: "npc", role: "hazard", npcTypeId: tornadoNpcTypeId, archetypeId: kind,
+  size: 1, alive: true, untargetable: true, blocksNpcMovement: false,
+  position: [...position], previousPosition: [...position], facing: 0, history: new Map(),
+  vitals: { hp: 1, maxHp: 1 }, combat: { attackSpeed: 0, attackRange: 0,
+    attackStyle: "typeless", nextActionTick: Infinity, targetId: null, lastAttackTick: null,
+    animations: { idle: null, walk: null, run: null, attack: null, death: null } } });
+
 export class CorruptedHunllefEncounter {
   kind = kind;
-  constructor() { this.reset(); }
+  constructor(takeover = null) {
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
+    this.reset();
+  }
   reset(seeds) {
     this.seed = seeds?.encounterSeed ?? Math.floor(Math.random() * 2 ** 32);
     this.random = createSeededRandom(this.seed);
@@ -92,6 +105,44 @@ export class CorruptedHunllefEncounter {
     this.pendingMagicImpacts = [];
     this.tornadoes = new Map();
     this.nextTornadoId = 0;
+    if (this.takeover?.begun) this.restore(this.takeover);
+  }
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is): his prayer
+  // and the player's count against it, his style and attacks of it, his switch and tornadoes to come, the tornadoes
+  // out, the floor, and his shots in the air. Its ticks are the run's; the recording's moment is its tick 0.
+  restore(takeover) {
+    this.protection = takeover.protection;
+    this.offProtectionHits = takeover.offProtectionHits;
+    this.attackStyle = takeover.attackStyle;
+    this.countedAttacks = takeover.countedAttacks;
+    this.magicDisableUsed = takeover.magicDisableUsed;
+    this.nextAttackTick = takeover.nextAttackAt;
+    this.nextPursuitTick = 0;
+    this.pendingSwitchTick = takeover.switchAt;
+    this.nextTornadoTick = takeover.nextTornadoAt;
+    this.pendingTornadoSummonTick = takeover.summonAt;
+    this.nextTornadoId = takeover.tornadoes.length;
+    this.tornadoes = new Map(takeover.tornadoes.map(({ expiresAt }, n) => [`hunllef-tornado-${n}`, { expiresAt }]));
+    this.floor = new Map(takeover.floor.map((tile) => [`${tile.x},${tile.y}`, { ...tile }]));
+    this.nextPatternTick = takeover.nextPatternAt;
+    this.lastPattern = takeover.lastPattern;
+    this.pendingPrayerDisables = takeover.shots.filter(({ disable }) => disable).map(({ landsAt }) => landsAt);
+    this.pendingMagicImpacts = takeover.shots.filter(({ style, disable }) => style === "magic" && !disable).map(({ landsAt }) => landsAt);
+    this.carriedShots = takeover.shots.map((shot) => ({ ...shot }));
+  }
+  // The shots a recording had in the air, each landing on its tick: rolled now, against the player as he is now.
+  landCarriedShots(npc, player, context) {
+    const shots = this.carriedShots;
+    this.carriedShots = [];
+    const tier = armourTier(player);
+    return shots.map(({ style, disable, landsAt }) => {
+      const attack = rollNpcAttack({ attacker: npc, target: player, random: this.random,
+        plan: { formulaStyle: style === "range" ? "ranged" : "magic", damageType: style,
+          attackKind: disable ? "hunllef_prayer_disable" : `hunllef_${style}`,
+          maxHit: unprayedMaxHits[tier], impactDelayTicks: Math.max(0, landsAt - context.tick), prayerCheckAt: "impact", sourceDeathPolicy: "persist" } });
+      if (attack) attack.prayerReduction = { type: "reduce", value: prayedDamageRatios[tier] };
+      return attack && { ...attack, isContinuation: true };
+    }).filter(Boolean);
   }
   getSeeds() { return { encounterSeed: this.seed }; }
   getDefaultMechanicsConfig() { return { infiniteHealth: true, [startPhaseKey]: "full", [prayerTileMarkersKey]: false,
@@ -100,12 +151,12 @@ export class CorruptedHunllefEncounter {
   configureRunStart(mechanics, context) {
     this.startPhase = startPhases.find(({ value }) => value === mechanics[startPhaseKey])?.phase ?? 0;
     const player = context?.world?.getPlayer();
-    if (player) {
+    if (player && !this.takeover?.begun) {
       player.activePrayer = Prayer.ProtectRange; // inferred simulator convenience: Hunllef always opens Ranged
       player.prayerState.activePrayers = [Prayer.ProtectRange];
     }
   }
-  getDefaultPlayerStart() { return [...playerStart]; }
+  getDefaultPlayerStart() { return [...(this.takeover?.playerStart ?? playerStart)]; } // a run that takes over: where the recording had the player
   getIntroConfig() { return null; }
   getArenaConfig() {
     return { bounds: { ...arena, width: 12, height: 12 }, collisionMap: null,
@@ -113,13 +164,27 @@ export class CorruptedHunllefEncounter {
   }
   createNpcs() {
     const hp = getMonsterHitpoints(npcTypeId); // TABLE
-    return [{ id: bossId, kind: "npc", role: "boss", npcTypeId: protectionForms[this.protection], archetypeId: kind,
+    const taken = this.takeover?.begun ? this.takeover : null;
+    const npcs = [{ id: bossId, kind: "npc", role: "boss", npcTypeId: protectionForms[this.protection], archetypeId: kind,
       size: 5, alive: true, position: [...bossStart], previousPosition: [...bossStart], facing: 0, history: new Map(),
       overheadPrayers: [this.protection],
       vitals: { hp: hpAtPhase(hp, this.startPhase), maxHp: hp }, formulaStats: structuredClone(getMonsterFormulaStats(npcTypeId)),
       combat: { attackSpeed: attackInterval, attackRange: bossAttackRange, attackStyle: "range", nextActionTick: 0,
         targetId: "player", lastAttackTick: null,
         animations: { idle: 8417, walk: 8416, run: 8416, attack: null, death: null } } }]; // CACHE sequences; boss idle for staging
+    if (taken) {
+      // A run that takes over: him where, as and how hurt the recording had him, and the tornadoes out.
+      const boss = npcs[0];
+      boss.position = [...taken.boss.tile];
+      boss.previousPosition = [...taken.boss.tile];
+      boss.facing = taken.boss.facing;
+      boss.npcTypeId = protectionForms[taken.protection];
+      boss.vitals = { hp: taken.hp, maxHp: hp };
+      boss.combat.attackStyle = taken.attackStyle;
+      boss.combat.nextActionTick = taken.nextAttackAt;
+      taken.tornadoes.forEach(({ tile }, n) => npcs.push(tornadoActor(`hunllef-tornado-${n}`, tile)));
+    }
+    return npcs;
   }
   moveNpc(npc, context) {
     if (this.tornadoes.has(npc.id)) {
@@ -172,6 +237,8 @@ export class CorruptedHunllefEncounter {
     const result = { environmentalDamages: [], npcAttacks: [] };
     if (npc.id !== bossId || !npc.alive || this.outcome.phase !== "active") return result;
     const player = context.world.getPlayer();
+    // A run that takes over: the shots the recording had in the air land as they would have.
+    if (this.carriedShots?.length && player?.alive) result.npcAttacks.push(...this.landCarriedShots(npc, player, context));
     if (!player?.alive || context.tick < this.nextAttackTick) return result;
     const gap = (value, from) => Math.max(0, from - value, value - (from + npc.size - 1));
     const distance = Math.max(gap(player.position[0], npc.position[0]), gap(player.position[1], npc.position[1]));
@@ -229,12 +296,7 @@ export class CorruptedHunllefEncounter {
       do { position = [arena.minX + Math.floor(this.random() * 12), arena.minY + Math.floor(this.random() * 12)]; }
       while (sameTile(position, player.position)); // inferred from tsps: only the player's exact tile is excluded
       const id = `hunllef-tornado-${this.nextTornadoId++}`;
-      context.spawnNpc({ id, kind: "npc", role: "hazard", npcTypeId: tornadoNpcTypeId, archetypeId: kind,
-        size: 1, alive: true, untargetable: true, blocksNpcMovement: false,
-        position, previousPosition: [...position], facing: 0, history: new Map(),
-        vitals: { hp: 1, maxHp: 1 }, combat: { attackSpeed: 0, attackRange: 0,
-          attackStyle: "typeless", nextActionTick: Infinity, targetId: null, lastAttackTick: null,
-          animations: { idle: null, walk: null, run: null, attack: null, death: null } } });
+      context.spawnNpc(tornadoActor(id, position));
       this.tornadoes.set(id, { expiresAt: context.tick + tornadoLifetime });
     }
   }
@@ -333,7 +395,44 @@ export class CorruptedHunllefEncounter {
   getNpcDamageSourceLabel() { return "Corrupted Hunllef"; }
 }
 
-export const corruptedHunllefDefinition = { kind, factory: () => new CorruptedHunllefEncounter(), descriptor: {
+// How a run takes over a recorded fight (takeover.js): his numbers, handed to it.
+export const corruptedHunllefTakeoverRules = {
+  kind,
+  ids: { boss: [...Object.values(protectionForms), 9038], dying: 9038, tornado: tornadoNpcTypeId }, // CACHE; OBS (Outside): 9038 as he dies
+  styleOfForm: Object.fromEntries(Object.entries(protectionForms).map(([style, id]) => [id, style])),
+  // OBS (Outside): his attack 8419, his summoning of tornadoes 8418, his switches 8754 (to magic) and 8755 (to ranged).
+  seqs: { attack: 8419, tornado: 8418, toMagic: 8754, toRange: 8755 },
+  projectiles: { range: projectileIds.range, magic: projectileIds.magic, disable: projectileIds.disable },
+  // OBS (Outside): the corrupted staff's 1723 and bow's 249 at him; inferred: the halberd's swings 428 and 440 (no
+  // melee in the recorded fight).
+  playerProjectiles: { magic: [1723], range: [249] },
+  playerMelee: [428, 440],
+  // OBS (Outside): the floor's warning (36047) and burning (36048) objects.
+  locs: { warning: 36047, damage: 36048 },
+  arena,
+  room: { minX: arena.minX - 2, maxX: arena.maxX + 2, minY: arena.minY - 2, maxY: arena.maxY + 2 }, // the 16 by 16 room
+  half: 2, // where a 5-tile NPC is drawn: its middle
+  playerStart,
+  hitpoints: maxBossHp,
+  phaseShares: [2 / 3, 1 / 3], // floorPatterns.js: floorPhase
+  offProtectionSwitch: 6, // getEngineRules: the sixth attack of another style
+  attacksPerStyle,
+  attackInterval,
+  hitDelay: 2, // processNpcTick: impactDelayTicks
+  tornadoInterval,
+  firstTornado: readyTicks + tornadoInterval, // reset: his first, as the run's
+  // OBS (Outside, the one public fight): what is under way plays on with the game's timings.
+  firstAttack: 5, // his first attack after the player comes into the room
+  firstPattern: 9, // the floor's first pattern
+  switchAfter: 2, // his switch of style after his fourth attack (16 of 16)
+  tornadoSpawnAfter: 3, // his tornadoes after his summoning (5 of 5)
+  tornadoLife: 21, // (5 of 5)
+  floorFirstWarning: 8,
+  floorWarning: [7, 5, 3], // by his hitpoints' third
+  floorDamage: [14, 10, 6],
+};
+
+export const corruptedHunllefDefinition = { kind, factory: (options) => new CorruptedHunllefEncounter(options?.takeover), descriptor: {
   kind, displayName: "Corrupted Hunllef", description: "Prepare in the Corrupted Gauntlet boss room.",
   // The texts of the page for search engines (client/seo/routes.js).
   seo: {
@@ -364,7 +463,12 @@ export const corruptedHunllefDefinition = { kind, factory: () => new CorruptedHu
   bossHpPresets: startPhases.map(({ label, phase }) => ({ label,
     hp: hpAtPhase(maxBossHp, phase), hint: phase === 0 ? "First floor pattern pool."
       : `Starts floor pattern pool ${phase + 1} on the next pattern.` })),
-  debugActions: [] } };
+  debugActions: [] },
+  // Taking over a recording of a fight of his (engine/recordingTakeover.js, takeover.js).
+  recordingTakeover: {
+    kindOf: (observation, asked) => hunllefKindOf(observation, asked, corruptedHunllefTakeoverRules),
+    read: (observation, { toLocal, recording }) => readHunllefTakeover(observation, { toLocal, recording }, corruptedHunllefTakeoverRules),
+  } };
 // The current registry discovers each encounter directory automatically.
 export { corruptedHunllefDefinition as definition };
 export const order = 80;

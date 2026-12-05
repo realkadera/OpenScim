@@ -19,6 +19,7 @@ function emitZulrahVisual(tickEvents, visual) {
 import { zulrahRotations, zulrahSpots } from "./rotations.js";
 import { animationTicks } from "./animations.js";
 import { zulrahLoadouts } from "./loadouts.js";
+import { readZulrahTakeover, zulrahKindOf } from "./takeover.js";
 
 export const zulrahKind = "zulrah";
 
@@ -131,12 +132,51 @@ function faceTile(actor, targetTile) {
   actor.lockedFacing = angle;
 }
 
+// The actions of a phase, in the order it takes them (`clouds` and `snakelings` as the mechanics have them on).
+export function zulrahPhaseActions(phase, { clouds: cloudsOn = true, snakelings: snakelingsOn = true } = {}) {
+  if (phase.interleaved) {
+    const actions = [];
+    const volleys = cloudsOn && phase.cloudVolleys ? [...phase.cloudVolleys] : [];
+    const snakelings = snakelingsOn && phase.snakelings ? [...phase.snakelings] : [];
+    const maxLen = Math.max(volleys.length, snakelings.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      if (i < volleys.length) actions.push({ kind: "venom", volley: volleys[i] });
+      if (i < snakelings.length) actions.push({ kind: "snakeling", spec: snakelings[i] });
+    }
+    const attackCount = phase.attacks ?? 0;
+    const attackKind = phase.pattern === "melee" ? "melee" : "attack";
+    for (let i = 0; i < attackCount; i += 1) {
+      actions.push({ kind: attackKind });
+    }
+    return actions;
+  }
+  const actions = [];
+  const attackCount = phase.attacks ?? 0;
+  const attackKind = phase.pattern === "melee" ? "melee" : "attack";
+  for (let i = 0; i < attackCount; i += 1) {
+    actions.push({ kind: attackKind });
+  }
+  if (cloudsOn && phase.cloudVolleys?.length) {
+    for (const volley of phase.cloudVolleys) {
+      actions.push({ kind: "venom", volley });
+    }
+  }
+  if (snakelingsOn && phase.snakelings?.length) {
+    for (const spec of phase.snakelings) {
+      actions.push({ kind: "snakeling", spec });
+    }
+  }
+  return actions;
+}
+
 const zulrahBossNpc = defineNpc({
   id: "zulrah-boss",
   move: false,
   tick: ({ actor, context, config }) => {
     const encounter = config.getEncounter();
-    return encounter.tickBoss(actor, context);
+    const turn = encounter.tickBoss(actor, context);
+    // A run that takes over: the shots the recording had in the air land as they would have.
+    return encounter.carriedShots?.length ? encounter.landCarriedShots(actor, context, turn) : turn;
   },
 });
 
@@ -199,11 +239,48 @@ export const snakelingNpc = defineNpc({
   },
 });
 
+// A snakeling as it hatches (or as a run that takes over has it: its hitpoints left).
+function snakelingActor(id, specType, position, spawnTick, nextActionTick, hp) {
+  const npcTypeId = specType === "magic" ? zulrahNpcIds.snakelingMagic : zulrahNpcIds.snakelingMelee;
+  const hitpoints = getMonsterHitpoints(npcTypeId);
+  return snakelingNpc.createActor(
+    {
+      id,
+      kind: "npc",
+      role: "minion",
+      npcTypeId,
+      archetypeId: "snakeling",
+      size: 1,
+      alive: true,
+      spawnTick,
+      lifetimeTicks: snakelingLifetimeTicks,
+      position: [...position],
+      previousPosition: [...position],
+      facing: 0,
+      history: new Map(),
+      vitals: { hp: hp ?? hitpoints, maxHp: hitpoints },
+      formulaStats: structuredClone(getMonsterFormulaStats(npcTypeId)),
+      combat: {
+        attackSpeed: 3, // WIKI: snakeling attack speed 3
+        attackRange: specType === "magic" ? 10 : 1,
+        attackStyle: specType === "magic" ? "magic" : "melee",
+        nextActionTick,
+        targetId: "player",
+        lastAttackTick: null,
+        animations: { attack: specType === "magic" ? 2414 /* CACHE: magic shoot */ : 2408 /* CACHE: melee attack */, death: 2407 /* CACHE: death */ },
+      },
+    },
+    {},
+  );
+}
+
 class ZulrahEncounter {
   kind = zulrahKind;
   runStartMechanicsKeys = [zulrahRotationKey, zulrahSnakelingsKey, zulrahToxicCloudsKey];
 
-  constructor() {
+  constructor(takeover = null) {
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     this.definitions = new NpcDefinitionRegistry([
       zulrahBossNpc.register({ getEncounter: () => this }),
       snakelingNpc.register({}),
@@ -237,6 +314,70 @@ class ZulrahEncounter {
     this.isInitialOpener = true;
     this.openerEarlyTriggered = false;
     this.openerDelayEndTick = emergeDurationTicks + openerDelayTicks;
+    if (this.takeover) this.restore(this.takeover);
+  }
+
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is): which
+  // rotation (drawn among those that fit), the phase and its actions left, its clock, and what is out or in the air.
+  restore(takeover) {
+    if (!takeover.begun) return;
+    const { candidates } = takeover;
+    const { rotation, phaseIndex } = candidates.length > 1 ? candidates[Math.floor(this.random() * candidates.length)] : candidates[0];
+    this.rotation = rotation;
+    this.phaseIndex = phaseIndex;
+    const phase = this.getCurrentPhase();
+    const left = { ...takeover.done };
+    this.phaseActions = this.buildPhaseActions(phase).filter(({ kind }) => (left[kind] > 0 ? (left[kind]--, false) : true));
+    this.phaseState = takeover.phaseState;
+    this.stateUntilTick = takeover.stateUntil ?? 0;
+    this.bossAnimation = { clipId: takeover.clip.id, startedTick: takeover.clip.startedAt };
+    this.phaseAttackCount = takeover.attacksDone;
+    this.pendingMeleeTarget = takeover.slam ? [...takeover.slam.target] : null;
+    this.meleeWindupEndTick = takeover.slam ? takeover.slam.landsAt : null;
+    this.carriedSlamNextAt = takeover.slam?.nextAt ?? null; // the game's next action after the slam under way
+    this.pendingClouds = takeover.cloudsFlying.map(({ tile: [x, y], landsAt }) => ({ x, y, landTick: landsAt }));
+    this.activeClouds = takeover.clouds.map(({ tile: [x, y], expiresAt }) => ({ x, y, expiresTick: expiresAt }));
+    // An egg in the air hatches the snakeling of the phase's list it was (its kind, where the list names one).
+    const specs = phase.snakelings ?? [];
+    this.pendingSnakelings = takeover.eggs.map(({ tile, hatchAt, n }) => ({
+      ...(n !== null && specs[n]?.type ? { type: specs[n].type } : {}),
+      position: [...tile],
+      spawnAtTick: hatchAt,
+    }));
+    this.snakelingCounter = takeover.snakelings.length;
+    this.spawnedSnakelingIds = takeover.snakelings.map((_, n) => `snakeling_${n + 1}`);
+    this.isInitialOpener = false;
+    this.openerEarlyTriggered = false;
+    this.carriedShots = takeover.shots.map((shot) => ({ ...shot }));
+  }
+
+  // The shots a recording had in the air, each landing on its tick: rolled now, against the player as he is now.
+  landCarriedShots(actor, context, turn) {
+    const player = context.world.getPlayer();
+    const shots = this.carriedShots;
+    this.carriedShots = [];
+    if (!actor.alive || !player?.alive) return turn;
+    const npcAttacks = [...(turn.npcAttacks ?? [])];
+    for (const { magic, landsAt } of shots) {
+      const npcAttack = rollNpcAttack({
+        attacker: actor,
+        target: player,
+        plan: {
+          formulaStyle: magic ? "magic" : "ranged",
+          damageType: magic ? "magic" : "range",
+          attackKind: magic ? "magic_fire" : "range_arrow",
+          maxHit: 41, // WIKI: Zulrah max hit is 41 for ranged and magic.
+          impactDelayTicks: Math.max(0, landsAt - context.tick),
+          prayerCheckAt: "launch",
+          sourceDeathPolicy: "cancel-before-impact",
+        },
+        random: context.random,
+      });
+      if (!npcAttack) continue;
+      if (npcAttack.baseDamage > 0) npcAttack.applyPoison = venomVarpSeverity;
+      npcAttacks.push({ ...npcAttack, isContinuation: true });
+    }
+    return { ...turn, npcAttacks };
   }
 
   getSeeds() {
@@ -253,7 +394,7 @@ class ZulrahEncounter {
   }
 
   getDefaultPlayerStart() {
-    return [...playerStart];
+    return [...(this.takeover?.playerStart ?? playerStart)]; // a run that takes over: where the recording had the player
   }
 
   getIntroConfig() {
@@ -316,6 +457,7 @@ class ZulrahEncounter {
     this.isInitialOpener = true;
     this.openerEarlyTriggered = false;
     this.openerDelayEndTick = emergeDurationTicks + openerDelayTicks;
+    if (this.takeover) this.restore(this.takeover);
   }
 
   getEngineRules() {
@@ -361,7 +503,7 @@ class ZulrahEncounter {
     const npcTypeId = formToNpcTypeId(phase.form);
     const hitpoints = getMonsterHitpoints(npcTypeId);
     const pos = zulrahSpots[phase.spot] ?? zulrahCenterStart;
-    return [
+    const npcs = [
       zulrahBossNpc.createActor(
         {
           id: zulrahActorId,
@@ -392,6 +534,25 @@ class ZulrahEncounter {
         {},
       ),
     ];
+    if (this.takeover?.begun) this.restoreActors(npcs);
+    return npcs;
+  }
+
+  // A run that takes over: Zulrah as the recording had it (its hitpoints, whether it can be attacked, its next
+  // action), and the snakelings out.
+  restoreActors(npcs) {
+    const takeover = this.takeover;
+    const boss = npcs[0];
+    boss.vitals.hp = takeover.hp;
+    boss.untargetable =
+      this.phaseState === "submerging" ||
+      this.phaseState === "submerged" ||
+      (this.phaseState === "emerging" && 0 < this.bossAnimation.startedTick + animationTicks(this.bossAnimation.clipId));
+    boss.combat.nextActionTick = takeover.nextAt ?? 0;
+    faceTile(boss, takeover.playerStart);
+    takeover.snakelings.forEach(({ type, tile, hp, bornAt, nextAttackAt }, n) => {
+      npcs.push(snakelingActor(this.spawnedSnakelingIds[n], type, tile, bornAt, nextAttackAt, hp));
+    });
   }
 
   getNpcDefinitions() {
@@ -399,39 +560,7 @@ class ZulrahEncounter {
   }
 
   buildPhaseActions(phase) {
-    if (phase.interleaved) {
-      const actions = [];
-      const volleys = this.toxicCloudsEnabled && phase.cloudVolleys ? [...phase.cloudVolleys] : [];
-      const snakelings = this.snakelingsEnabled && phase.snakelings ? [...phase.snakelings] : [];
-      const maxLen = Math.max(volleys.length, snakelings.length);
-      for (let i = 0; i < maxLen; i += 1) {
-        if (i < volleys.length) actions.push({ kind: "venom", volley: volleys[i] });
-        if (i < snakelings.length) actions.push({ kind: "snakeling", spec: snakelings[i] });
-      }
-      const attackCount = phase.attacks ?? 0;
-      const attackKind = phase.pattern === "melee" ? "melee" : "attack";
-      for (let i = 0; i < attackCount; i += 1) {
-        actions.push({ kind: attackKind });
-      }
-      return actions;
-    }
-    const actions = [];
-    const attackCount = phase.attacks ?? 0;
-    const attackKind = phase.pattern === "melee" ? "melee" : "attack";
-    for (let i = 0; i < attackCount; i += 1) {
-      actions.push({ kind: attackKind });
-    }
-    if (this.toxicCloudsEnabled && phase.cloudVolleys?.length) {
-      for (const volley of phase.cloudVolleys) {
-        actions.push({ kind: "venom", volley });
-      }
-    }
-    if (this.snakelingsEnabled && phase.snakelings?.length) {
-      for (const spec of phase.snakelings) {
-        actions.push({ kind: "snakeling", spec });
-      }
-    }
-    return actions;
+    return zulrahPhaseActions(phase, { clouds: this.toxicCloudsEnabled, snakelings: this.snakelingsEnabled });
   }
 
   playBossAnimation(clipId, context) {
@@ -622,8 +751,12 @@ class ZulrahEncounter {
           graphics: [{ spotAnimId: zulrahSpotIds.stunned, target: buildActorVisualTarget(player), height: 100, delayCycles: 0 }],
         });
       }
-      // Allow 2 ticks for the slam recovery before diving or winding up the next slam.
-      scheduleNextActionTick(actor.combat, context.tick, this.phaseActions.length ? 3 : 2);
+      // Allow 2 ticks for the slam recovery before diving or winding up the next slam; after a slam a run took over
+      // under way, the game's tick (takeover.js: its slam's nextAt; set by restore alone, so that a run not taken over
+      // keeps the state it had).
+      if (this.carriedSlamNextAt > context.tick) actor.combat.nextActionTick = this.carriedSlamNextAt;
+      else scheduleNextActionTick(actor.combat, context.tick, this.phaseActions.length ? 3 : 2);
+      if (this.carriedSlamNextAt != null) this.carriedSlamNextAt = null;
       this.stateUntilTick = actor.combat.nextActionTick;
       return { environmentalDamages };
     }
@@ -802,41 +935,9 @@ class ZulrahEncounter {
         this.snakelingCounter += 1;
         const id = `snakeling_${this.snakelingCounter}`;
         const specType = spec.type ?? (this.random() < 0.5 ? "magic" : "melee");
-        const npcTypeId = specType === "magic" ? zulrahNpcIds.snakelingMagic : zulrahNpcIds.snakelingMelee;
-        const hitpoints = getMonsterHitpoints(npcTypeId);
         this.spawnedSnakelingIds.push(id);
         newlySpawnedIds.push(id);
-        context.spawnNpc(
-          snakelingNpc.createActor(
-            {
-              id,
-              kind: "npc",
-              role: "minion",
-              npcTypeId,
-              archetypeId: "snakeling",
-              size: 1,
-              alive: true,
-              spawnTick: context.tick,
-              lifetimeTicks: snakelingLifetimeTicks,
-              position: [...spec.position],
-              previousPosition: [...spec.position],
-              facing: 0,
-              history: new Map(),
-              vitals: { hp: hitpoints, maxHp: hitpoints },
-              formulaStats: structuredClone(getMonsterFormulaStats(npcTypeId)),
-              combat: {
-                attackSpeed: 3, // WIKI: snakeling attack speed 3
-                attackRange: specType === "magic" ? 10 : 1,
-                attackStyle: specType === "magic" ? "magic" : "melee",
-                nextActionTick: context.tick + 2,
-                targetId: "player",
-                lastAttackTick: null,
-                animations: { attack: specType === "magic" ? 2414 /* CACHE: magic shoot */ : 2408 /* CACHE: melee attack */, death: 2407 /* CACHE: death */ },
-              },
-            },
-            {},
-          ),
-        );
+        context.spawnNpc(snakelingActor(id, specType, spec.position, context.tick, context.tick + 2));
         graphics.push({
           spotAnimId: zulrahSpotIds.snakelingSpawn,
           target: { kind: "tile", position: [...spec.position] },
@@ -952,9 +1053,54 @@ class ZulrahEncounter {
   }
 }
 
+// How a run takes over a recorded fight (takeover.js): its numbers, handed to it.
+export const zulrahTakeoverRules = {
+  kind: zulrahKind,
+  squares: zulrahMapSquareOffsets.map(({ dx, dy }) => ({ x: zulrahMapSquare.x + dx, y: zulrahMapSquare.y + dy })),
+  ids: {
+    forms: [zulrahNpcIds.serpentine, zulrahNpcIds.magma, zulrahNpcIds.tanzanite],
+    snakelings: [zulrahNpcIds.snakelingMelee, zulrahNpcIds.snakelingMagic],
+    snakelingMagic: zulrahNpcIds.snakelingMagic,
+  },
+  formIds: { serpentine: zulrahNpcIds.serpentine, magma: zulrahNpcIds.magma, tanzanite: zulrahNpcIds.tanzanite },
+  seqs: {
+    rise: zulrahSeqIds.initialRise,
+    emerge: zulrahSeqIds.emerge,
+    dive: zulrahSeqIds.submerge,
+    shoot: zulrahSeqIds.shoot,
+    slams: [zulrahSeqIds.meleeFocus, zulrahSeqIds.meleeAttack],
+    snakelingAttack: 1741, // OBS: a snakeling's attack (spawn 2413, death 2408)
+  },
+  slamClips: { [zulrahSeqIds.meleeFocus]: "meleeFocus", [zulrahSeqIds.meleeAttack]: "meleeAttack" },
+  spots: { ranged: zulrahSpotIds.rangedProjectile, magic: zulrahSpotIds.magicProjectile, cloud: zulrahSpotIds.toxicCloud, egg: zulrahSpotIds.snakelingSpawn },
+  cloudLoc: zulrahLocIds.toxicCloud,
+  // OBS 13 kills: the middle of its 5 tiles where it comes up, as the game draws it (the simulator's east and west
+  // places, rotations.js, are 2 tiles north of these).
+  drawnSpots: { CENTER: [28, 67], SOUTH: [28, 56], WEST: [18, 65], EAST: [38, 65] },
+  rotations: zulrahRotations,
+  actionsOf: (rotation, index) => zulrahPhaseActions(zulrahRotations[rotation][index]).map(({ kind }) => kind),
+  hitpoints: getMonsterHitpoints(zulrahNpcIds.serpentine),
+  snakelingHitpoints: getMonsterHitpoints(zulrahNpcIds.snakelingMelee),
+  regenTicks: 6, // OBS 8 kills from their rise: its bar rises a hitpoint every 6 ticks or so once it is hurt (149 of 174 bars)
+  firstSpitAfterRiseTicks: 11, // OBS 8 of 8
+  firstActionAfterEmergeTicks: 3, // OBS 46 of 49
+  attackSpeed: attackSpeedTicks,
+  spitSpeed: cloudCadenceTicks,
+  spitToOtherTicks: 4, // OBS 35 of 35: a spit to a shot, a slam or its dive
+  slamTicks: { [zulrahSeqIds.meleeFocus]: 8, [zulrahSeqIds.meleeAttack]: 7 }, // OBS 9 of 9 slam to slam
+  slamToOtherTicks: 1, // OBS 8 of 8: a slam to its dive or a spit, a tick more
+  meleeWindupTicks,
+  clipTicks: { initialRise: animationTicks("initialRise"), emerge: animationTicks("emerge") },
+  submergeTicks: submergeDurationTicks,
+  submergedTicks: submergedDurationTicks,
+  cloudTicks: toxicCloudDurationTicks,
+  snakelingAttackSpeed: 3, // WIKI, as snakelingNpc
+  snakelingFirstAttackTicks: 3, // OBS: no sooner than 3 ticks after it hatches
+};
+
 export const zulrahDefinition = {
   kind: zulrahKind,
-  factory: () => new ZulrahEncounter(),
+  factory: (options) => new ZulrahEncounter(options?.takeover),
   descriptor: {
     kind: zulrahKind,
     displayName: "Zulrah",
@@ -1009,6 +1155,11 @@ export const zulrahDefinition = {
       { command: jumpToJadCommand, label: "Jump to Jad phase" },
       { command: resetRotationCommand, label: "Restart rotation" },
     ],
+  },
+  // Taking over a recording of a fight of its (engine/recordingTakeover.js, takeover.js).
+  recordingTakeover: {
+    kindOf: (observation, asked) => zulrahKindOf(observation, asked, zulrahTakeoverRules),
+    read: (observation, { toLocal, recording }) => readZulrahTakeover(observation, { toLocal, recording }, zulrahTakeoverRules),
   },
 };
 

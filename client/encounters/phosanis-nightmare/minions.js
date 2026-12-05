@@ -537,6 +537,10 @@ export class Minions {
     const state = this.walk;
     if (!state || !state.risen || state.blasted || this.walkers.size > 0 || context.tick < state.readyAt) return;
     state.blasted = true;
+    this.blast(context, state);
+  }
+  // Her blast at the player, harder for each that reached her, then her next form (`done`).
+  blast(context, state) {
     const e = this.e;
     const epoch = e.epoch;
     const { absorbed, spawned } = state;
@@ -574,6 +578,69 @@ export class Minions {
     this.walk = null;
     this.frozen = false;
     this.infection = null;
+  }
+  // A recorded fight's minions as the recording had them at the run's start (takeover.js; the encounter's restore):
+  // the trance and the parasite inside the player, and the actors to put in the world. Its ticks are the run's.
+  restore(takeover) {
+    const e = this.e;
+    const actors = [];
+    this.husks = [];
+    this.frozen = takeover.husks.length > 0;
+    for (const { style, tile, dealt, risenAt, lastAttack } of takeover.husks) {
+      const id = `nightmare-husk-${this.count++}-${style}`;
+      const npcTypeId = npcTypeIds.husks[style];
+      const hp = getMonsterHitpoints(npcTypeId);
+      const next = lastAttack !== null ? lastAttack + huskEvery : risenAt + huskFirst[style];
+      const husk = huskDefinition.createActor({ ...baseActor(id, npcTypeId, tile, 1, hp), menuColor: style === "magic" ? "#5fa8ff" : "#5fff7a" }, { style, next });
+      husk.vitals = { hp: Math.max(1, hp - dealt), maxHp: hp };
+      this.husks.push(id);
+      actors.push(husk);
+    }
+    const infection = takeover.infection;
+    this.infection = infection ? { infectedAt: infection.since, burstAt: infection.since + (infection.weak ? burstTicks.weak : burstTicks.full), weak: infection.weak } : null;
+    for (const { weak, tile, dealt, born, lastAct, ranged } of takeover.parasites) {
+      const id = `nightmare-parasite-${this.count++}`;
+      const npcTypeId = weak ? npcTypeIds.parasiteWeak : npcTypeIds.parasite;
+      // inferred: a grown one's hitpoints are the table's and the burst's damage, which the recording does not show.
+      const hp = getMonsterHitpoints(npcTypeId);
+      const parasite = parasiteDefinition.createActor({ ...baseActor(id, npcTypeId, tile, 1, hp), menuColor: "#ff9de0" }, { weak, next: lastAct !== null ? lastAct + parasiteEvery : born + parasiteFirst, ranged });
+      parasite.vitals = { hp: Math.max(1, hp - dealt), maxHp: hp };
+      actors.push(parasite);
+    }
+    // The sleepwalkers: those out walk on, one taken in goes and (in her desperation) still hits; the dead and those
+    // taken in hold her blast back as they would have.
+    this.walkers = new Set();
+    const late = e.stage === "desperate" || e.phase >= sleepwalkerCounts.length;
+    let readyAt = -Infinity;
+    let absorbed = 0;
+    let spawned = 0;
+    for (const walker of takeover.walkers) {
+      if (!walker.desperate) spawned++;
+      if (walker.absorbedAt !== null) {
+        readyAt = Math.max(readyAt, walker.absorbedAt + blastAfterAbsorb);
+        if (!walker.desperate) absorbed++;
+        else if (walker.absorbedAt + desperationHitTicks > 0) {
+          const epoch = e.epoch;
+          e.later(walker.absorbedAt + desperationHitTicks - e.now, () => e.epoch === epoch && e.hurt({ baseDamage: desperationDamage, attackType: "typeless", source: "Sleepwalker" }));
+        }
+      } else if (walker.died !== null) readyAt = Math.max(readyAt, walker.died + blastAfterDeath);
+      if (walker.died !== null || (walker.gone !== null && walker.gone <= 0) || (walker.absorbedAt !== null && walker.absorbedAt + absorbGoneTicks <= 0)) continue;
+      const id = `nightmare-sleepwalker-${this.count++}`;
+      const hp = getMonsterHitpoints(npcTypeIds.sleepwalker);
+      const taken = walker.absorbedAt !== null;
+      const actor = sleepwalkerDefinition.createActor({ ...baseActor(id, npcTypeIds.sleepwalker, walker.tile, 1, hp), blocksNpcMovement: false }, { walkAt: walker.risenAt + (late ? walkAfter.last : walkAfter.early), desperate: walker.desperate, absorbed: taken });
+      if (taken) {
+        actor.untargetable = true;
+        e.later(walker.absorbedAt + absorbGoneTicks - e.now, (ctx) => ctx.world.getNpc(id) && ctx.despawnNpc(id));
+      } else this.walkers.add(id);
+      actors.push(actor);
+    }
+    if (this.walk) {
+      if (spawned > 0) this.walk.spawned = spawned;
+      this.walk.absorbed = absorbed;
+      this.walk.readyAt = Math.max(this.walk.readyAt, readyAt);
+    }
+    return actors;
   }
   snapshot() {
     return {

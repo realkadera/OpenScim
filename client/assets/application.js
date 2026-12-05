@@ -22,6 +22,7 @@ import { mountCombatAchievementsSetup, hasCombatAchievements, combatAchievements
 import { defaultSettings as combatAchievementsDefaults } from "/combatAchievements/store.js";
 // The replay's undo and markers: their options (Settings, Simulation) and keys.
 import { replayMarkerStore, listenForReplayKeys } from "/replay/markers.js";
+import { listenForRecordingTakeover } from "/replay/recordingTakeover.js";
 import { attackTimerMetronomeStore, setAttackTimerHdHealthBars } from "/plugins/attackTimerMetronome.js";
 if (typeof window !== "undefined") listenForBlindfold(window);
 import { wasdCameraStore, listenForWasdCamera } from "/plugins/wasdCamera.js";
@@ -39842,10 +39843,12 @@ function useEncounterManager({
             ...hN(is, ir.tutorial),
             ...ir.mechanics,
           },
-          ...(Object.keys(iv).length > 0
+          ...(Object.keys(iv).length > 0 || ir.encounterOptions
             ? {
                 options: {
-                  modifiers: iv,
+                  ...(Object.keys(iv).length > 0 ? { modifiers: iv } : {}),
+                  // A run that takes over a recorded fight (replay/recordingTakeover.js): the encounter's state.
+                  ...ir.encounterOptions,
                 },
               }
             : {}),
@@ -40147,6 +40150,7 @@ function useEncounterManager({
           modifiers: is?.modifiers,
           mechanics: ix,
           carriedPlayer: is?.carriedPlayer,
+          encounterOptions: is?.encounterOptions,
         },
       );
       iD.setEquipment(iz);
@@ -52253,6 +52257,13 @@ function AppShell({ devHarness: devHarness } = {}) {
       setLoadout(infernoEncounterKind, loadout);
     },
   });
+  // A recorded fight handed over by the page that opened this one (replay/recordingTakeover.js).
+  const enterEncounterRef = (0, React.useRef)(enterEncounter);
+  enterEncounterRef.current = enterEncounter;
+  (0, React.useEffect)(
+    () => (profileReady ? listenForRecordingTakeover({ enterEncounter: (...args) => enterEncounterRef.current(...args), notify: fE }) : undefined),
+    [profileReady],
+  );
   useRouting(sceneState, enterEncounter, enterLobby, cE, r0, rS);
   const rW = (0, React.useMemo)(() => {
     if ("lobby" === sceneState.kind) {

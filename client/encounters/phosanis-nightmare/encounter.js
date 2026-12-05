@@ -49,10 +49,13 @@ import { buildActorVisualTarget, faceActorToward, getProjectileSourcePosition } 
 import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import {
   mapSquare, bossSize, bossStart, playerStart, npcTypeIds, formCycle, totems as totemSpecs, isFloor, floorBounds,
-  gapTo, footprintTiles, chebyshev, spotAnims, sounds,
+  gapTo, footprintTiles, chebyshev, spotAnims, sounds, seqIds, locIds, locSeqIds, surgeLanes, sporeLayouts, flowerCross,
 } from "./ids.js";
-import { Specials, drowsyAttackDelay, curseStops } from "./specials.js";
-import { Minions, totemDefinition, huskDefinition, parasiteDefinition, sleepwalkerDefinition, sleepwalkerCounts } from "./minions.js";
+import { Specials, drowsyAttackDelay, curseStops, specialTicks, messages as specialMessages } from "./specials.js";
+import {
+  Minions, totemDefinition, huskDefinition, parasiteDefinition, sleepwalkerDefinition, sleepwalkerCounts, parasiteMessages, totemCharge,
+} from "./minions.js";
+import { readPhosaniTakeover, phosanisKindOf } from "./takeover.js";
 import { phosanisNightmareLoadouts } from "./loadouts.js";
 import { phosanisNightmareCombatAchievements } from "./combatAchievements.js";
 
@@ -133,13 +136,19 @@ const curseMarkers = () => Object.fromEntries(Object.entries(curseStops).map(([p
 const bossDefinition = defineNpc({
   id: "phosanis-nightmare",
   move: ({ actor, context, config }) => config.moveBoss(actor, context),
-  tick: ({ actor, context, config }) => config.bossTurn(actor, context),
+  tick: ({ actor, context, config }) => {
+    const turn = config.bossTurn(actor, context);
+    // A run that took over a recording lands her attacks that were in the air (restore).
+    return config.carriedShots?.length ? config.landCarriedShots(actor, context, turn) : turn;
+  },
 });
 
 class PhosanisNightmareEncounter {
   kind = phosanisNightmareKind;
   shieldMax = shieldMax;
-  constructor() {
+  constructor(takeover = null) {
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     this.specials = new Specials(this);
     this.minions = new Minions(this);
     this.definitions = new NpcDefinitionRegistry([
@@ -155,6 +164,7 @@ class PhosanisNightmareEncounter {
     this.seed = seeds?.encounterSeed ?? Math.floor(Math.random() * 2 ** 32);
     this.random = createSeededRandom(this.seed);
     this.startRun();
+    if (this.takeover) this.restore(this.takeover);
   }
   startRun() {
     this.outcome = { phase: "active" };
@@ -215,7 +225,7 @@ class PhosanisNightmareEncounter {
     return { [curseMarkersKey]: false };
   }
   getDefaultPlayerStart() {
-    return [...playerStart];
+    return [...(this.takeover?.playerStart ?? playerStart)]; // a run that takes over: where the recording had the player
   }
   getIntroConfig() {
     return null;
@@ -228,11 +238,18 @@ class PhosanisNightmareEncounter {
   configureRunStart(mechanics, context) {
     this.random = createSeededRandom(this.seed);
     this.startRun();
+    if (this.takeover) this.restore(this.takeover);
     const world = context?.world;
     if (!world) return;
     const boss = world.actors.get(bossActorId);
     if (boss) Object.assign(boss, this.bossBase());
     totemSpecs.forEach((_, index) => this.minions.setTotem(world, index, "dormant"));
+    // A run that takes over, set up again once its actors are made (a change of mechanics before the first tick): the
+    // recording's state over them.
+    if (!this.takeover?.begun || !boss) return;
+    this.placeRestored(boss, world);
+    for (const npc of [...world.getNpcs()]) if (this.minions.isHusk(npc) || this.minions.isParasite(npc) || this.minions.isWalker(npc)) context.despawnNpc?.(npc.id);
+    for (const npc of this.restoredMinions ?? []) context.spawnNpc?.(npc);
   }
   bossBase() {
     return {
@@ -244,7 +261,7 @@ class PhosanisNightmareEncounter {
   }
   createNpcs() {
     const hp = getMonsterHitpoints(this.forms[0]); // TABLE: 3,200
-    return [
+    const npcs = [
       bossDefinition.createActor(
         {
           id: bossActorId, kind: "npc", role: "boss", archetypeId: "phosanis_nightmare", size: bossSize, alive: true,
@@ -260,6 +277,12 @@ class PhosanisNightmareEncounter {
       ),
       ...this.minions.createTotems(),
     ];
+    if (this.takeover?.begun) {
+      const byId = new Map(npcs.map((npc) => [npc.id, npc]));
+      this.placeRestored(npcs[0], { getNpc: (id) => byId.get(id) });
+      npcs.push(...(this.restoredMinions ?? []));
+    }
+    return npcs;
   }
 
   // --- every tick ----------------------------------------------------------
@@ -452,7 +475,9 @@ class PhosanisNightmareEncounter {
     this.specialOrder.next = (next + 1) % list.length;
     return list[next];
   }
-  startSpecial(name, context) {
+  // `chosen`: what a recording shows the special chose (takeover.js): the flowers' safe quadrant, the surge's way, the
+  // spores' layout; else the special draws its own.
+  startSpecial(name, context, chosen = {}) {
     switch (name) {
       case "claws":
         this.specials.claws(context);
@@ -462,14 +487,14 @@ class PhosanisNightmareEncounter {
       case "parasite":
         return this.minions.startParasite(context);
       case "flowers":
-        return this.specials.startFlowers(context);
+        return this.specials.startFlowers(context, chosen.safe);
       case "spores":
         this.visual(context, { animations: [{ clipId: "spores" }] });
-        return this.specials.startSpores(context);
+        return this.specials.startSpores(context, chosen.layout === undefined ? undefined : sporeLayouts[chosen.layout]);
       case "curse":
         return this.specials.startCurse(context);
       case "surge":
-        return this.specials.startSurge(context);
+        return this.specials.startSurge(context, chosen.way);
       default:
         return null;
     }
@@ -506,17 +531,9 @@ class PhosanisNightmareEncounter {
     this.root(boss, context.tick, rootAfter[style]);
     if (style === "melee") {
       const targetTile = [...player.position];
-      const epoch = this.epoch;
       this.melee.push({ at: context.tick + hitTicks.melee, from: [...boss.position] });
       emitInfernoNpcAttack(context, { actor: boss, target: player, clipId: "melee", kind: "phosanis_nightmare_melee", impactDelayTicks: hitTicks.melee });
-      // WIKI: it always hits, and a step away before her claws come up dodges it.
-      this.later(hitTicks.melee, (ctx) => {
-        const now = this.boss(ctx.world);
-        const you = ctx.world.getPlayer();
-        if (this.epoch !== epoch || !now?.alive || !this.inMeleeReach(now, targetTile, you.position)) return;
-        this.sound(ctx, sounds.meleeHit);
-        this.hurt({ baseDamage: [0, maxHits.melee], attackType: this.specials.protectionFor("melee"), source: "Phosani's Nightmare" });
-      });
+      this.meleeLands(targetTile);
       return [];
     }
     const attack = rollNpcAttack({
@@ -537,6 +554,18 @@ class PhosanisNightmareEncounter {
     emitInfernoNpcAttack(context, { actor: boss, target: player, clipId: style, kind: "phosanis_nightmare_" + style, impactDelayTicks: hitTicks[style], projectiles });
     if (style === "magic") this.visual(context, { graphics: [{ spotAnimId: spotAnims.magicImpact, target: buildActorVisualTarget(player), height: 124, delayCycles: end }] });
     return [attack];
+  }
+
+  // WIKI: her melee always hits, and a step away before her claws come up dodges it.
+  meleeLands(targetTile) {
+    const epoch = this.epoch;
+    this.later(hitTicks.melee, (ctx) => {
+      const now = this.boss(ctx.world);
+      const you = ctx.world.getPlayer();
+      if (this.epoch !== epoch || !now?.alive || !this.inMeleeReach(now, targetTile, you.position)) return;
+      this.sound(ctx, sounds.meleeHit);
+      this.hurt({ baseDamage: [0, maxHits.melee], attackType: this.specials.protectionFor("melee"), source: "Phosani's Nightmare" });
+    });
   }
 
   // --- her shield, the totems, the blast -----------------------------------
@@ -773,6 +802,195 @@ class PhosanisNightmareEncounter {
     const style = Object.keys(protectionPrayers).find((key) => protectionPrayers[key] === prayer);
     return style ? protectionPrayers[curseStops[style]] : prayer;
   }
+  // --- taking over a recorded fight --------------------------------------
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is): the
+  // encounter's own run from the moment her phase began, each thing the recording shows happening put on its tick
+  // and played quietly (no sound, no message, nobody hurt: what it did to the player is the recording's), then what
+  // the recording shows at that tick put over it. Her actor while it plays is a stand-in; the world's takes its place
+  // and looks from it (placeRestored).
+  restore(takeover) {
+    if (!takeover.begun) return;
+    const t = takeover;
+    if (t.forms) this.forms = [...t.forms];
+    const { tile, facing, npcTypeId } = t.boss;
+    this.ghost = {
+      id: bossActorId, size: bossSize, alive: true, position: [...tile], previousPosition: [...tile], facing, npcTypeId, untargetable: true,
+      combat: { nextActionTick: 0, attackStyle: "magic", lastAttackTick: null }, vitals: { hp: hitpoints, maxHp: hitpoints },
+    };
+    const player = { id: "player", size: 1, alive: true, position: [...(t.playerStart ?? playerStart)], isRunEnabled: false, prayerState: { points: 0 }, attackTarget: null };
+    const world = { getNpc: (id) => (id === bossActorId ? this.ghost : undefined), getNpcs: () => [], getPlayer: () => player };
+    this.carriedShots = [];
+    const events = []; // { tick, step, run }: step 0 with what was due, 1 her turn, 2 what a hit did
+    const at = (tick, step, run) => tick !== null && tick <= 0 && events.push({ tick, step, run });
+    this.phase = t.phase;
+    if (t.stage === "asleep" || (t.phase === 1 && t.arrivedAt !== null && t.phaseAt !== null)) {
+      // The countdown and her waking, from the tick the player arrived.
+      const arrived = t.arrivedAt ?? 0;
+      for (const task of this.tasks) task.tick += arrived;
+      this.nextAttackAt += arrived;
+    } else {
+      this.tasks = [];
+      if (t.phaseAt === null && t.desperateAt === null) {
+        // Her phase began before the recording: as it stands.
+        this.stage = "shield";
+        this.startSpecials();
+      } else if (t.phase === 1) {
+        at(t.phaseAt, 0, (ctx) => {
+          this.nextAttackAt = ctx.tick + firstAttackTicks.woken;
+          this.wake(ctx);
+        });
+      } else if (t.phaseAt !== null) at(t.phaseAt, 0, (ctx) => this.startPhase(ctx, t.phase, firstAttackTicks.afterBlast));
+    }
+    // Her turns, as the recording had them.
+    for (const turn of t.turns) at(turn.t, 1, (ctx) => this.replayTurn(ctx, turn));
+    // Her shield failing, the totems charged, her blast; her desperation and her first turn in it.
+    at(t.brokeAt, 2, (ctx) => this.shieldBroken(ctx));
+    at(t.chargedAt, 2, (ctx) => this.totemsCharged(ctx));
+    at(t.blastAt, 0, (ctx) => {
+      const walk = this.minions.walk;
+      if (!walk) return;
+      const before = t.walkers.filter(({ desperate, absorbedAt }) => !desperate && absorbedAt !== null && absorbedAt < ctx.tick);
+      walk.spawned = t.walkers.filter(({ desperate }) => !desperate).length || walk.spawned;
+      walk.absorbed = before.length;
+      walk.blasted = true;
+      this.minions.blast(ctx, walk);
+    });
+    if (t.desperateAt !== null) {
+      at(t.desperateAt, 2, (ctx) => {
+        this.phase = phases;
+        this.desperation(ctx);
+      });
+      at(t.desperateAt + 1, 1, (ctx) => this.replayTurn(ctx, { kind: "desperate" }));
+    }
+    this.fastForward(events, world);
+
+    // What the recording shows now.
+    this.stage = t.stage;
+    this.phase = t.phase;
+    this.shield = t.shield;
+    Object.assign(this.ghost, {
+      position: [...tile], previousPosition: [...tile], facing, npcTypeId, untargetable: t.stage === "asleep" || t.stage === "blast",
+      vitals: { hp: t.hp, maxHp: hitpoints },
+    });
+    this.heldFacing = facing;
+    t.totems.forEach(({ charge, charged }, index) => {
+      this.minions.charges[index] = charge;
+      this.minions.charged[index] = charged;
+    });
+    if (t.stage === "shield" || t.stage === "totems") {
+      // Her next special: the next of her form's three after the last she used, after the attacks the run draws (as
+      // her own count would, given those since her last).
+      const list = formSpecials[this.form()];
+      const next = t.order.last ? (list.indexOf(t.order.last) + 1) % list.length : this.specialOrder.next;
+      this.specialOrder = { list, next };
+      const done = t.order.attacksSince;
+      const low = Math.max(specialGap[0], t.order.afterSpecial ? done : done + 1);
+      this.untilSpecial = low > specialGap[1] ? 1 : this.randomInt(low, specialGap[1]) + (t.order.afterSpecial ? 1 : 0) - done;
+      if (this.nextAttackAt <= 0 && !this.away) this.nextAttackAt = 1; // late: at once
+    }
+    this.specials.restore(t);
+    this.restoredMinions = this.minions.restore(t);
+  }
+  // The fight's ticks before the run, played quietly from the first event to the run's tick 0, as the engine plays a
+  // tick: what was due, her claws, her turn, what the hits did, what was due after.
+  fastForward(events, world) {
+    const quiet = (tick) => ({
+      tick, world, tickEvents: { emit() {}, eventBuffer: [] },
+      spawnNpc() {}, despawnNpc() {}, setProtectionPrayer() {}, deactivateAllPrayers() {},
+    });
+    const first = Math.min(0, ...events.map(({ tick }) => tick), ...this.tasks.map(({ tick }) => tick));
+    this.world = world;
+    for (let tick = first; tick <= 0; tick++) {
+      this.now = tick;
+      const context = quiet(tick);
+      const due = (step) => events.filter((event) => event.tick === tick && event.step === step).forEach(({ run }) => run(context));
+      this.runTasks(context);
+      due(0);
+      if (this.stage !== "dead") this.specials.stepRun(context);
+      due(1);
+      due(2);
+      this.runTasks(context);
+    }
+    this.now = 0;
+    this.world = null;
+    this.context = null;
+    this.pending = [];
+  }
+  // One of her turns as a recording had it (restore): her attack or special, what it starts and when her next comes.
+  replayTurn(context, { kind, target = null, ...chosen }) {
+    const boss = this.boss(context.world);
+    const player = context.world.getPlayer();
+    this.nextAttackAt = context.tick + attackTicks;
+    boss.combat.nextActionTick = this.nextAttackAt;
+    boss.combat.lastAttackTick = context.tick;
+    if (kind === "desperate") {
+      if (!this.specials.run && !this.despRunning) {
+        this.despRunning = true;
+        this.specials.startRun(context, Infinity);
+      }
+      return;
+    }
+    faceActorToward(boss, player);
+    if (kind === "leave") {
+      // Her flowers or her surge, not yet told apart: the next of her form's three where it is one, else either.
+      const list = formSpecials[this.form()];
+      const either = ["flowers", "surge"].filter((name) => list.includes(name));
+      const next = list[this.specialOrder.next];
+      kind = either.includes(next) ? next : either[Math.floor(this.random() * either.length)] ?? "surge";
+    }
+    if (!(kind in maxHits)) {
+      const hold = this.startSpecial(kind, context, chosen) ?? holdAfter[kind];
+      if (rootAfter[kind]) this.root(boss, context.tick, rootAfter[kind]);
+      this.nextAttackAt = context.tick + hold;
+      boss.combat.nextActionTick = this.nextAttackAt;
+    } else {
+      boss.combat.attackStyle = kind;
+      this.root(boss, context.tick, rootAfter[kind]);
+      if (kind === "melee") {
+        this.melee.push({ at: context.tick + hitTicks.melee, from: [...boss.position] });
+        this.meleeLands(target ?? [...player.position]);
+      } else if (context.tick + hitTicks[kind] > 0) this.carriedShots.push({ style: kind, landsAt: context.tick + hitTicks[kind] });
+    }
+    this.specials.turnTaken(context);
+  }
+  // Her magic and ranged in the air as the run took over, landing on their ticks; the protection then the player's.
+  landCarriedShots(actor, context, turn) {
+    const player = context.world.getPlayer();
+    const shots = this.carriedShots;
+    this.carriedShots = [];
+    if (!actor.alive || !player?.alive) return turn;
+    const npcAttacks = [...(turn.npcAttacks ?? [])];
+    for (const { style, landsAt } of shots) {
+      const attack = rollNpcAttack({
+        attacker: actor, target: player, random: this.random,
+        plan: {
+          formulaStyle: style === "magic" ? "magic" : "ranged", damageType: this.specials.protectionFor(style), attackKind: style === "magic" ? "magic" : "range_arrow",
+          maxHit: maxHits[style], impactDelayTicks: Math.max(0, landsAt - context.tick), prayerCheckAt: "impact", sourceDeathPolicy: "persist",
+        },
+      });
+      if (attack) npcAttacks.push({ ...attack, isContinuation: true });
+    }
+    return { ...turn, npcAttacks };
+  }
+  // Her actor and the totems as restored: from her stand-in, and the totems' charges.
+  placeRestored(boss, world) {
+    const ghost = this.ghost;
+    Object.assign(boss, {
+      npcTypeId: ghost.npcTypeId, position: [...ghost.position], previousPosition: [...ghost.position], movementPath: [], facing: ghost.facing,
+      untargetable: ghost.untargetable, vitals: { ...ghost.vitals },
+    });
+    delete boss.crawlMovement;
+    boss.combat.nextActionTick = this.nextAttackAt;
+    boss.combat.lastAttackTick = ghost.combat.lastAttackTick;
+    this.updateFacing(boss, 0);
+    totemSpecs.forEach((_, index) => {
+      const charged = this.minions.charged[index];
+      this.minions.setTotem(world, index, charged ? "charged" : this.stage === "totems" ? "ready" : "dormant");
+      const totem = world.getNpc(this.minions.totemId(index));
+      if (totem && !charged && this.stage === "totems") totem.vitals = { hp: Math.max(1, totemCharge - this.minions.charges[index]), maxHp: totemCharge };
+    });
+  }
+
   getNpcDamageSourceLabel(npcId) {
     if (npcId?.startsWith("nightmare-husk")) return "Husk";
     if (npcId?.startsWith("nightmare-parasite")) return "Parasite";
@@ -817,9 +1035,72 @@ const phasePresets = [
   { label: "Desperation (150)", hp: desperationHp, hint: "Her claws without end, and a sleepwalker every 8 ticks." },
 ];
 
+// How a run takes over a recorded fight (takeover.js): her numbers, handed to it.
+export const phosanisTakeoverRules = {
+  kind: phosanisNightmareKind,
+  ids: {
+    boss: [npcTypeIds.asleep, ...formCycle, ...Object.values(npcTypeIds.forms), npcTypeIds.blast, npcTypeIds.desperation, npcTypeIds.dying],
+    asleep: npcTypeIds.asleep,
+    forms: formCycle,
+    weakened: npcTypeIds.forms,
+    blast: npcTypeIds.blast,
+    desperation: npcTypeIds.desperation,
+    totems: npcTypeIds.totems,
+    husks: npcTypeIds.husks,
+    parasites: [npcTypeIds.parasite, npcTypeIds.parasiteWeak],
+    parasiteWeak: npcTypeIds.parasiteWeak,
+    sleepwalkers: [npcTypeIds.sleepwalker],
+    minions: [npcTypeIds.husks.magic, npcTypeIds.husks.range, npcTypeIds.parasite, npcTypeIds.parasiteWeak, npcTypeIds.sleepwalker],
+  },
+  // Her turns by their animations (OBS: her flowers and her surge both start with her leaving, 8607).
+  turnSeqs: {
+    melee: seqIds.melee, magic: seqIds.magic, range: seqIds.range, claws: seqIds.claws, husks: seqIds.husks,
+    parasite: seqIds.parasite, curse: seqIds.curse, spores: seqIds.spores, leave: seqIds.leave,
+  },
+  styles: ["melee", "magic", "range"],
+  seqs: {
+    wake: seqIds.wake, flowers: seqIds.flowers, surge: seqIds.surge, blast: seqIds.blast, sporeBurst: locSeqIds.sporeBurst,
+    huskMagic: seqIds.husk.magic, huskRange: seqIds.husk.range, parasiteCast: seqIds.parasite_.cast, parasiteRange: seqIds.parasite_.range,
+    walkerAbsorb: seqIds.sleepwalker.absorb,
+  },
+  spots: { claw: spotAnims.claw },
+  locs: { spore: locIds.spore, sporeArmed: locIds.sporeArmed, flowerSafe: locIds.flowerSafe[0] },
+  // OBS (Outside, two recordings): her shield's hitsplats 18; the totems' blast on her 17; a parasite's drain of a totem 25.
+  hits: { blast: 17, drain: 25 },
+  messages: {
+    tenSeconds: messages.tenSeconds, fiveSeconds: messages.fiveSeconds,
+    infected: specialMessages.infected.text, reinfected: specialMessages.reinfected.text, worn: specialMessages.worn.text,
+    cursed: specialMessages.cursed.text, uncursed: specialMessages.uncursed.text,
+    impregnated: parasiteMessages.infected.text, weakened: parasiteMessages.weakened.text,
+  },
+  wakeTimes,
+  corners: totemSpecs.map(({ corner }) => corner),
+  bossStart,
+  flowerCross,
+  surgeLanes,
+  sporeLayouts,
+  hitpoints,
+  shieldMax,
+  totemCharge,
+  blastShare,
+  desperationHp,
+  phases,
+  formSpecials,
+  totemBlast,
+  // specials.js (tsps, OBS (runelogs)): when each special shows after her animation.
+  clawHitTicks: specialTicks.clawHit,
+  leaveTicks: specialTicks.back,
+  flowerSegmentTicks: specialTicks.flowerSegment,
+  flowerPlantedTicks: specialTicks.flowerPlanted,
+  surgeCrossTicks: specialTicks.surgeCross,
+  sporePlantedTicks: specialTicks.sporePlanted,
+  sporeEndTicks: specialTicks.sporeEnd,
+  drowsyTicks: specialTicks.drowsy,
+};
+
 export const phosanisNightmareDefinition = {
   kind: phosanisNightmareKind,
-  factory: () => new PhosanisNightmareEncounter(),
+  factory: (options) => new PhosanisNightmareEncounter(options?.takeover),
   descriptor: {
     kind: phosanisNightmareKind,
     displayName: "Phosani's Nightmare",
@@ -859,6 +1140,11 @@ export const phosanisNightmareDefinition = {
     }],
     bossHpPresets: phasePresets,
     debugActions: [],
+  },
+  // Taking over a recording of a fight of hers (engine/recordingTakeover.js, takeover.js).
+  recordingTakeover: {
+    kindOf: (observation, asked) => phosanisKindOf(observation, asked, phosanisTakeoverRules),
+    read: (observation, { toLocal, recording }) => readPhosaniTakeover(observation, { toLocal, recording }, phosanisTakeoverRules),
   },
 };
 // How the registry finds it (encounters/registry.js), and where it stands in the encounter picker.

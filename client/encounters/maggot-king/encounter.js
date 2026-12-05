@@ -42,11 +42,12 @@ import { rollNpcAttack } from "../shared/npcAttack.js";
 import { buildActorVisualTarget, getProjectileSourcePosition } from "../shared/npcHelpers.js";
 import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import {
-  npcTypeIds, spotAnims, floor, bossSize, farY, nearY, farX, nearX, bossStart, playerStart,
+  npcTypeIds, seqIds, spotAnims, locIds, floor, bossSize, farY, nearY, farX, nearX, bossStart, playerStart,
   onFloor, centreX,
 } from "./ids.js";
 import { Floor } from "./floor.js";
-import { Larvae, larvaDefinition } from "./larvae.js";
+import { Larvae, larvaDefinition, flightTicks as larvaFlightTicks } from "./larvae.js";
+import { maggotKingKindOf, readMaggotKingTakeover } from "./takeover.js";
 import { maggotKingLoadouts } from "./loadouts.js";
 import { maggotKingCombatAchievements } from "./combatAchievements.js";
 
@@ -153,6 +154,18 @@ const tileProjectile = (spotAnimId, from, to, startDelayCycles, endDelayCycles, 
   spotAnimId, sourcePosition: [from[0] + 0.5, from[1] + 0.5], target: { kind: "tile", position: [...to] },
   startDelayCycles, endDelayCycles, slope, startOffset: 0, startHeight, endHeight,
 });
+// A run that takes over a recorded fight (takeover.js, restore): the larvae it starts with beside him, for
+// createNpcs, and their flight, drawn again on its first tick. Kept off the encounter, out of its state: a run
+// that takes nothing over is as it was.
+const restoredActorsOf = new WeakMap();
+const restoredVisualsOf = new WeakMap();
+// The slam's twelve tiles, in front of his middle (headSlam).
+const slamTilesOf = ([x]) => {
+  const middle = x + (bossSize >> 1);
+  const tiles = [];
+  for (let tx = middle - 1; tx <= middle + 1; tx++) for (let y = floor.minY; y <= floor.maxY; y++) if (onFloor([tx, y])) tiles.push([tx, y]);
+  return tiles;
+};
 const neighbours = ([x, y]) => [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]].map(([dx, dy]) => [x + dx, y + dy]);
 const protectionPrayers = new Set(["ProtectMagic", "ProtectRange", "ProtectMelee"]);
 
@@ -174,7 +187,9 @@ function playerFormulaStyle(player) {
 
 class MaggotKingEncounter {
   kind = maggotKingKind;
-  constructor() {
+  constructor(takeover = null) {
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     this.floor = new Floor(this);
     this.larvae = new Larvae(this);
     this.definitions = new NpcDefinitionRegistry([bossDefinition, larvaDefinition].map((definition) => definition.register(this)));
@@ -208,6 +223,34 @@ class MaggotKingEncounter {
     this.wentFar = true; // a far rotation has been fought: the next far one takes the other style
     this.floor.reset();
     this.larvae.reset();
+  }
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is). Every
+  // run start begins there again.
+  restore(takeover) {
+    this.begun = takeover.begun;
+    this.phase = takeover.phase;
+    this.style = takeover.style;
+    this.wentFar = true;
+    this.speed = takeover.speed;
+    this.final = takeover.final;
+    this.filled = takeover.filled;
+    this.movement = takeover.movement;
+    this.screechAt = takeover.screechAt;
+    this.slam = takeover.slam && { tiles: takeover.slam.tiles.map((tile) => [...tile]), landsAt: takeover.slam.landsAt };
+    this.lastHitAt = takeover.lastHitAt;
+    this.nextAt = takeover.nextAt;
+    // The turns his rotation has left, drawn again as he draws them, knowing how many he has taken.
+    this.attacksLeft = this.randomInt(...takeover.rotationLeft);
+    for (const { tile, kind } of takeover.floor) this.floor.place(tile, kind);
+    for (const { tiles, kind, landsAt } of takeover.biles) {
+      this.expect("bile", tiles, landsAt);
+      this.later(landsAt, () => tiles.forEach((tile) => this.floor.place(tile, kind)));
+    }
+    this.larvae.nextSide = takeover.nextSide;
+    const larvae = this.larvae.restore(takeover.larvae);
+    restoredActorsOf.set(this, larvae);
+    const flying = larvae.filter((larva) => larva.state.landsAt > 0);
+    restoredVisualsOf.set(this, { animations: flying.map((larva) => ({ actorId: larva.id, clipId: "flight", delayCycles: 0 })), projectiles: [], graphics: [] });
   }
   // The rotation he opens with. In the game he opens far, at full hitpoints.
   // Hitpoints set before his first turn (the practice panel's "Boss health",
@@ -244,7 +287,7 @@ class MaggotKingEncounter {
     return {};
   }
   getDefaultPlayerStart() {
-    return [...playerStart];
+    return [...(this.takeover?.playerStart ?? playerStart)]; // a run that takes over: where the recording had the player
   }
   getIntroConfig() {
     return null;
@@ -255,12 +298,14 @@ class MaggotKingEncounter {
   configureRunStart(mechanics, context) {
     this.random = createSeededRandom(this.seed);
     this.startRun();
+    if (this.takeover) this.restore(this.takeover);
     const boss = context?.world.actors.get(bossActorId);
     if (!boss) return;
-    boss.position = [...bossStart];
-    boss.previousPosition = [...bossStart];
+    const start = this.takeover?.boss.position ?? bossStart;
+    boss.position = [...start];
+    boss.previousPosition = [...start];
     boss.formulaStats = structuredClone(versions.Far);
-    this.openAt(boss.vitals.hp); // a setting changed during the countdown keeps the hitpoints set before it
+    if (!this.takeover) this.openAt(boss.vitals.hp); // a setting changed during the countdown keeps the hitpoints set before it
   }
   // The practice panel set his hitpoints (SimulationEngine.setBossHp).
   syncBossHp(hp) {
@@ -268,22 +313,26 @@ class MaggotKingEncounter {
   }
   createNpcs() {
     const hp = getMonsterHitpoints(npcTypeIds.king); // TABLE: 1500
-    return [
-      bossDefinition.createActor(
-        {
-          id: bossActorId, kind: "npc", role: "boss", npcTypeId: npcTypeIds.king, archetypeId: "maggot_king", size: bossSize, alive: true,
-          // OBS: he faces south all fight, and walks sideways (his walk's left and right).
-          position: [...bossStart], previousPosition: [...bossStart], facing: 0, lockedFacing: 0, history: new Map(),
-          vitals: { hp, maxHp: hp },
-          formulaStats: structuredClone(versions.Far),
-          combat: {
-            attackSpeed: firstSpeed, attackRange: 64, attackStyle: "range", nextActionTick: Infinity, targetId: "player", lastAttackTick: null,
-            animations: { idle: null, walk: null, run: null, attack: null, death: null },
-          },
+    const boss = bossDefinition.createActor(
+      {
+        id: bossActorId, kind: "npc", role: "boss", npcTypeId: npcTypeIds.king, archetypeId: "maggot_king", size: bossSize, alive: true,
+        // OBS: he faces south all fight, and walks sideways (his walk's left and right).
+        position: [...bossStart], previousPosition: [...bossStart], facing: 0, lockedFacing: 0, history: new Map(),
+        vitals: { hp, maxHp: hp },
+        formulaStats: structuredClone(versions.Far),
+        combat: {
+          attackSpeed: firstSpeed, attackRange: 64, attackStyle: "range", nextActionTick: Infinity, targetId: "player", lastAttackTick: null,
+          animations: { idle: null, walk: null, run: null, attack: null, death: null },
         },
-        {},
-      ),
-    ];
+      },
+      {},
+    );
+    if (!this.takeover) return [boss];
+    // A run that takes over: him as the recording had him, and the larvae beside him (restore).
+    const { position, hp: hpNow } = this.takeover.boss;
+    Object.assign(boss, { position: [...position], previousPosition: [...position] });
+    boss.vitals.hp = hpNow;
+    return [boss, ...(restoredActorsOf.get(this) ?? [])];
   }
 
   // --- every tick ----------------------------------------------------------
@@ -291,6 +340,8 @@ class MaggotKingEncounter {
   resolveHazards(context) {
     this.now = context.tick;
     this.world = context.world;
+    // A run that takes over draws again, on its first tick, the larvae already in the air (restore).
+    if (restoredVisualsOf.has(this) && context.tick === 1) emitInfernoVisual(context.tickEvents, restoredVisualsOf.get(this));
     for (let due = this.takeDueTask(); due; due = this.takeDueTask()) due.task(context);
     this.incoming = this.incoming.filter((entry) => entry.landsAt > this.now);
     const boss = this.boss(context.world);
@@ -690,9 +741,30 @@ class MaggotKingEncounter {
   }
 }
 
+// How a run takes over a recorded fight (takeover.js): his numbers, handed to it.
+export const maggotKingTakeoverRules = {
+  kind: maggotKingKind,
+  ids: npcTypeIds,
+  turnOfSeq: { [seqIds.ranged]: "range", [seqIds.magic]: "magic", [seqIds.slam]: "slam", [seqIds.screech]: "screech", [seqIds.death]: "death" },
+  styleOfProjectile: { [spotAnims.rangedSpit]: "range", [spotAnims.magicSpit]: "magic" },
+  spots: spotAnims,
+  locs: { poison: locIds.poisonBile, sticky: locIds.stickyBile, carrion: locIds.carrion },
+  floor, onFloor, farY, slamTilesOf,
+  slamTiles: slamTilesOf(bossStart).length,
+  westOf: (floor.minX + floor.maxX) >> 1, // a larva comes up at x 26 to 28 (west) or 36 to 38 (east): larvae.js
+  maxHp: getMonsterHitpoints(npcTypeIds.king),
+  larvaHp: getMonsterHitpoints(npcTypeIds.larva),
+  finalHp, fillHp, meleeHp, slowScreechHp, afterScreech, rotation,
+  firstSpeed, distantSpeed, slamSpeed, firstAttackTick,
+  spitTicks, bileTicks, slamTicks,
+  // A screech is under way until its carrion lies and his drained stats come back.
+  screechTicks: Math.max(throwTick + pileTicks + fragmentTicks, drainsRestored),
+  larvaFlightTicks,
+};
+
 export const maggotKingDefinition = {
   kind: maggotKingKind,
-  factory: () => new MaggotKingEncounter(),
+  factory: (options) => new MaggotKingEncounter(options?.takeover),
   descriptor: {
     kind: maggotKingKind,
     displayName: "Maggot King",
@@ -716,6 +788,11 @@ export const maggotKingDefinition = {
     combatAchievements: maggotKingCombatAchievements,
   },
   controls: { defaultMechanicsConfig: {}, mechanicsToggles: [], debugActions: [] },
+  // Taking over a recording of a fight of his (engine/recordingTakeover.js, takeover.js).
+  recordingTakeover: {
+    kindOf: (observation, asked) => maggotKingKindOf(observation, asked, maggotKingTakeoverRules),
+    read: (observation, { toLocal, recording }) => readMaggotKingTakeover(observation, { toLocal, recording }, maggotKingTakeoverRules),
+  },
 };
 // How the registry finds it (encounters/registry.js), and where it stands in the encounter picker: after the Doom.
 export { maggotKingDefinition as definition };
