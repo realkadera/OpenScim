@@ -34,9 +34,10 @@ import { rollNpcAttack } from "../shared/npcAttack.js";
 import { buildActorVisualTarget } from "../shared/npcHelpers.js";
 import { getNpcPursuitMoves, isArenaFootprintWalkable } from "../shared/npcMovement.js";
 import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
-import { npcTypeIds, seqIds, spotAnims, soundIds, mapSquare, bossSize, bossStart, playerStart } from "./ids.js";
+import { npcTypeIds, formIds, seqIds, spotAnims, soundIds, mapSquare, bossSize, bossStart, playerStart } from "./ids.js";
 import { madAngelLoadouts } from "./loadouts.js";
 import { madAngelCombatAchievements } from "./combatAchievements.js";
+import { madAngelKindOf, readMadAngelTakeover } from "./takeover.js";
 
 export const madAngelKind = "mad_angel";
 export const madAngelMapSquare = mapSquare;
@@ -135,13 +136,50 @@ const bossDefinition = defineNpc({
   tick: ({ actor, context, config }) => config.bossTurn(actor, context),
 });
 
+// Her geometry, from her south-west tile (`at`): the way from her middle to a tile, by the larger axis, level east or
+// west (OBS 19 kills, the fit at sweep.acrossChance); a tile to her left or right as she faces, not in front of her and
+// not behind her; the half of the nave a cleave sweeps, in front of her and on her sword's side, her middle tile and
+// the counter-clockwise half of the diagonal through it included (sweep.acrossChance's comment); a tile under her.
+const quadrantFrom = (at, [x, y]) => {
+  const [cx, cy] = centreOf(at);
+  const [u, v] = [x - cx, y - cy];
+  if (Math.abs(u) >= Math.abs(v)) return u >= 0 ? "E" : "W";
+  return v >= 0 ? "N" : "S";
+};
+const isBesideOf = (at, [x, y], facing) => {
+  const [cx, cy] = centreOf(at);
+  const [u, v] = [x - cx, y - cy];
+  const [fx, fy] = directions[facing];
+  const [lx, ly] = leftOf(directions[facing]);
+  return Math.abs(u * lx + v * ly) > Math.abs(u * fx + v * fy);
+};
+const sweptFrom = (at, facing, side) => {
+  const front = directions[facing];
+  const left = leftOf(front);
+  const toSide = side === "left" ? left : [-left[0], -left[1]];
+  const [sx, sy] = [front[0] + toSide[0], front[1] + toSide[1]];
+  const [cx, cy] = centreOf(at);
+  return ([x, y]) => {
+    const along = (x - cx) * sx + (y - cy) * sy;
+    const counterClockwise = sx * (y - cy) - sy * (x - cx);
+    return along > 0 || (along === 0 && (counterClockwise > 0 || (x === cx && y === cy)));
+  };
+};
+const isUnderOf = (at, [x, y]) => x >= at[0] && x < at[0] + bossSize && y >= at[1] && y < at[1] + bossSize;
+
 const onTile = (spotAnimId, position, delayCycles = 0, height = 0) => ({ spotAnimId, target: { kind: "tile", position: [...position] }, height, delayCycles, onGround: true });
 const onActor = (spotAnimId, actor, delayCycles = 0, height = 0) => ({ spotAnimId, target: buildActorVisualTarget(actor), height, delayCycles });
 const centreOf = (position) => [position[0] + (bossSize >> 1), position[1] + (bossSize >> 1)];
 
+// A run that takes over a recorded fight (takeover.js, restore): the ball in flight it draws again on its first tick.
+// Kept beside the encounter, not on it: a run not taken over has none.
+const restoredVisualOf = new WeakMap();
+
 class MadAngelEncounter {
   kind = madAngelKind;
-  constructor() {
+  constructor(takeover = null) {
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     this.definitions = new NpcDefinitionRegistry([bossDefinition].map((definition) => definition.register(this)));
     this.reset();
   }
@@ -150,6 +188,7 @@ class MadAngelEncounter {
     this.random = createSeededRandom(this.seed);
     this.outcome = { phase: "active" };
     this.startRun();
+    if (this.takeover) this.restore(this.takeover);
   }
   startRun() {
     this.now = 0;
@@ -170,7 +209,52 @@ class MadAngelEncounter {
     this.sideDodged = false; // a cleave dodged to her side: the player's next attack is sure, and at least half his maximum
     this.enraged = false;
     this.enrageAnnounced = false;
+    restoredVisualOf.delete(this);
     this.drawRound();
+  }
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is). Every run
+  // start begins there again.
+  restore(takeover) {
+    if (!takeover.begun) return;
+    Object.assign(this, {
+      phase: takeover.phase, restoredWakeAt: takeover.wakeAt, restoredAwakeAt: takeover.awakeAt, nextAt: takeover.nextAt, standards: takeover.standards, lastSpecial: takeover.lastSpecial,
+      enraged: takeover.enraged, magicPrayedLastTick: takeover.magicPrayedLastTick, magicPrayedTwoTicksAgo: takeover.magicPrayedTwoTicksAgo,
+      maxHitEarned: takeover.maxHitEarned, sideDodged: takeover.sideDodged,
+    });
+    // The specials left of her round, in an order of the simulator's: the game's is not shown till she uses them.
+    const left = [...takeover.round];
+    for (let i = left.length - 1; i > 0; i--) {
+      const j = Math.floor(this.random() * (i + 1));
+      [left[i], left[j]] = [left[j], left[i]];
+    }
+    this.round = left;
+    this.drawRound();
+    const special = takeover.special;
+    if (!special) return;
+    if (special.name === "sweep") {
+      this.special = { name: "sweep", startedAt: special.startedAt, endsAt: special.endsAt, side: special.side, facing: special.facing, cleaves: special.cleaves, swept: [] };
+      for (let n = special.done + 1; n <= special.cleaves; n++) this.laterAfterMove(special.startedAt + n * special.every, (ctx) => this.cleave(ctx, n));
+    } else if (special.name === "smite") {
+      this.special = { name: "smite", startedAt: special.startedAt, endsAt: special.endsAt, strikes: [...special.strikes] };
+      for (const at of special.strikes) if (at > 0) this.scheduleStrike(at, at - smite.impactLeadTicks > 0);
+    } else {
+      const ball = special.ball && { tile: [...special.ball.tile], landsAt: special.ball.landsAt };
+      this.special = { name: "blast", startedAt: special.startedAt, endsAt: special.endsAt ?? Infinity, flight: special.flight, throwsLeft: special.throwsLeft, ball };
+      if (ball) {
+        this.laterAfterMove(ball.landsAt, (ctx) => this.landBall(ctx));
+        restoredVisualOf.set(this, { ball });
+      } else if (this.special.endsAt === Infinity) this.later(blast.rethrowTicks, (ctx) => this.releaseBall(ctx)); // not seen: thrown again
+    }
+  }
+  // A run that takes over draws again, on its first tick, the ball in flight: from her to its tile, landing as it was to.
+  drawRestored(context) {
+    const ball = restoredVisualOf.get(this)?.ball;
+    const boss = this.boss(context.world);
+    if (!ball || !boss) return;
+    const from = centreOf(boss.position);
+    const cycles = (ball.landsAt - context.tick) * 30;
+    const projectiles = cycles > 0 ? [{ spotAnimId: spotAnims.ball, sourcePosition: [from[0] + 0.5, from[1] + 0.5], target: { kind: "tile", position: [...ball.tile] }, startDelayCycles: 0, endDelayCycles: cycles, slope: blast.flight.slope, startOffset: 0, startHeight: blast.flight.startHeight, endHeight: blast.flight.endHeight }] : [];
+    this.animate(context, null, [onTile(spotAnims.shadow, ball.tile)], projectiles);
   }
   later(ticks, task) {
     this.tasks.push({ tick: this.now + ticks, task });
@@ -209,7 +293,7 @@ class MadAngelEncounter {
     return { ...defaultMechanics };
   }
   getDefaultPlayerStart() {
-    return [...playerStart];
+    return [...(this.takeover?.playerStart ?? playerStart)]; // a run that takes over: where the recording had the player
   }
   getIntroConfig() {
     return null;
@@ -220,16 +304,18 @@ class MadAngelEncounter {
   configureRunStart(mechanics, context) {
     this.random = createSeededRandom(this.seed);
     this.startRun();
+    if (this.takeover) this.restore(this.takeover);
     const boss = context?.world.actors.get(bossActorId);
     if (!boss) return;
-    boss.position = [...bossStart];
-    boss.previousPosition = [...bossStart];
+    const start = this.takeover?.boss.position ?? bossStart;
+    boss.position = [...start];
+    boss.previousPosition = [...start];
     this.releaseFacing(boss);
+    if (this.special?.name === "sweep") this.holdFacing(boss, this.special.facing); // a run that takes over mid-sweep
   }
   createNpcs() {
     const hp = getMonsterHitpoints(npcTypeIds.madAngel); // TABLE: 755
-    return [
-      bossDefinition.createActor(
+    const boss = bossDefinition.createActor(
         {
           id: bossActorId, kind: "npc", role: "boss", npcTypeId: npcTypeIds.madAngel, archetypeId: "mad_angel", size: bossSize, alive: true,
           position: [...bossStart], previousPosition: [...bossStart], facing: 0, history: new Map(),
@@ -241,8 +327,14 @@ class MadAngelEncounter {
           },
         },
         {},
-      ),
-    ];
+      );
+    if (!this.takeover?.begun) return [boss];
+    // A run that takes over: her as the recording had her, turned the way a sweep holds her (restore).
+    const { position, hp: hpNow } = this.takeover.boss;
+    Object.assign(boss, { position: [...position], previousPosition: [...position] });
+    boss.vitals.hp = hpNow;
+    if (this.special?.name === "sweep") this.holdFacing(boss, this.special.facing);
+    return [boss];
   }
 
   // --- every tick ----------------------------------------------------------------
@@ -252,6 +344,7 @@ class MadAngelEncounter {
     this.context = context;
     const player = context.world.getPlayer();
     this.startPosition = player ? [...player.position] : null;
+    if (restoredVisualOf.has(this) && context.tick === 1) this.drawRestored(context);
     for (let due = this.takeDueTask(); due; due = this.takeDueTask()) due.task(context);
     return [];
   }
@@ -292,8 +385,9 @@ class MadAngelEncounter {
     const player = context.world.getPlayer();
     if (!boss.alive || this.phase === "dead") return none;
     if (this.phase === "waking") {
-      if (context.tick === wakeTick) this.animate(context, "wake", [onActor(spotAnims.wake, boss)]);
-      if (context.tick >= wakeTick + awakeAfterTicks) this.phase = "fighting";
+      const wakeAt = this.restoredWakeAt ?? wakeTick; // a run that takes over: as the recording had her waking (restore)
+      if (context.tick === wakeAt) this.animate(context, "wake", [onActor(spotAnims.wake, boss)]);
+      if (context.tick >= (this.restoredAwakeAt ?? wakeAt + awakeAfterTicks)) this.phase = "fighting";
       if (this.phase === "waking") return none;
     }
     if (this.special && context.tick >= this.special.endsAt) this.endSpecial(context);
@@ -468,10 +562,7 @@ class MadAngelEncounter {
   }
   // To her left or right as she faces, not in front of her and not behind her.
   isBeside(boss, player, facing) {
-    const [u, v] = this.offsetOf(boss, player);
-    const [fx, fy] = directions[facing];
-    const [lx, ly] = leftOf(directions[facing]);
-    return Math.abs(u * lx + v * ly) > Math.abs(u * fx + v * fy);
+    return isBesideOf(boss.position, player.position, facing);
   }
   sweepClip(side, step) {
     // CACHE: enraged she has her own draw, cleave and across, and the reset of her calm sweep (OBS: 14432 at t184).
@@ -482,31 +573,14 @@ class MadAngelEncounter {
     for (let dx = 0; dx < bossSize; dx++) for (let dy = 0; dy < bossSize; dy++) tiles.push([boss.position[0] + dx, boss.position[1] + dy]);
     return tiles;
   }
-  // Her middle tile, and the player from it.
-  offsetOf(boss, player) {
-    const [cx, cy] = centreOf(boss.position);
-    return [player.position[0] - cx, player.position[1] - cy];
-  }
   // The way from her middle to the player, by the larger axis; level, east or west (OBS 19 kills, the fit above).
   quadrantOf(boss, player, position = player.position) {
-    const [cx, cy] = centreOf(boss.position);
-    const [u, v] = [position[0] - cx, position[1] - cy];
-    if (Math.abs(u) >= Math.abs(v)) return u >= 0 ? "E" : "W";
-    return v >= 0 ? "N" : "S";
+    return quadrantFrom(boss.position, position);
   }
   // The half a cleave sweeps: in front of her and on her sword's side, her middle tile and the counter-clockwise half of
   // the diagonal through it included (sweep.acrossChance's comment).
   sweptBy(boss, facing, side) {
-    const front = directions[facing];
-    const left = leftOf(front);
-    const toSide = side === "left" ? left : [-left[0], -left[1]];
-    const [sx, sy] = [front[0] + toSide[0], front[1] + toSide[1]];
-    const [cx, cy] = centreOf(boss.position);
-    return ([x, y]) => {
-      const along = (x - cx) * sx + (y - cy) * sy;
-      const counterClockwise = sx * (y - cy) - sy * (x - cx);
-      return along > 0 || (along === 0 && (counterClockwise > 0 || (x === cx && y === cy)));
-    };
+    return sweptFrom(boss.position, facing, side);
   }
   cleave(context, n) {
     const boss = this.boss(context.world);
@@ -515,7 +589,7 @@ class MadAngelEncounter {
     if (!boss?.alive || special?.name !== "sweep") return;
     const inHalf = this.sweptBy(boss, special.facing, special.side);
     // OBS 19 kills: the dust on her own tiles too.
-    const underBoss = (tile) => tile[0] >= boss.position[0] && tile[0] < boss.position[0] + bossSize && tile[1] >= boss.position[1] && tile[1] < boss.position[1] + bossSize;
+    const underBoss = (tile) => isUnderOf(boss.position, tile);
     const swept = [...this.arena(), ...this.ownTiles(boss)].filter((tile) => inHalf(tile));
     special.swept = swept;
     // The sword stays or goes across, at random; the last cleave is her reset.
@@ -537,13 +611,18 @@ class MadAngelEncounter {
     const strikes = this.enraged ? smite.strikesEnraged : [smite.strikeTicks];
     this.special = { name: "smite", startedAt: context.tick, endsAt: context.tick + strikes[strikes.length - 1] + 1, strikes: strikes.map((at) => context.tick + at) };
     this.animate(context, this.enraged ? "smite_enraged" : "smite", [onActor(this.enraged ? spotAnims.smiteEnraged : spotAnims.smite, boss)]);
-    for (const at of strikes) {
+    for (const at of strikes) this.scheduleStrike(at);
+  }
+  // A strike `at` ticks on, and its impact graphic on the player the tick before (none for a run that takes over the
+  // tick it showed).
+  scheduleStrike(at, withImpact = true) {
+    if (withImpact) {
       this.later(at - smite.impactLeadTicks, (ctx) => {
         const you = ctx.world.getPlayer();
         if (you.alive && this.boss(ctx.world)?.alive) this.animate(ctx, null, [onActor(spotAnims.smiteImpact, you)]);
       });
-      this.laterAfterMove(at, (ctx) => this.strike(ctx));
     }
+    this.laterAfterMove(at, (ctx) => this.strike(ctx));
   }
   praysMagic(player) {
     return player?.activePrayer === "ProtectMagic";
@@ -638,9 +717,30 @@ class MadAngelEncounter {
   }
 }
 
+// How a run takes over a recorded fight (takeover.js): her numbers and her geometry, handed to it.
+export const madAngelTakeoverRules = {
+  kind: madAngelKind,
+  ids: { ...formIds, forms: Object.values(formIds) },
+  seqs: seqIds,
+  // Each sweep sequence: its side, calm or enraged, and its step (draw, cleave, across, reset).
+  sweepOfSeq: Object.fromEntries(
+    Object.entries(seqIds.sweep).flatMap(([name, steps]) =>
+      Object.entries(steps).map(([step, seq]) => [seq, { side: name.startsWith("left") ? "left" : "right", enraged: name.endsWith("Enraged"), step }]),
+    ),
+  ),
+  spots: spotAnims,
+  enrageText: "...!", // WIKI, OBS: over her head as she enrages
+  notAttacks: [829], // CACHE: eating and drinking (the player's animation while still set on her)
+  maxHp: getMonsterHitpoints(npcTypeIds.madAngel),
+  awakeAfterTicks, firstAttackAfterTicks, attackSpeed, enrageToSpecialTicks, meleeImpactTicks, nextTurnAfterSpecialTicks,
+  specials,
+  blast, sweep, smite,
+  quadrantOf: quadrantFrom, isBeside: isBesideOf, sweptBy: sweptFrom, isUnder: isUnderOf,
+};
+
 export const madAngelDefinition = {
   kind: madAngelKind,
-  factory: () => new MadAngelEncounter(),
+  factory: (options) => new MadAngelEncounter(options?.takeover),
   descriptor: {
     kind: madAngelKind,
     displayName: "Mad Angel",
@@ -656,6 +756,11 @@ export const madAngelDefinition = {
     combatAchievements: madAngelCombatAchievements,
   },
   controls: { defaultMechanicsConfig: { ...defaultMechanics }, mechanicsToggles: specialToggles, debugActions: [] },
+  // Taking over a recording of a fight of hers (engine/recordingTakeover.js, takeover.js).
+  recordingTakeover: {
+    kindOf: (observation, asked) => madAngelKindOf(observation, asked, madAngelTakeoverRules),
+    read: (observation, { toLocal, recording }) => readMadAngelTakeover(observation, { toLocal, recording }, madAngelTakeoverRules),
+  },
 };
 export { madAngelDefinition as definition };
 export const order = 86;

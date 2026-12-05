@@ -67,10 +67,11 @@ import { hasLineOfSight } from "../../engine/attackRange.js";
 import { getWeaponFormulaStyle } from "../../engine/weapons.js";
 import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import {
-  npcTypeIds, spotAnims, mushroomLocs, mapSquare, bossSize, batterySize, bossStart, playerStart, batteries, beamWalls,
+  npcTypeIds, seqIds, spotAnims, mushroomLocs, mapSquare, bossSize, batterySize, bossStart, playerStart, batteries, beamWalls,
   sameTile, within, edgeDistance, chebyshev, centreOf,
 } from "./ids.js";
 import { archiveGuardianLoadouts } from "./loadouts.js";
+import { archiveGuardianKindOf, readArchiveGuardianTakeover } from "./takeover.js";
 
 export const archiveGuardianKind = "archive_guardian";
 export const archiveGuardianMapSquare = mapSquare;
@@ -209,7 +210,9 @@ const onTile = (spotAnimId, position, delayCycles = 0, height = 0) => ({ spotAni
 
 class ArchiveGuardianEncounter {
   kind = archiveGuardianKind;
-  constructor() {
+  constructor(takeover = null) {
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     this.definitions = new NpcDefinitionRegistry([bossDefinition, batteryDefinition, vineDefinition].map((definition) => definition.register(this)));
     this.reset();
   }
@@ -218,6 +221,7 @@ class ArchiveGuardianEncounter {
     this.random = createSeededRandom(this.seed);
     this.outcome = { phase: "active" };
     this.startRun();
+    if (this.takeover) this.restore(this.takeover);
   }
   startRun() {
     this.now = 0;
@@ -244,6 +248,42 @@ class ArchiveGuardianEncounter {
     this.beam = null; // { firedAt, landsAt }
     this.batteriesLeft = new Set(batteries.map((battery) => battery.id));
   }
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is): its tasks
+  // under way scheduled again from their ticks. Every run start begins there again; createNpcs makes its actors so.
+  restore(takeover) {
+    if (!takeover.begun) return;
+    Object.assign(this, {
+      phase: takeover.phase, enraged: takeover.enraged, enragedNext: takeover.enragedNext, shield: takeover.shield, health: takeover.health,
+      nextAt: takeover.nextAt ?? Infinity, attacksSinceMushrooms: takeover.attacksSinceMushrooms, risen: takeover.risen,
+      underLastTick: takeover.underLastTick, lastPlayerTile: takeover.lastPlayerTile && [...takeover.lastPlayerTile],
+      landedAt: takeover.landedAt, riseAt: takeover.riseAt, nextVineAt: takeover.nextVineAt,
+    });
+    // Its count to its next mushrooms: drawn again, as many attacks as it has made since at the least (the game's
+    // count is not shown till it sows them).
+    if (takeover.mushroomsDrawn) {
+      const [low, high] = this.risen || takeover.sownSinceUp ? mushroomEvery : firstMushroomsAfter;
+      const made = this.attacksSinceMushrooms;
+      this.mushroomsAfter = this.randomInt([Math.max(low, made), Math.max(high, made)]);
+    }
+    this.vines = takeover.vines.map(({ tile, bornAt }, n) => ({ id: `archive-guardian-vine-${n + 1}`, tile: [...tile], bornAt }));
+    this.vineCount = this.vines.length;
+    this.mushrooms = takeover.mushrooms.map(({ tile, bornAt, burstAt }) => ({ tile: [...tile], bornAt, burstAt }));
+    for (const mushroom of this.mushrooms) {
+      if (mushroom.burstAt === null) continue;
+      if (mushroom.burstAt + mushroomBurstHitTicks > 0) this.later(mushroom.burstAt + mushroomBurstHitTicks, (ctx) => this.burstHit(mushroom, ctx));
+      this.later(Math.max(0, mushroom.burstAt + mushroomGoneTicks), () => this.clearMushroom(mushroom));
+    }
+    this.batteriesLeft = new Set(takeover.batteries.filter((battery) => battery.destroyedAt === undefined).map(({ id }) => id));
+    for (const { destroyedAt } of takeover.batteries) {
+      if (destroyedAt !== undefined && destroyedAt + batteryBlastTicks > 0) this.later(destroyedAt + batteryBlastTicks, (ctx) => this.blast(ctx));
+    }
+    if (takeover.phase === "waking") this.later(takeover.fliesAt, (ctx) => this.takeFlight(ctx));
+    if (takeover.phase === "falling") this.later(takeover.fallsAt, (ctx) => this.fallLand(ctx));
+    if (takeover.beam) {
+      this.beam = { ...takeover.beam };
+      this.later(takeover.beam.landsAt, (ctx) => this.landBeam(ctx));
+    }
+  }
   randomInt([low, high]) {
     return low + Math.floor(this.random() * (high - low + 1));
   }
@@ -265,7 +305,7 @@ class ArchiveGuardianEncounter {
     return {};
   }
   getDefaultPlayerStart() {
-    return [...playerStart];
+    return [...(this.takeover?.playerStart ?? playerStart)]; // a run that takes over: where the recording had the player
   }
   getIntroConfig() {
     return null;
@@ -276,13 +316,15 @@ class ArchiveGuardianEncounter {
   configureRunStart(mechanics, context) {
     this.random = createSeededRandom(this.seed);
     this.startRun();
+    if (this.takeover) this.restore(this.takeover);
     const boss = context?.world.actors.get(bossActorId);
     if (!boss) return;
-    boss.position = [...bossStart];
-    boss.previousPosition = [...bossStart];
+    const start = this.takeover?.begun ? this.takeover.boss.position : bossStart;
+    boss.position = [...start];
+    boss.previousPosition = [...start];
   }
   createNpcs() {
-    return [
+    const npcs = [
       bossDefinition.createActor(
         {
           id: bossActorId, kind: "npc", role: "boss", npcTypeId: npcTypeIds.dormant, archetypeId: "archive-guardian", size: bossSize, alive: true,
@@ -308,6 +350,35 @@ class ArchiveGuardianEncounter {
         ),
       ),
     ];
+    if (this.takeover?.begun) this.restoreActors(npcs);
+    return npcs;
+  }
+  // A run that takes over: the Guardian, the batteries and the vines as the recording had them (restore).
+  restoreActors(npcs) {
+    const takeover = this.takeover;
+    const [boss] = npcs;
+    const grounded = this.phase === "grounded";
+    Object.assign(boss, {
+      position: [...takeover.boss.position], previousPosition: [...takeover.boss.position],
+      npcTypeId: this.phase === "waking" ? npcTypeIds.dormant : grounded ? npcTypeIds.grounded : npcTypeIds.flying,
+      untargetable: this.phase === "waking",
+      vitals: { hp: takeover.boss.hp, maxHp: this.phase === "flying" || this.phase === "waking" ? shieldHitpoints : groundedHitpoints },
+      formulaStats: bossStats(grounded),
+    });
+    Object.assign(boss.formulaStats.levels, { defence: takeover.stats.defence, magic: takeover.stats.magic });
+    if (this.phase !== "waking") {
+      for (const actor of npcs.slice(1)) {
+        const battery = batteries.find(({ id }) => id === actor.id);
+        const carried = takeover.batteries.find(({ id }) => id === actor.id);
+        if (carried.destroyedAt !== undefined) {
+          // Destroyed: the rubble at once (the game's form changes 2 or 3 ticks after its death).
+          Object.assign(actor, { id: battery.id + "-rubble", npcTypeId: npcTypeIds.batteryDestroyed, archetypeId: "archive-guardian-rubble", untargetable: true, vitals: { hp: 1, maxHp: 1 }, formulaStats: null });
+          continue;
+        }
+        Object.assign(actor, { npcTypeId: npcTypeIds.battery, untargetable: battery.reach === "none", vitals: { hp: carried.hp, maxHp: Math.max(carried.hp, batteryHitpoints) } });
+      }
+    }
+    for (const { id, tile, bornAt } of this.vines) npcs.push(this.vineActor(id, tile, bornAt));
   }
 
   // --- every tick ------------------------------------------------------------------
@@ -374,20 +445,21 @@ class ArchiveGuardianEncounter {
   wake(boss, context) {
     this.phase = "waking";
     this.visual(context, { animations: [[bossActorId, "wake"]], graphics: [onActor(spotAnims.wake, boss)] });
-    this.later(wakeTicks, (ctx) => {
-      const guardian = this.boss(ctx.world);
-      if (!guardian?.alive || this.phase !== "waking") return;
-      this.phase = "flying";
-      guardian.npcTypeId = npcTypeIds.flying;
-      guardian.untargetable = false;
-      this.nextAt = ctx.tick + firstAttackTicks;
-      for (const battery of batteries) {
-        const actor = ctx.world.getNpc(battery.id);
-        if (!actor?.alive) continue;
-        actor.npcTypeId = npcTypeIds.battery;
-        actor.untargetable = battery.reach === "none";
-      }
-    });
+    this.later(wakeTicks, (ctx) => this.takeFlight(ctx));
+  }
+  takeFlight(context) {
+    const guardian = this.boss(context.world);
+    if (!guardian?.alive || this.phase !== "waking") return;
+    this.phase = "flying";
+    guardian.npcTypeId = npcTypeIds.flying;
+    guardian.untargetable = false;
+    this.nextAt = context.tick + firstAttackTicks;
+    for (const battery of batteries) {
+      const actor = context.world.getNpc(battery.id);
+      if (!actor?.alive) continue;
+      actor.npcTypeId = npcTypeIds.battery;
+      actor.untargetable = battery.reach === "none";
+    }
   }
 
   // --- its turn ----------------------------------------------------------------------
@@ -541,21 +613,23 @@ class ArchiveGuardianEncounter {
       if (chebyshev(player.position, mushroom.tile) > 1) continue;
       mushroom.burstAt = context.tick;
       context.tickEvents.emit({ type: "archive_guardian_burst", tile: [...mushroom.tile] }); // its sound (audio.js)
-      this.later(mushroomBurstHitTicks, (ctx) => {
-        const you = ctx.world.getPlayer();
-        const distance = chebyshev(you.position, mushroom.tile);
-        // WIKI: the player who popped it and ran two tiles off takes nothing; the 3 to 4 within two
-        // tiles is for the others near it (mushroomFarDamage), and solo there are none.
-        if (distance <= 1) {
-          const poisoned = !serpentineHelms.has(you.equipment?.head);
-          this.hurt("Mushroom", mushroomNearDamage, poisoned ? { applyPoison: mushroomPoison } : {});
-          if (poisoned) this.lockRun(you, ctx);
-        }
-      });
-      this.later(mushroomGoneTicks, () => {
-        this.mushrooms = this.mushrooms.filter((other) => other !== mushroom);
-      });
+      this.later(mushroomBurstHitTicks, (ctx) => this.burstHit(mushroom, ctx));
+      this.later(mushroomGoneTicks, () => this.clearMushroom(mushroom));
     }
+  }
+  burstHit(mushroom, context) {
+    const you = context.world.getPlayer();
+    const distance = chebyshev(you.position, mushroom.tile);
+    // WIKI: the player who popped it and ran two tiles off takes nothing; the 3 to 4 within two
+    // tiles is for the others near it (mushroomFarDamage), and solo there are none.
+    if (distance <= 1) {
+      const poisoned = !serpentineHelms.has(you.equipment?.head);
+      this.hurt("Mushroom", mushroomNearDamage, poisoned ? { applyPoison: mushroomPoison } : {});
+      if (poisoned) this.lockRun(you, context);
+    }
+  }
+  clearMushroom(mushroom) {
+    this.mushrooms = this.mushrooms.filter((other) => other !== mushroom);
   }
 
   // Poisoned by a burst: run goes off, and stays off however he turns it on, until it comes back on by
@@ -597,10 +671,11 @@ class ArchiveGuardianEncounter {
     this.phase = "falling";
     this.nextAt = Infinity;
     boss.vitals = { hp: this.health, maxHp: groundedHitpoints };
-    this.later(fallTicks, (ctx) => {
-      const guardian = this.boss(ctx.world);
-      if (guardian?.alive && this.phase === "falling") this.breakShield(guardian, ctx);
-    });
+    this.later(fallTicks, (ctx) => this.fallLand(ctx));
+  }
+  fallLand(context) {
+    const guardian = this.boss(context.world);
+    if (guardian?.alive && this.phase === "falling") this.breakShield(guardian, context);
   }
   breakShield(boss, context) {
     this.shield = 0;
@@ -680,21 +755,24 @@ class ArchiveGuardianEncounter {
       tile = this.pick(beside);
     }
     const id = `archive-guardian-vine-${++this.vineCount}`;
-    context.spawnNpc(vineDefinition.createActor(
-      {
-        id, kind: "npc", role: "minion", npcTypeId: npcTypeIds.vine, archetypeId: "archive-guardian-vine", size: 1, alive: true, untargetable: true,
-        position: [...tile], previousPosition: [...tile], facing: 0, history: new Map(), spawnTick: context.tick,
-        vitals: { hp: 1, maxHp: 1 }, formulaStats: null,
-        combat: { attackSpeed: vineEveryTicks, attackRange: 1, attackStyle: "melee", nextActionTick: Infinity, targetId: null, lastAttackTick: null, animations: { ...animations } },
-      },
-      {},
-    ));
+    context.spawnNpc(this.vineActor(id, tile, context.tick));
     // OBS (REC): it grows facing the player, and the boss beyond him (orientation 1024 south of it).
     const vine = context.world.getNpc(id);
     if (vine) faceActorToward(vine, player);
     this.vines.push({ id, tile, bornAt: context.tick });
     this.visual(context, { animations: [[id, "spawn"]], graphics: [onTile(spotAnims.vine, tile)] });
     context.tickEvents.emit({ type: "archive_guardian_vine", tile: [...tile] }); // its sound (audio.js)
+  }
+  vineActor(id, tile, spawnTick) {
+    return vineDefinition.createActor(
+      {
+        id, kind: "npc", role: "minion", npcTypeId: npcTypeIds.vine, archetypeId: "archive-guardian-vine", size: 1, alive: true, untargetable: true,
+        position: [...tile], previousPosition: [...tile], facing: 0, history: new Map(), spawnTick,
+        vitals: { hp: 1, maxHp: 1 }, formulaStats: null,
+        combat: { attackSpeed: vineEveryTicks, attackRange: 1, attackStyle: "melee", nextActionTick: Infinity, targetId: null, lastAttackTick: null, animations: { ...animations } },
+      },
+      {},
+    );
   }
   tickVines(context) {
     const player = context.world.getPlayer();
@@ -720,18 +798,19 @@ class ArchiveGuardianEncounter {
     this.message(context, "The Archive Guardian focuses intently on you!"); // WIKI: in a group it names the player
     this.visual(context, { animations: [[bossActorId, "beam"]], graphics: [onActor(spotAnims.hyperBeam, boss)] });
     this.beam = { firedAt: context.tick, landsAt: context.tick + beamImpactTicks };
-    this.later(beamImpactTicks, (ctx) => {
-      this.beam = null;
-      const guardian = this.boss(ctx.world);
-      const you = ctx.world.getPlayer();
-      if (!guardian?.alive || this.phase === "dead") return;
-      const { battery, wall } = this.beamLine(guardian, you.position, ctx.world);
-      // WIKI: Protect from Magic and a wall each take a third off, one after the other.
-      const share = (you.activePrayer === "ProtectMagic" ? beamPrayerShare : 1) * (wall ? beamWallShare : 1);
-      this.hurt("Hyper Beam", Math.floor(beamDamage * share));
-      // WIKI: its line of fire, from the boss through the player, destroys a battery it reaches.
-      if (battery) this.destroyBattery(battery, ctx, { byBeam: true });
-    });
+    this.later(beamImpactTicks, (ctx) => this.landBeam(ctx));
+  }
+  landBeam(context) {
+    this.beam = null;
+    const guardian = this.boss(context.world);
+    const you = context.world.getPlayer();
+    if (!guardian?.alive || this.phase === "dead") return;
+    const { battery, wall } = this.beamLine(guardian, you.position, context.world);
+    // WIKI: Protect from Magic and a wall each take a third off, one after the other.
+    const share = (you.activePrayer === "ProtectMagic" ? beamPrayerShare : 1) * (wall ? beamWallShare : 1);
+    this.hurt("Hyper Beam", Math.floor(beamDamage * share));
+    // WIKI: its line of fire, from the boss through the player, destroys a battery it reaches.
+    if (battery) this.destroyBattery(battery, context, { byBeam: true });
   }
   // Its line of fire, from its centre through the player and on: the first Inert Guardian on it, and whether it
   // crossed a wall. WIKI: "standing behind a wall" takes a third off. OBS (REC, 17 of 20 beams): the beams cut by a
@@ -898,9 +977,25 @@ class ArchiveGuardianEncounter {
   }
 }
 
+// How a run takes over a recorded fight (takeover.js): its numbers, handed to it.
+export const archiveGuardianTakeoverRules = {
+  kind: archiveGuardianKind,
+  mapSquare,
+  ids: { ...npcTypeIds, forms: [npcTypeIds.dormant, npcTypeIds.flying, npcTypeIds.grounded, npcTypeIds.defeated] },
+  seqs: seqIds,
+  mushroomLocs,
+  bossSize,
+  batteries: batteries.map(({ id, position }) => ({ id, position })),
+  shieldHitpoints, groundedHitpoints, batteryHitpoints, enrageBelow,
+  wakeTicks, firstAttackTicks, attackSpeed, afterRiseTicks, chaseAttackDelay, fallTicks, groundedTicks,
+  vineFirstTicks, vineEveryTicks, rockImpactTicks, slamImpactTicks, beamImpactTicks, mushroomRipeTicks,
+  enragedMushroomToBeam, enragedBeamToMushroom, batteryBlastTicks,
+  baseDefence, defenceFloor, baseMagic, defenceLostPerHit, magicGainedPerHit,
+};
+
 export const archiveGuardianDefinition = {
   kind: archiveGuardianKind,
-  factory: () => new ArchiveGuardianEncounter(),
+  factory: (options) => new ArchiveGuardianEncounter(options?.takeover),
   descriptor: {
     kind: archiveGuardianKind,
     displayName: "Archive Guardian",
@@ -914,6 +1009,11 @@ export const archiveGuardianDefinition = {
     loadouts: archiveGuardianLoadouts,
   },
   controls: { defaultMechanicsConfig: {}, mechanicsToggles: [], debugActions: [] },
+  // Taking over a recording of a fight of its (engine/recordingTakeover.js, takeover.js).
+  recordingTakeover: {
+    kindOf: (observation, asked) => archiveGuardianKindOf(observation, asked, archiveGuardianTakeoverRules),
+    read: (observation, { toLocal, recording }) => readArchiveGuardianTakeover(observation, { toLocal, recording }, archiveGuardianTakeoverRules),
+  },
 };
 export { archiveGuardianDefinition as definition };
 export const order = 86;

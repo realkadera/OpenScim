@@ -27,7 +27,7 @@ import { emitInfernoVisual } from "../inferno/events.js";
 import { npcTypeIds, spotAnims, floor, onFloor } from "./ids.js";
 
 const spawnY = 43; // OBS 15 kills: 72 of 86 (the others at 44: all of kill 697, the last four of 686 and 693)
-const flightTicks = 8; // OBS: from its spawn to its landing, 22 of 26 of the first kills (four at 9)
+export const flightTicks = 8; // OBS: from its spawn to its landing, 22 of 26 of the first kills (four at 9)
 const leechStart = 1; // OBS; WIKI 3
 const middleX = (floor.minX + floor.maxX) >> 1;
 
@@ -78,19 +78,37 @@ export class Larvae {
   launch(context, x, side, row = floor.minY + Math.floor(this.encounter.random() * (floor.maxY - floor.minY + 1))) {
     const id = "maggot-larva-" + this.count++;
     const hp = getMonsterHitpoints(npcTypeIds.larva); // TABLE: 30
-    const position = [x, spawnY];
-    context.spawnNpc(larvaDefinition.createActor(
+    context.spawnNpc(this.actor(id, [x, spawnY], hp, context.tick, { side, landsAt: context.tick + flightTicks, row, direction: 0, tally: 0, leechedAt: null }));
+    emitInfernoVisual(context.tickEvents, { animations: [{ actorId: id, clipId: "flight", delayCycles: 0 }], projectiles: [], graphics: [] });
+  }
+  actor(id, position, hp, spawnTick, state) {
+    const maxHp = getMonsterHitpoints(npcTypeIds.larva);
+    return larvaDefinition.createActor(
       {
         id, kind: "npc", role: "minion", npcTypeId: npcTypeIds.larva, archetypeId: "maggot-king-larva", size: 1, alive: true,
         position: [...position], previousPosition: [...position], facing: 0, history: new Map(),
-        vitals: { hp, maxHp: hp }, formulaStats: structuredClone(getMonsterFormulaStats(npcTypeIds.larva)), spawnTick: context.tick,
+        vitals: { hp, maxHp }, formulaStats: structuredClone(getMonsterFormulaStats(npcTypeIds.larva)), spawnTick,
         blocksNpcMovement: false,
         combat: { attackSpeed: 4, attackRange: 0, attackStyle: "typeless", nextActionTick: Infinity, targetId: null, lastAttackTick: null,
           animations: { idle: null, walk: null, run: null, attack: null, death: null } },
       },
-      { side, landsAt: context.tick + flightTicks, row, direction: 0, tally: 0, leechedAt: null },
-    ));
-    emitInfernoVisual(context.tickEvents, { animations: [{ actorId: id, clipId: "flight", delayCycles: 0 }], projectiles: [], graphics: [] });
+      state,
+    );
+  }
+  // A run that takes over a recording (takeover.js): the larvae it had, as actors for the run's first NPCs. A
+  // larva still coming down to its row, not yet known, goes to one of those it can still reach. One that stood
+  // under the player leeches him on the run's first tick, as it would have (watch).
+  restore(list) {
+    const random = this.encounter.random;
+    this.count = list.length;
+    return list.map((larva, n) => {
+      const row = larva.row ?? floor.minY + Math.floor(random() * (larva.rowMax - floor.minY + 1));
+      const actor = this.actor("maggot-larva-" + n, larva.position, larva.hp, larva.spawnTick, {
+        side: larva.side, landsAt: larva.landsAt, row, direction: larva.direction, tally: larva.tally, leechedAt: larva.tally ? 0 : null,
+      });
+      if (larva.tally) this.leeches.push({ larvaId: actor.id, amount: larva.tally });
+      return actor;
+    });
   }
   // Its turn: south a tile a tick to its row, then along the row. It stays
   // on carrion to eat it, and over the player.

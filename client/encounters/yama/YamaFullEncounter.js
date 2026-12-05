@@ -29,6 +29,7 @@ import { buildYamaControls } from "./controls.js";
 import { healNpc, faceActorToward } from "../shared/npcHelpers.js";
 import { createYamaAttackPolicyState, getYamaState, buildYamaAttack } from "./boss.js";
 import { voidFlareNpcDefinition, destroyVoidFlare, getExplosionHeal } from "./voidFlares.js";
+import { getFireballAngle } from "./fireballBursts.js";
 import { YamaEncounter, createYamaActor, createFireballState, isPlayerOnYamaWave, yamaActorId, yamaPursuitMovement } from "./YamaEncounter.js";
 import {
   yamaFullKind, npcTypeIds, throneActorId, judgeActorId, meteorActorId, throneTile,
@@ -133,8 +134,10 @@ export class YamaFullEncounter extends YamaEncounter {
     return yamaContractVariants.find((variant) => variant.id === this.contract.contractId)?.name ?? null;
   }
   // A contract is phase 3's (contracts.js) and, before it, `this.early` (fullFightData.js, "Under a contract").
-  constructor(contract = noContract) {
+  // `takeover`: the recorded moment a run takes over (takeover.js), from its options: fixed for the run, not state.
+  constructor(contract = noContract, takeover = null) {
     super(contract);
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     this.kind = yamaFullKindOf(contract);
     // The flares' definition keeps this object: its numbers are those of the
     // phase (voidFlares.js, getExplosionDamageRange).
@@ -166,12 +169,146 @@ export class YamaFullEncounter extends YamaEncounter {
     super.reset(seeds);
     this.full = createFullState(this.state.run);
     this.state.run.waveConfig = { ...this.state.run.waveConfig, startDelay: never };
+    if (this.takeover) this.restore(this.takeover);
   }
   getDefaultPlayerStart() {
-    return [32, 37];
+    return this.takeover ? [...this.takeover.playerStart] : [32, 37]; // a run that takes over: where the recording had the player
   }
   getIntroConfig() {
     return null;
+  }
+
+  // --- A run that takes over a recording ----------------------------------------
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is): that
+  // tick is the run's 0, what was set for a tick after it stays set. What stands in the fight is put back by
+  // restoreNpcs (createNpcs), and what needs the arena too.
+  restore(takeover) {
+    const f = this.full;
+    if (takeover.majority) {
+      // WIKI: phase 3 opens with the style of the majority (createFullState).
+      this.state.run.openingStyleSeed = takeover.majority === "shadow" ? "range" : "magic";
+      f.majority = takeover.majority;
+      f.glyphs.forEach((glyph, index) => (glyph.element = glyphSpots[index].majority ? f.majority : otherElement(f.majority)));
+    }
+    if (takeover.side) this.state.fireballs.side = takeover.side;
+    f.flamesLit = takeover.flamesLit;
+    f.clockStartTick = takeover.clockStartTick;
+    takeover.glyphs.forEach(({ state, changedTick, relightTick }, index) => Object.assign(f.glyphs[index], { state, changedTick, relightTick }));
+    f.protection = { ...takeover.protection };
+    f.rootedUntil = takeover.rootedUntil;
+    // inferred: the player ran before the hold (the game gives back what it was).
+    if (takeover.runOffUntil > 0) Object.assign(f, { runWasEnabled: true, runOffUntil: takeover.runOffUntil });
+    const { phase } = takeover;
+    if (fighting(phase)) this.restoreSlots(takeover);
+    f.phase = phase;
+    f.pending.push(...takeover.pending.map((effect) => structuredClone(effect)));
+    if (takeover.judge !== undefined) {
+      const judge = takeover.judge;
+      // After his death his spells walk on until he is gone (judgeGone): his state stays, he attacks no more.
+      f.judge = judge ? { nextAttackTick: judge.nextAttackTick, attacks: judge.attacks, magicProtection: judge.magicProtection } : { nextAttackTick: never, attacks: 0, magicProtection: false };
+      f.judgeRiseUntil = judge?.riseUntil ?? 0;
+      f.spells = takeover.spells.map((spell, index) => ({ id: `yama-fire-spell-${index}`, spawnTick: spell.spawnTick }));
+      f.spellCount = f.spells.length;
+      f.fireballs = (takeover.judgeFireballs ?? []).map(({ tile, landTick }) => ({ tile: [...tile], landTick }));
+    }
+    if (phase === "p3") this.restorePhase3(takeover.p3);
+  }
+  // Phases 1 and 2: the plan played from its first slot through the slots taken (takeTurn's shift and refill),
+  // its flares where the recording put them; of the streaks and waves it set before the run, the streaks are the
+  // recording's (restoreNpcs) and the last waves are set again, from the side the recording had them.
+  restoreSlots({ phase, slots, windup, lastPlayerStyle, streaks: lit, waves: sent }) {
+    const f = this.full;
+    this.beginPhase(phase, slots.first);
+    if (slots.flareBefore !== null) f.plan.flareBeforeShadowSpecial = slots.flareBefore; // its first block is never flares
+    for (let taken = 0; taken < slots.taken; taken++) {
+      f.queue.shift();
+      this.refillQueue();
+    }
+    f.pastMark = slots.pastMark;
+    f.windup = windup && { ...windup };
+    f.lastPlayerStyle = lastPlayerStyle;
+    const past = f.pending.filter((effect) => effect.tick <= 0);
+    f.pending = f.pending.filter((effect) => effect.tick > 0);
+    const lastWaves = past.filter((effect) => effect.type === "waves").at(-1);
+    if (lastWaves) {
+      this.setWaves(lastWaves.tick, sent.find(([tick]) => tick > lastWaves.tick)?.[1] ?? (f.random() < 0.5 ? "L" : "R"));
+    }
+    f.streaks = lit.map(({ startTick, y, from, direction }) => ({ startTick, y, from, direction }));
+  }
+  // Phase 3: its clocks, his attacks so far, the bursts under way (manual fireballs, each with the centre the
+  // recording had or the one it will take), the next flare's tile.
+  restorePhase3(p3) {
+    const pattern = this.resolvedConfig.attackPattern;
+    this.setUpPhase3(p3.beatStartTick);
+    // Its second cycle has begun: beat 3 is an attack and a burst from then on (processPostTick).
+    if (p3.beatStartTick + pattern.beatsPerCycle * pattern.beatIntervalTicks <= 0) pattern.snapFireballBeats = this.p3SnapFireballBeats.filter((beat) => beat !== 3);
+    const fireballs = this.state.fireballs;
+    for (const fireball of p3.fireballs) {
+      const id = -++fireballs.manualNextId;
+      const angle = fireball.angle ?? getFireballAngle(fireball.burst, fireball.index, fireballs.seed, "random", fireballs.side ?? "player1");
+      fireballs.manual.set(id, { startTick: fireball.startTick, angle });
+      fireballs.registeredIds.add(id);
+      if (fireball.centre) fireballs.startPositions.set(id, [...fireball.centre]);
+    }
+    if (p3.spawnIndex !== null) this.state.voidFlares.spawnIndex = p3.spawnIndex;
+  }
+  // What stands in the fight the run takes over: the throne as it is, Yama, the Judge and his spells, the meteor,
+  // the flares; the streaks' far ends (the arena's).
+  restoreNpcs(throne, takeover) {
+    const f = this.full;
+    const npcs = [];
+    if (takeover.clockStartTick !== null) Object.assign(throne, { npcTypeId: npcTypeIds.throne, untargetable: true, hoverShowsOption: false }); // emptyThrone
+    if (takeover.boss) {
+      const was = takeover.boss;
+      const boss = createYamaActor({
+        position: [...was.position], hp: was.hp, maxHp: this.resolvedConfig.boss.maxHp, openingStyle: this.state.run.openingStyleSeed,
+        attackPattern: this.resolvedConfig.attackPattern, defenceDrainFloor: 145,
+      });
+      boss.facing = was.facing;
+      if (f.phase === "p3") this.setUpPhase3Boss(boss, takeover.p3);
+      else boss.formulaStats = { ...this.yamaStats("Normal"), demonbaneVulnerability: 1.2 };
+      if (!fighting(f.phase) && f.phase !== "p3") boss.untargetable = true; // beginTransition
+      this.yamaActor = boss;
+      npcs.push(boss);
+    }
+    if (takeover.judge) {
+      const { position, hp, magicProtection } = takeover.judge;
+      const judge = propActor({
+        id: judgeActorId, npcTypeId: npcTypeIds.judge, size: 3, position, tick: 0, hp,
+        extra: {
+          untargetable: false, blocksNpcMovement: true, passThruNpcs: false, overheadPrayers: ["range", magicProtection ? "magic" : "melee"],
+          formulaStats: { ...getMonsterFormulaStats(npcTypeIds.judge), alwaysMaximumPlayerHit: true, alwaysAccuratePlayerHit: true },
+        },
+      });
+      judge.vitals.maxHp = 400; // TABLE; WIKI: 400 (arriveAtJudge)
+      npcs.push(judge);
+    }
+    (takeover.spells ?? []).forEach((spell, index) => {
+      const actor = propActor({ id: f.spells[index].id, npcTypeId: npcTypeIds.fireSpell, size: 1, position: spell.position, tick: spell.spawnTick });
+      actor.previousPosition = [...spell.previousPosition];
+      npcs.push(actor);
+    });
+    if (takeover.meteor) npcs.push(propActor({ id: meteorActorId, npcTypeId: npcTypeIds.meteor, size: 7, position: takeover.meteor.position, tick: 0 }));
+    // The flares, as spawnFlares and phase 3's coordinator make them, each on the tick it came.
+    const flares = takeover.p3?.flares ?? takeover.flares ?? [];
+    for (const flare of flares) {
+      const made = [];
+      const context = { tick: flare.spawnTick, spawnNpc: (npc) => made.push(npc), world: { getNpc: (id) => made.find((npc) => npc.id === id) } };
+      const { flareId } = this.voidFlareCoordinator.spawnFlareAt(this.state.voidFlares, context, { position: [...flare.position], hp: flare.hp, variant: flare.variant });
+      const actor = made.find((npc) => npc.id === flareId);
+      actor.despawnTick = flare.explodeTick;
+      voidFlareNpcDefinition.getState(actor).explodeTick = flare.explodeTick;
+      if (f.phase !== "p3") actor.despawnTimerLeadTicks = earlyFlares.timerLeadTicks;
+      npcs.push(actor);
+    }
+    // Each streak runs to the far end of its row (lightStreaks).
+    for (const streak of f.streaks) {
+      if (streak.to !== undefined) continue;
+      const xs = [];
+      for (let x = 14; x <= 50; x++) if (isArenaTileWalkable(x, streak.y)) xs.push(x);
+      streak.to = streak.direction > 0 ? (xs.at(-1) ?? streak.from) : (xs[0] ?? streak.from);
+    }
+    return npcs;
   }
   getDefaultMechanicsConfig() {
     return this.fullControls.defaultMechanicsConfig;
@@ -207,7 +344,8 @@ export class YamaFullEncounter extends YamaEncounter {
   }
   createNpcs() {
     this.yamaActor = null;
-    return [propActor({ id: throneActorId, npcTypeId: npcTypeIds.throneYama, size: 1, position: throneTile, tick: 0, extra: { hoverShowsOption: true, untargetable: false } })]; // he can be clicked; his cache type has no "Attack"
+    const throne = propActor({ id: throneActorId, npcTypeId: npcTypeIds.throneYama, size: 1, position: throneTile, tick: 0, extra: { hoverShowsOption: true, untargetable: false } }); // he can be clicked; his cache type has no "Attack"
+    return this.takeover ? [throne, ...this.restoreNpcs(throne, this.takeover)] : [throne];
   }
   npcDefinitionEntries() {
     return [...super.npcDefinitionEntries(), propDefinition.register({})];
@@ -657,14 +795,8 @@ export class YamaFullEncounter extends YamaEncounter {
       case "streaks":
         if (mechanics.fireStreaks) this.lightStreaks(tick);
         return;
-      case "waves": {
-        // One wave in phase 1, two in phase 2 (wavesPerPhase), each from one side, the sides in turn (shadowWaves.js).
-        const first = f.random() < 0.5 ? "L" : "R";
-        const lines = Array.from({ length: this.early.wavesPerPhase[f.phase.slice(0, 2)] }, (_, index) => (index % 2 === 0 ? first : first === "L" ? "R" : "L"));
-        const deltas = lines.map((line, index) => index * waves.secondWaveTicks);
-        this.state.run.waveConfig = { ...this.state.run.waveConfig, periodTicks: never, deltas, firstCycleDeltas: deltas, lines, startDelay: tick + 1, randomOffsets: false };
-        return;
-      }
+      case "waves":
+        return this.setWaves(tick, f.random() < 0.5 ? "L" : "R");
       case "p1projectile":
         // OBS: 115 cycles (p1Special.flightCycles), from 2000 high.
         for (const target of targets) fromYama(target, effect.element === "shadow" ? spots.p1ShadowProjectile : spots.p1FireProjectile, this.early.p1Special.flightCycles, { slope: 60, startOffset: 100, startHeight: 2000, endHeight: 0 });
@@ -762,6 +894,13 @@ export class YamaFullEncounter extends YamaEncounter {
       case "return":
         return this.returnToArena(context);
     }
+  }
+  // One wave in phase 1, two in phase 2 (wavesPerPhase), each from one side, the sides in turn (shadowWaves.js):
+  // the first from `first`, a tick after `tick`.
+  setWaves(tick, first) {
+    const lines = Array.from({ length: this.early.wavesPerPhase[this.full.phase.slice(0, 2)] }, (_, index) => (index % 2 === 0 ? first : first === "L" ? "R" : "L"));
+    const deltas = lines.map((line, index) => index * waves.secondWaveTicks);
+    this.state.run.waveConfig = { ...this.state.run.waveConfig, periodTicks: never, deltas, firstCycleDeltas: deltas, lines, startDelay: tick + 1, randomOffsets: false };
   }
   restoreRun(player) {
     const f = this.mine(player);
@@ -1205,7 +1344,11 @@ export class YamaFullEncounter extends YamaEncounter {
     // OBS (both solo kills, J the Judge's death: first burst's markers J+17, first auto J+22): the clock a tick
     // before his first action, as autos launch the tick after their beat; the snap of that first burst is
     // shown at J+15, a tick after its beat (processPostTick).
-    const beatStartTick = tick + judgeDeath.firstSlotTicks - judgeDeath.returnTicks - 1;
+    this.setUpPhase3(tick + judgeDeath.firstSlotTicks - judgeDeath.returnTicks - 1);
+    this.setUpPhase3Boss(boss);
+  }
+  // Phase 3's clocks from its first beat: the beats, the waves (they keep their place after it), the flares' blast.
+  setUpPhase3(beatStartTick) {
     this.resolvedConfig.attackPattern.beatStartTick = beatStartTick;
     this.flareHealsOnImpact = false; // no glyphs now: a blast heals him as it goes off
     this.state.run.waveConfig = {
@@ -1215,11 +1358,14 @@ export class YamaFullEncounter extends YamaEncounter {
     // Phase 3's blast: a range alone, or a contract's { atZeroHp, perRemainingHp } (contracts.js).
     const p3 = this.p3FlareExplosion;
     Object.assign(this.flareExplosion, Array.isArray(p3) ? { atZeroHp: [...p3], perRemainingHp: 0 } : structuredClone(p3));
+  }
+  // Him in phase 3: its stats, and its attacks from the first (a run that takes over: `autos` made, one winding up).
+  setUpPhase3Boss(boss, { autos = 0, windup = null } = {}) {
     boss.formulaStats = { ...this.yamaStats("Phase 3"), demonbaneVulnerability: 1.2 };
     const state = getYamaState(boss);
     Object.assign(state, {
       attackPolicy: createYamaAttackPolicyState(state.openingStyle, this.resolvedConfig.attackPattern),
-      queuedAttack: null, windup: null, latestAttackKind: null, latestAttackTick: null, alternatingAttackCount: 0, didPlanMelee: false,
+      queuedAttack: null, windup: windup && { ...windup }, latestAttackKind: null, latestAttackTick: null, alternatingAttackCount: autos, didPlanMelee: false,
     });
   }
 

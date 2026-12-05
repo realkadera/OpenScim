@@ -9,6 +9,7 @@ import {
   bloodiedBlowsContract,
   glyphicAttenuationContract,
   yamaContractVariants,
+  noContract,
 } from "./contracts.js";
 import { buildYamaControls } from "./controls.js";
 import { YamaEncounter } from "./YamaEncounter.js";
@@ -16,6 +17,7 @@ import { YamaFullEncounter, yamaFullControls, yamaFullKindOf, buildYamaFullContr
 import { yamaFullKind } from "./fullFightData.js";
 import { yamaFullLoadouts } from "./loadouts.js";
 import { yamaCombatAchievements } from "./combatAchievements.js";
+import { isYamaRecording, readYamaTakeover } from "./takeover.js";
 
 const definition = {
   kind: "yama_p3",
@@ -80,7 +82,7 @@ const fullVariants = [
 ];
 const fullDefinition = {
   kind: yamaFullKind,
-  factory: () => new YamaFullEncounter(),
+  factory: (options) => new YamaFullEncounter(noContract, options?.takeover),
   descriptor: {
     kind: yamaFullKind,
     displayName: "Yama - Full Fight",
@@ -106,6 +108,11 @@ const fullDefinition = {
   variantPlayers: Object.fromEntries(fullContracts.map((contract) => [yamaFullKindOf(contract), { min: 1, max: 1 }])),
   variantFactories: Object.fromEntries(fullContracts.map((contract) => [yamaFullKindOf(contract), () => new YamaFullEncounter(contract)])),
   variantControls: Object.fromEntries(fullContracts.map((contract) => [yamaFullKindOf(contract), buildYamaFullControls(contract)])),
+  // A run that takes over a game recording of the whole fight without a contract, one player's (engine/recordingTakeover.js).
+  recordingTakeover: {
+    kindOf: (observation) => (isYamaRecording(observation) ? yamaFullKind : null),
+    read: (observation, { toLocal, recording }) => readYamaTakeover(observation, { toLocal, recording }),
+  },
 };
 export const definitions = [definition, fullDefinition];
 export const order = 30;

@@ -49,6 +49,9 @@ import {
   reinforcementDelayTicks,
   intermissionDelayTicks,
   secondsPerTick,
+  quartetSpawnOffset,
+  modifierNpcTypeIds,
+  moltenSandLocId,
   warbandDeathTicks,
   colosseumMonsters,
   minimus,
@@ -66,7 +69,8 @@ import {
 } from "./controls.js";
 import { colosseumModifiers, readModifierSelection, getInterfaceModifier, buildModifierOffer } from "./modifiers.js";
 import { WaveModifierEffects } from "./modifierEffects.js";
-import { buildWaveSpawns, buildReinforcementSpawns, getWaveReinforcementKinds, createWaveCombatRandom, createWaveOfferShuffle, warbandTurnOrder } from "./waves.js";
+import { buildWaveSpawns, buildReinforcementSpawns, getWaveReinforcementKinds, createWaveCombatRandom, createWaveOfferShuffle, warbandTurnOrder, inTurnOrder } from "./waves.js";
+import { colosseumKindOf, readColosseumTakeover } from "./takeover.js";
 import { createWaveMonsterActor } from "./waveMonster.js";
 import { registerWithInfernoVisuals } from "./visuals.js";
 import { chooseModifierCommandType, talkToMinimusCommandType } from "./intermission.js";
@@ -79,6 +83,7 @@ import { shockwaveNpcDefinition } from "./shockwave.js";
 import { minotaurNpcDefinition } from "./minotaur.js";
 import { emitInfernoVisual } from "../inferno/events.js";
 import { colosseumCombatAchievements } from "./combatAchievements.js";
+import { warbandArcherNpcTypeId, warbandSeerNpcTypeId, warbandBerserkerNpcTypeId } from "../sol-heredit/constants.js";
 
 const monsterDefinitions = {
   shaman: shamanNpcDefinition,
@@ -160,8 +165,13 @@ export class ColosseumEncounter {
   runStartMechanicsKeys = [colosseumStartWaveKey, colosseumModifierChoiceKey, colosseumSouthKeys.a, colosseumSouthKeys.b];
 
   // `setupModifiers` is { id: level } of the modifiers chosen in the set-up.
-  constructor(setupModifiers = {}) {
-    this.setupModifiers = readModifierSelection(setupModifiers);
+  // `takeover` is a recorded run's state (takeover.js), which the run begins
+  // from, with its modifiers.
+  constructor(setupModifiers = {}, takeover = null) {
+    if (takeover) {
+      Object.defineProperty(this, "takeover", { value: takeover });
+    }
+    this.setupModifiers = readModifierSelection(takeover ? takeover.modifiers : setupModifiers);
     this.modifiers = { ...this.setupModifiers };
     this.effects = new WaveModifierEffects(() => this.modifiers);
     // The engine asks for the rules once a run and keeps what it is handed,
@@ -210,6 +220,14 @@ export class ColosseumEncounter {
     // A seed is 32 bits: one of 4294967296.
     this.encounterSeed = seeds?.encounterSeed ?? Math.floor(Math.random() * 4294967296);
     this.startModifiers = seeds?.modifiers ? readModifierSelection(seeds.modifiers) : null;
+    // A taken over run begins as it was recorded; a practice restart of it
+    // (its seeds carry modifiers) restarts the wave being fought, as any run's.
+    // Only a taken over run has these, so a run's state is as it was without.
+    if (this.takeover) {
+      this.restoring = !seeds?.modifiers;
+      this.recordedSpawns = null;
+      this.recordedReinforcements = null;
+    }
     this.outcome = { phase: "active" };
     this.nextActorId = 0;
     // The monsters in the world, alive or dying: actor id to its kind.
@@ -242,8 +260,9 @@ export class ColosseumEncounter {
   getDefaultMechanicsConfig() {
     return buildColosseumControls().defaultMechanicsConfig;
   }
+  // A taken over run begins where the recording had the player, a restart of it too.
   getDefaultPlayerStart() {
-    return [...colosseumPlayerStart];
+    return [...(this.takeover?.playerStart ?? colosseumPlayerStart)];
   }
   getIntroConfig() {
     return null;
@@ -371,10 +390,30 @@ export class ColosseumEncounter {
     this.choosing = mechanics[colosseumModifierChoiceKey] !== false;
     // The practice switches of waves.js: what stands on the south spawns.
     this.practiceSouth = { a: getSouthSpawnSetting(mechanics, "a"), b: getSouthSpawnSetting(mechanics, "b") };
-    if (!this.choosing) {
+    if (this.restoring) {
+      this.restore(this.takeover);
+    } else if (!this.choosing) {
       this.beginWave(startWave, 0);
     } else {
       this.awaitChoice(startWave, "lobby", 1);
+    }
+  }
+  // The run as a recording had it (takeover.js): a wave about to begin (its
+  // monsters on their recorded tiles when `spawns`), or Minimus to come with
+  // his offer. The waves done so far stand in the splits, and molten sand
+  // still standing stays.
+  restore(takeover) {
+    this.splits = takeover.splits.map((split) => ({ ...split }));
+    for (const [x, y] of takeover.sand) {
+      this.effects.sand.set(`${x},${y}`, true);
+    }
+    if (takeover.phase === "countdown") {
+      this.beginWave(takeover.wave, takeover.placeIn - waveStartDelayTicks);
+      this.modifiersAtWaveStart = { ...takeover.modifiersBeforeChoice };
+      this.recordedSpawns = takeover.spawns ?? null;
+      this.recordedReinforcements = takeover.reinforcements ?? null;
+    } else {
+      this.awaitChoice(takeover.wave, takeover.phase, takeover.minimusIn);
     }
   }
   processNpcTick(npc, context) {
@@ -624,10 +663,13 @@ export class ColosseumEncounter {
   placeWave(context) {
     // OBS: the line, and that it is red.
     context.tickEvents.emit({ type: "game_message", kind: "game", segments: [{ text: `Wave: ${this.wave}`, color: solMessageColors.red }] });
-    const spawns = buildWaveSpawns(this.encounterSeed, this.wave, this.playerTileBeforePlacing ?? context.playerPos, this.modifiers, { south: this.practiceSouth });
+    // A taken over wave's are where the recording had them, Dynamic Duo's pairs among them.
+    const recorded = this.recordedSpawns ?? null;
+    if (recorded) this.recordedSpawns = null;
+    const spawns = recorded ?? buildWaveSpawns(this.encounterSeed, this.wave, this.playerTileBeforePlacing ?? context.playerPos, this.modifiers, { south: this.practiceSouth });
     for (const spawn of spawns) {
       this.placeMonster(spawn, context);
-      if (spawn.kind === "shockwave" && this.modifiers.dynamicduo) {
+      if (spawn.kind === "shockwave" && this.modifiers.dynamicduo && !recorded) {
         this.placeSecondShockwave(spawn, spawns, context);
       }
     }
@@ -657,7 +699,9 @@ export class ColosseumEncounter {
     }
   }
   placeReinforcements(context) {
-    this.reinforcementIds = buildReinforcementSpawns(this.encounterSeed, this.wave, context.playerPos).map((spawn) => this.placeMonster(spawn, context));
+    const recorded = this.recordedReinforcements ?? null;
+    if (recorded) this.recordedReinforcements = null;
+    this.reinforcementIds = (recorded ?? buildReinforcementSpawns(this.encounterSeed, this.wave, context.playerPos)).map((spawn) => this.placeMonster(spawn, context));
     this.reinforcementsPlacedTick = context.tick;
     this.reinforcementTick = null;
     this.losLinks.reinforcements = this.buildLosLink(context, (npcId) => this.reinforcementIds.includes(npcId));
@@ -740,10 +784,62 @@ export class ColosseumEncounter {
   }
 }
 
+// What takeover.js reads a recording of a run by.
+const warbandRoleOfNpc = { [warbandBerserkerNpcTypeId]: "berserker", [warbandArcherNpcTypeId]: "archer", [warbandSeerNpcTypeId]: "seer" };
+// OBS, RuneLite's names (gameval VarbitID, VarPlayerID): the level of a
+// modifier the client is told of, COLOSSEUM_MODIFIER_<NAME>_STACKS_CLIENT,
+// all on varp 4128; the Glory of the modifier last chosen (4135,
+// COLOSSEUM_LAST_MODIFIER_GLORY) and the damage taken in the wave (4134,
+// COLOSSEUM_WAVE_DAMAGE_TAKEN), both set as a choice is made; Minimus's
+// interface, group 865. The other five modifiers have no varbit, so the
+// Glory each is worth (CACHE, modifiers.js) tells them.
+const modifierVarbits = { 9790: "blasphemy", 9792: "reentry", 9795: "myopia", 9796: "frailty", 9797: "solarflare", 9798: "relentless", 9799: "volatility", 4588: "mantimayhem", 10681: "doom" };
+const modifierOfGlory = {};
+for (const id of ["redflag", "totemic", "bees", "dynamicduo", "quartet"]) {
+  const { glory } = getInterfaceModifier(id, 1);
+  modifierOfGlory[glory] = modifierOfGlory[glory] ? [modifierOfGlory[glory], id].flat() : id;
+}
+export const colosseumTakeoverRules = {
+  kind: colosseumKind,
+  lastWave,
+  waveStartDelayTicks,
+  intermissionDelayTicks,
+  waveLine: /^Wave: (\d+)$/,
+  waveCompletedLine: /^Wave (\d+) completed!/,
+  choiceInterface: 865,
+  choiceVarps: [4134, 4135],
+  gloryVarp: 4135,
+  modifierVarbits,
+  // The Bees! before Dynamic Duo: a swarm in a later wave tells which.
+  modifierOfGlory: Object.fromEntries(Object.entries(modifierOfGlory).map(([glory, ids]) => [glory, Array.isArray(ids) ? ["bees", ...ids.filter((id) => id !== "bees")] : ids])),
+  maxLevels: Object.fromEntries(colosseumModifiers.map((modifier) => [modifier.id, modifier.tiers.length])),
+  beesNpcTypeId: modifierNpcTypeIds.bees,
+  moltenSandLocId,
+  kindOfNpc: { ...Object.fromEntries(Object.entries(colosseumMonsters).map(([kind, monster]) => [monster.npcTypeId, kind])), ...warbandRoleOfNpc },
+  monsterKinds: Object.keys(colosseumMonsters),
+  // The order of turns placeWave gives a wave: the warband (a fourth
+  // warbander of Quartet after its fellow, on its slot), then the monsters.
+  orderSpawns(spawns) {
+    const warband = warbandTurnOrder.flatMap((role) => spawns.filter((spawn) => spawn.kind === role));
+    const archer = warband.find((spawn) => spawn.kind === "archer");
+    for (const role of warbandTurnOrder) {
+      const fellows = warband.filter((spawn) => spawn.kind === role);
+      const fourth = archer && fellows.length > 1 ? fellows.find((spawn) => spawn.position[0] === archer.position[0] + quartetSpawnOffset[0] && spawn.position[1] === archer.position[1] + quartetSpawnOffset[1]) : undefined;
+      if (fourth) fourth.slot = "quartet";
+    }
+    return [...warband, ...inTurnOrder(spawns.filter((spawn) => !warbandTurnOrder.includes(spawn.kind)))];
+  },
+};
+
 export const colosseumDefinition = {
   kind: colosseumKind,
-  // `options.modifiers` is the set-up's choice of modifiers, { id: level }.
-  factory: (options) => new ColosseumEncounter(options?.modifiers),
+  // `options.modifiers` is the set-up's choice of modifiers, { id: level };
+  // `options.takeover` a recorded run's state (takeover.js).
+  factory: (options) => new ColosseumEncounter(options?.modifiers, options?.takeover),
+  recordingTakeover: {
+    kindOf: (observation, asked) => colosseumKindOf(observation, asked, colosseumTakeoverRules),
+    read: (observation, context) => readColosseumTakeover(observation, context, colosseumTakeoverRules),
+  },
   descriptor: {
     kind: colosseumKind,
     displayName: "Fortis Colosseum",

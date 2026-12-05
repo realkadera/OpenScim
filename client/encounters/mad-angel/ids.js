@@ -10,6 +10,10 @@ export const npcTypeIds = {
   madAngel: 16305,
 };
 
+// OBS (Outside recordings): her forms through a fight, as a recording names them. She sleeps as 16306, wakes as 16307
+// and fights as 16305; her remains are 16308, and in a trip she wakes again from them (16308 to 16307).
+export const formIds = { angel: npcTypeIds.madAngel, asleep: 16306, waking: 16307, remains: 16308 };
+
 export const seqIds = {
   idle: 4588, // CACHE: NPC_MAD_ANGEL_IDLE, the stand of 16305
   wake: 3321, // CACHE: NPC_MAD_ANGEL_SPAWN; OBS: on her second tick

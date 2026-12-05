@@ -59,6 +59,7 @@ import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import { getCanonicalEquipmentId } from "../../data/equipment.js";
 import { araxxorLoadouts } from "./loadouts.js";
 import { araxxorCombatAchievements } from "./combatAchievements.js";
+import { araxxorKindOf, readAraxxorTakeover } from "./takeover.js";
 
 export const araxxorKind = "araxxor";
 // CACHE: the lair is map square 56,153 (region 14489) and the west edge of
@@ -305,6 +306,7 @@ const bossSpawnFacing = 1280; // OBS k1 164: he comes up facing north-east
 // OBS: the eggs face this tile (their recorded facings point at its middle,
 // both kills), and what hatches from one faces as it did until it turns.
 const eggsFace = { position: fromWorld([3634, 9815]), size: 1 };
+const bossHitpoints = 1020; // TABLE, WIKI
 const eggHitpoints = 65; // CACHE
 const araxyteHitpoints = 58; // TABLE
 
@@ -393,8 +395,10 @@ const patternChoices = [
 const patternInfo = "The colour of the first egg to hatch, which also chooses his special: green the acid ball, white the acid spray, red the acid drip. Any leaves it to chance. Applies from your next attempt.";
 
 class AraxxorEncounter {
-  constructor() {
+  constructor(takeover = null) {
     this.kind = araxxorKind;
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     // Not state: the arena as the engine handed it, the tick's context (for
     // the rules that are handed none).
     for (const name of ["arenaBase", "context"]) Object.defineProperty(this, name, { value: null, writable: true });
@@ -437,7 +441,29 @@ class AraxxorEncounter {
     this.cleaveHit = null; // { tick, line, damage }: at the end of that tick, whoever is in its line
     this.slain = new Set(); // what the player's own hit has killed
     this.selfHits = new Map(); // actor id -> the tick a hit it deals itself lands (his cut, a Mirrorback's share)
+    if (this.takeover) this.restore(this.takeover);
     this.updateArena();
+  }
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is). Every
+  // tick in it is the run's; the actors are built in createNpcs.
+  restore(takeover) {
+    this.pattern = [...takeover.pattern];
+    this.colour = Object.keys(patterns).find((colour) => patterns[colour][0] === this.pattern[0]);
+    this.special = specialOf[this.pattern[0]];
+    this.eggs = takeover.eggs.map(({ index, type, state }) => ({ index, type, state }));
+    this.spawned = takeover.spawned;
+    if (takeover.spawned) this.spawnTick = takeover.spawnTick;
+    this.attacks = takeover.attacks;
+    this.sinceSpecial = takeover.sinceSpecial;
+    this.nextAttackTick = takeover.nextAttackTick;
+    this.nextHatchTick = takeover.nextHatchTick;
+    this.enraged = takeover.enraged;
+    this.enragedBody = takeover.enragedBody;
+    for (const tile of takeover.pools) this.pools.set(key(tile), [...tile]);
+    this.playerTrail = takeover.playerTrail.map((tile) => [...tile]);
+    for (const { index, type, hatchTick } of takeover.araxytes) {
+      this.araxytes.set(araxyteActorId(index), { type, hatchTick, wakeTick: hatchTick + araxyteWakeTicks, fuse: null });
+    }
   }
   choosePattern() {
     const colours = Object.keys(patterns);
@@ -454,6 +480,7 @@ class AraxxorEncounter {
     return { [patternKey]: "random" };
   }
   configureRunStart(mechanics) {
+    if (this.takeover) return; // the eggs as the recording had them
     const choice = mechanics?.[patternKey] ?? "random";
     if (choice === this.patternChoice) return;
     this.patternChoice = choice;
@@ -461,7 +488,7 @@ class AraxxorEncounter {
     this.eggs = this.pattern.map((type, index) => ({ index, type, state: "egg" }));
   }
   getDefaultPlayerStart() {
-    return [...playerStart];
+    return [...(this.takeover?.playerStart ?? playerStart)]; // a run that takes over: where the recording had the player
   }
   getIntroConfig() {
     return null;
@@ -505,7 +532,7 @@ class AraxxorEncounter {
 
   createNpcs() {
     const formulaStats = tableStats(ids.boss, "In combat");
-    const maxHp = 1020; // TABLE, WIKI
+    const maxHp = bossHitpoints;
     const boss = {
       id: bossActorId, kind: "npc", role: "boss", npcTypeId: ids.boss, archetypeId: "araxxor", size: bossSize, alive: true,
       position: [...bossStart], previousPosition: [...bossStart], facing: bossSpawnFacing, history: new Map(),
@@ -522,7 +549,21 @@ class AraxxorEncounter {
         animations: { idle: seqs.eggIdle, walk: seqs.eggIdle, run: seqs.eggIdle, attack: null, death: seqs.eggCrumble } },
     }));
     for (const egg of eggs) faceActorToward(egg, eggsFace);
-    return [boss, ...eggs];
+    if (!this.takeover) return [boss, ...eggs];
+    // A run that takes over: him as the recording had him, the eggs still whole, and the araxytes (restore).
+    const { boss: was, eggs: eggsWere, araxytes } = this.takeover;
+    Object.assign(boss, { position: [...was.position], previousPosition: [...was.position], facing: was.facing ?? boss.facing });
+    boss.vitals.hp = was.hp;
+    if (this.enraged) this.enrageStats(boss);
+    Object.assign(boss.combat, { nextActionTick: this.nextAttackTick, lastAttackTick: was.lastAttackTick });
+    const whole = eggs.filter((egg, n) => this.eggs[n].state === "egg");
+    for (const egg of whole) egg.vitals.hp -= eggsWere.find(({ index }) => eggActorId(index) === egg.id).damage;
+    const spiders = araxytes.map(({ index, type, position, facing, hp, nextActionTick, lastAttackTick }) => {
+      const npc = this.araxyteActor(index, type, position, facing, hp, nextActionTick);
+      npc.combat.lastAttackTick = lastAttackTick;
+      return npc;
+    });
+    return [boss, ...whole, ...spiders];
   }
   moveNpc(npc, context) {
     if (!npc.alive || this.outcome.phase !== "active" || this.isBossDying(context)) return [];
@@ -908,12 +949,7 @@ class AraxxorEncounter {
   // --- the enrage and the cleave ---------------------------------------
   enrage(boss, context) {
     this.enraged = true;
-    // TABLE "Enraged" (WIKI: Defence +35, Magic +28, Ranged +31); what has
-    // been drained stays drained (WIKI): the drains are kept apart.
-    boss.formulaStats = { ...boss.formulaStats, levels: { ...tableStats(ids.boss, "Enraged").levels } };
-    boss.defenceDrainFloor = boss.formulaStats.levels.defence - maxDefenceDrain;
-    boss.combat.attackSpeed = enragedAttackTicks;
-    boss.combat.attackRange = cleaveReach; // WIKI: he still closes the gap
+    this.enrageStats(boss);
     this.nextAttackTick = context.tick + enrageFirstAttackTicks;
     boss.combat.nextActionTick = this.nextAttackTick;
     this.animate(context, "enrage");
@@ -922,6 +958,14 @@ class AraxxorEncounter {
       this.enragedBody = true;
       this.animate(ctx, "enraged");
     });
+  }
+  enrageStats(boss) {
+    // TABLE "Enraged" (WIKI: Defence +35, Magic +28, Ranged +31); what has
+    // been drained stays drained (WIKI): the drains are kept apart.
+    boss.formulaStats = { ...boss.formulaStats, levels: { ...tableStats(ids.boss, "Enraged").levels } };
+    boss.defenceDrainFloor = boss.formulaStats.levels.defence - maxDefenceDrain;
+    boss.combat.attackSpeed = enragedAttackTicks;
+    boss.combat.attackRange = cleaveReach; // WIKI: he still closes the gap
   }
   // A line of three tiles through the player's, across the blow (OBS: a
   // player north or south of his middle gets an east-west line, k1 320 to 328,
@@ -1010,19 +1054,22 @@ class AraxxorEncounter {
     const id = araxyteActorId(next.index);
     const type = next.type;
     const position = [...eggTiles[next.index]];
-    context.spawnNpc({
-      id, kind: "npc", role: "minion", npcTypeId: ids.araxytes[type], archetypeId: "araxyte-" + type, size: araxyteSize, alive: true,
-      // OBS: they are not in his way (n14 171: he steps onto an Acidic; n2 41: onto a Mirrorback being killed).
-      position, previousPosition: [...position], facing: egg.facing, history: new Map(), passThruNpcs: true, blocksNpcMovement: false,
-      ...(type === "mirrorback" ? { deathPolicy: "queued" } : {}), // OBS: its death animation the tick after the killing hit (k1 291, k2 84)
-      vitals: { hp: left, maxHp: araxyteHitpoints }, formulaStats: tableStats(ids.araxytes[type]),
-      combat: { attackSpeed: attackTicks, attackRange: type === "acidic" ? acidicHoldRange : 1, attackStyle: type === "acidic" ? "range" : "melee",
-        nextActionTick: context.tick + (type === "acidic" ? acidicFirstTicks : araxyteWakeTicks), targetId: null, lastAttackTick: null,
-        animations: { idle: seqs.araxyteIdle, walk: seqs.araxyteWalk, run: seqs.araxyteWalk, attack: null, death: type === "mirrorback" ? seqs.mirrorbackDeath : seqs.explode } },
-    });
+    context.spawnNpc(this.araxyteActor(next.index, type, position, egg.facing, left, context.tick + (type === "acidic" ? acidicFirstTicks : araxyteWakeTicks)));
     this.araxytes.set(id, { type, hatchTick: context.tick, wakeTick: context.tick + araxyteWakeTicks, fuse: null });
     emitInfernoVisual(context.tickEvents, { animations: [{ actorId: id, clipId: "hatch", delayCycles: 0 }], projectiles: [],
       graphics: [{ spotAnimId: spots.hatch[type], target: { kind: "actor", actorId: id, size: araxyteSize, position }, height: 0, delayCycles: 0 }] });
+  }
+  araxyteActor(index, type, position, facing, hp, nextActionTick) {
+    return {
+      id: araxyteActorId(index), kind: "npc", role: "minion", npcTypeId: ids.araxytes[type], archetypeId: "araxyte-" + type, size: araxyteSize, alive: true,
+      // OBS: they are not in his way (n14 171: he steps onto an Acidic; n2 41: onto a Mirrorback being killed).
+      position: [...position], previousPosition: [...position], facing, history: new Map(), passThruNpcs: true, blocksNpcMovement: false,
+      ...(type === "mirrorback" ? { deathPolicy: "queued" } : {}), // OBS: its death animation the tick after the killing hit (k1 291, k2 84)
+      vitals: { hp, maxHp: araxyteHitpoints }, formulaStats: tableStats(ids.araxytes[type]),
+      combat: { attackSpeed: attackTicks, attackRange: type === "acidic" ? acidicHoldRange : 1, attackStyle: type === "acidic" ? "range" : "melee",
+        nextActionTick, targetId: null, lastAttackTick: null,
+        animations: { idle: seqs.araxyteIdle, walk: seqs.araxyteWalk, run: seqs.araxyteWalk, attack: null, death: type === "mirrorback" ? seqs.mirrorbackDeath : seqs.explode } },
+    };
   }
   araxyteTurn(npc, araxyte, context) {
     const idle = { environmentalDamages: [] };
@@ -1334,9 +1381,51 @@ class AraxxorEncounter {
   }
 }
 
+// How a run takes over a recorded fight (takeover.js): his numbers, handed to it.
+export const araxxorTakeoverRules = {
+  kind: araxxorKind,
+  ids,
+  seqs,
+  eggTiles,
+  turnOfSeq: {
+    [seqs.melee]: "melee", [seqs.magic]: "magic", [seqs.ranged]: "ranged", [seqs.ball]: "ball", [seqs.spray]: "spray", [seqs.drip]: "drip",
+    [seqs.cleave]: "cleave", [seqs.enrage]: "enrage", [seqs.spawn]: "spawn", [seqs.death]: "death",
+  },
+  specials: Object.values(specialOf),
+  maxHp: bossHitpoints,
+  araxyteHp: araxyteHitpoints,
+  attackTicks,
+  enragedAttackTicks,
+  firstAttackTicks,
+  enrageFirstAttackTicks,
+  enrageBodyTicks,
+  firstHatchTicks,
+  hatchTicks,
+  enragedHatchTicks,
+  araxyteWakeTicks,
+  acidicFirstTicks,
+  // How long each of his attacks is under way, from his sequence: until its hit, his cut, its last acid.
+  distantHitTicks,
+  cleaveTicks: cleaveCutTicks + 1,
+  dripTicks: dripLandTicks + dripTicks,
+  // The spray's farthest blob: 5 x 5 about the tile past a player at his reach, from his middle.
+  sprayTicks: landingTicks(projectiles.spray.base + 10 * (distantReach + Math.floor(bossSize / 2) + 1 + spraySpread)),
+  ballLandTicks,
+  // The ball's blobs land after it has gone: thrown the tick before its burst, it goes the tick after.
+  ballGoneBlobTicks: landingTicks(projectiles.burst.base + 10 * burstSpread) - 1,
+  rupturaFuseTicks,
+  rupturaGoneTicks,
+  acidicBurstTicks: landingTicks(projectiles.acidicDeath.base + 10 * acidicDeathSpread),
+};
+
 export const araxxorDefinition = {
   kind: araxxorKind,
-  factory: () => new AraxxorEncounter(),
+  factory: (options) => new AraxxorEncounter(options?.takeover),
+  // A run that takes over a game recording of the fight (engine/recordingTakeover.js).
+  recordingTakeover: {
+    kindOf: (observation, asked) => araxxorKindOf(observation, asked, araxxorTakeoverRules),
+    read: (observation, { toLocal, recording }) => readAraxxorTakeover(observation, { toLocal, recording }, araxxorTakeoverRules),
+  },
   descriptor: {
     kind: araxxorKind,
     displayName: "Araxxor",
