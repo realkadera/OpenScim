@@ -41,23 +41,48 @@ test("scene resolves its render config with audible Hunllef cues", () => {
   assert.deepEqual(calls.map(([soundId]) => soundId), [4454, 4161, 134, 4454]);
 });
 
-test("Hunllef opens ranged and switches after four counted attacks", async () => {
+// Every launch of a run: [tick, the clip, the projectile's spot animation].
+async function launchesOf(scenario, extra = () => {}) {
   const launches = [];
-  const switches = [];
-  await runScenario(practice(71, 70), { onTick(tick, engine) {
-    const visual = engine.getLastTickEvents().filter(event => event.type === "inferno_visual");
-    for (const event of visual) {
-      if (event.animations?.some(animation => animation.clipId === "attack" || animation.clipId === "tornado"))
-        launches.push([tick, engine.encounter.attackStyle, event.animations[0].clipId]);
-      if (event.animations?.some(animation => animation.clipId === "switchMagic" || animation.clipId === "switchRange"))
-        switches.push([tick, engine.encounter.attackStyle, event.animations[0].clipId]);
+  await runScenario(scenario, { onTick(tick, engine) {
+    for (const event of engine.getLastTickEvents().filter(event => event.type === "inferno_visual")) {
+      const clip = event.animations?.find(animation => animation.actorId === "corrupted-hunllef")?.clipId;
+      if (clip) launches.push([tick, clip, event.projectiles?.[0]?.spotAnimId, engine.encounter.attackStyle]);
     }
+    extra(tick, engine);
   } });
-  assert.deepEqual(launches.slice(0, 5).map(([tick, style]) => [tick, style]),
-    [[6, "range"], [11, "range"], [16, "range"], [21, "range"], [26, "magic"]]);
-  assert.deepEqual(switches.slice(0, 2), [[22, "magic", "switchMagic"], [42, "range", "switchRange"]]);
-  assert.equal(launches.find(([tick]) => tick === 61)?.[2], "attack", "fourth slot cannot summon");
-  assert.equal(launches.find(([tick]) => tick === 66)?.[2], "tornado");
+  return launches;
+}
+
+test("Hunllef opens ranged and switches two ticks after four counted attacks", async () => {
+  const launches = await launchesOf(practice(71, 70));
+  const attacks = launches.filter(([, clip]) => clip === "attack" || clip === "tornado");
+  assert.deepEqual(attacks.slice(0, 5).map(([tick, , , style]) => [tick, style]),
+    [[7, "range"], [12, "range"], [17, "range"], [22, "range"], [27, "magic"]], "OBS: three ticks in, then every five");
+  assert.deepEqual(launches.filter(([, clip]) => clip.startsWith("switch")).slice(0, 2).map(([tick, clip]) => [tick, clip]),
+    [[24, "switchMagic"], [44, "switchRange"]], "OBS: two ticks after the fourth");
+});
+
+test("tornadoes come every 10 to 14 attacks and never as the fourth of a style", async () => {
+  const attacks = (await launchesOf(practice(5, 900))).filter(([, clip]) => clip === "attack" || clip === "tornado");
+  const summons = attacks.flatMap(([, clip], index) => clip === "tornado" ? [index] : []);
+  assert.ok(summons.length > 10);
+  assert.ok(summons.every(index => index % 4 !== 3), "not the fourth");
+  const gaps = summons.map((index, i) => index - (i ? summons[i - 1] : -1));
+  assert.ok(gaps.every(gap => gap >= 10 && gap <= 15), `gaps ${gaps}`);
+  assert.ok(new Set(gaps).size >= 3, "the gap varies");
+});
+
+test("the projectile lands, and hits, by the distance from Hunllef's footprint", async () => {
+  const flights = new Map();
+  for (const start of [[55, 52], [56, 55], [56, 56]]) { // five, two and one tiles from the footprint at (56, 57)
+    await runScenario({ ...practice(71, 8), start }, { onTick(tick, engine) {
+      const projectile = engine.getLastTickEvents().find(event => event.type === "inferno_visual" && event.projectiles?.length)?.projectiles[0];
+      const pending = engine.worldState.pendingHits?.find(hit => hit.targetId === "player");
+      if (projectile) flights.set(start.join(","), [projectile.startDelayCycles, projectile.endDelayCycles, pending?.impactTick - tick]);
+    } });
+  }
+  assert.deepEqual([...flights.values()], [[19, 74, 2], [19, 59, 1], [19, 54, 1]]);
 });
 
 test("Protect from Missiles starts active in every practice phase", async () => {
@@ -93,55 +118,52 @@ test("a protected bow hit has zero applied max, zero HP loss, and no damage XP",
 test("final phase summons four tornadoes that expire after twenty ticks", async () => {
   const counts = new Map();
   const positions = new Map();
-  await runScenario(practice(71, 90, { corruptedHunllefStartPhase: "low" }), { onTick(tick, engine) {
+  let summon;
+  await runScenario(practice(71, 160, { corruptedHunllefStartPhase: "low" }), { onTick(tick, engine) {
+    if (summon === undefined && engine.getLastTickEvents().some(event => event.type === "inferno_visual" &&
+      event.animations?.some(animation => animation.clipId === "tornado"))) summon = tick;
     const tornadoes = engine.worldState.getNpcs().filter(npc => npc.id.startsWith("hunllef-tornado-"));
-    if ([66, 67, 68, 69, 88, 89].includes(tick)) counts.set(tick, tornadoes.length);
-    if (tick === 69 || tick === 70) positions.set(tick, tornadoes.map(npc => [...npc.position]));
+    counts.set(tick, tornadoes.length);
+    positions.set(tick, tornadoes.map(npc => [...npc.position]));
   } });
-  // OBS: the summon animation at 66, the tornadoes three ticks later.
-  assert.deepEqual([...counts], [[66, 0], [67, 0], [68, 0], [69, 4], [88, 4], [89, 0]]);
-  assert.ok(positions.get(70).some(([x, y], index) =>
-    x !== positions.get(69)[index][0] || y !== positions.get(69)[index][1]),
+  assert.ok(summon);
+  // OBS: three ticks after the summon animation; WIKI: twenty ticks.
+  assert.deepEqual([2, 3, 22, 23].map(offset => counts.get(summon + offset)), [0, 4, 4, 0]);
+  assert.ok(positions.get(summon + 4).some(([x, y], index) =>
+    x !== positions.get(summon + 3)[index][0] || y !== positions.get(summon + 3)[index][1]),
   "tornadoes wait through the spawn tick before their first chase step");
 });
 
 test("an active tornado set blocks another summon", async () => {
-  const launches = [];
-  await runScenario(practice(71, 73, { corruptedHunllefStartPhase: "low" }), { onTick(tick, engine) {
-    if (tick === 68) engine.encounter.nextTornadoTick = 69;
-    if (tick === 71) launches.push(...engine.getLastTickEvents()
-      .filter(event => event.type === "inferno_visual")
-      .flatMap(event => event.animations ?? []).map(animation => animation.clipId));
-  } });
-  assert.ok(launches.includes("attack"));
-  assert.equal(launches.includes("tornado"), false);
+  let alive;
+  const launches = await launchesOf(practice(71, 160, { corruptedHunllefStartPhase: "low" }), (tick, engine) => {
+    if (alive === undefined && engine.encounter.tornadoes.size) alive = tick;
+    if (engine.encounter.tornadoes.size) engine.encounter.tornadoDueAttack = 0;
+  });
+  const during = launches.filter(([tick, clip]) => tick > alive && tick < alive + 20 && (clip === "attack" || clip === "tornado"));
+  assert.ok(during.length >= 3);
+  assert.ok(during.every(([, clip]) => clip === "attack"));
 });
 
-test("prayer disable occurs at most once per Magic cycle", async () => {
-  const disabledPerCycle = [];
-  let magicCycle = -1;
-  await runScenario(practice(71, 500), { onTick(tick, engine) {
-    const visuals = engine.getLastTickEvents().filter(event => event.type === "inferno_visual");
-    if (visuals.some(event => event.animations?.some(animation => animation.clipId === "switchMagic")) &&
-      engine.encounter.attackStyle === "magic") {
-      magicCycle++;
-      disabledPerCycle[magicCycle] = 0;
-    }
-    for (const visual of visuals) {
-      if (visual.projectiles?.some(projectile => projectile.spotAnimId === 1714))
-        disabledPerCycle[magicCycle]++;
-    }
-  } });
-  assert.ok(disabledPerCycle.length > 5);
-  assert.ok(disabledPerCycle.every(count => count <= 1));
-  assert.ok(disabledPerCycle.some(count => count === 1));
-  assert.ok(disabledPerCycle.some(count => count === 0));
+test("the prayer disable is any Magic attack's, sometimes twice in a cycle", async () => {
+  const launches = await launchesOf(practice(1, 300));
+  const magic = launches.filter(([, clip, spot]) => clip === "attack" && (spot === 1708 || spot === 1714));
+  const disables = magic.filter(([, , spot]) => spot === 1714);
+  assert.ok(launches.every(([, , spot, style]) => spot !== 1714 || style === "magic"));
+  // OBS: 23 of 103 Magic attacks.
+  assert.ok(disables.length / magic.length > 0.1 && disables.length / magic.length < 0.4, `${disables.length} of ${magic.length}`);
+  const perCycle = new Map();
+  for (const [tick] of disables) {
+    const cycle = launches.filter(([at, clip]) => at < tick && clip === "switchMagic").length;
+    perCycle.set(cycle, (perCycle.get(cycle) ?? 0) + 1);
+  }
+  assert.ok([...perCycle.values()].some(count => count > 1));
 });
 
 test("the special Magic projectile disables all active prayers on impact", async () => {
-  let launched = false;
+  let launchedAt;
   let disabled = false;
-  const scenario = { ...practice(3, 30), script(tick, api) {
+  const scenario = { ...practice(2, 40), script(tick, api) {
     if (tick === 1) {
       api.act({ type: "protectionPrayer", prayer: "ProtectMagic" });
       api.act({ type: "offensivePrayer", prayer: "Piety" });
@@ -149,16 +171,16 @@ test("the special Magic projectile disables all active prayers on impact", async
     }
   } };
   await runScenario(scenario, { onTick(tick, engine) {
-    if (tick === 26) {
-      launched = engine.getLastTickEvents().some(event => event.type === "inferno_visual" &&
-        event.projectiles?.some(projectile => projectile.spotAnimId === 1714));
+    if (launchedAt === undefined && engine.getLastTickEvents().some(event => event.type === "inferno_visual" &&
+      event.projectiles?.some(projectile => projectile.spotAnimId === 1714))) {
+      launchedAt = tick;
       assert.equal(engine.player().activePrayer, "ProtectMagic");
     }
-    if (tick === 28) disabled = engine.player().activePrayer === null &&
+    if (launchedAt !== undefined && tick === launchedAt + 2) disabled = engine.player().activePrayer === null &&
       engine.player().offensivePrayer === null && engine.player().independentPrayers.length === 0 &&
       engine.player().prayerState.points > 0;
   } });
-  assert.equal(launched, true);
+  assert.ok(launchedAt);
   assert.equal(disabled, true);
 });
 

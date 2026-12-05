@@ -30,9 +30,11 @@ const floorDamage = [10, 20]; // inferred from Near-Reality-derived tsps control
 const bossAttackRange = 6; // Overridden original value of 5 inferred from Near-Reality-derived tsps controller that caused the boss to jump 2 tiles.
 const pursuitStepTicks = 2; // inferred: separate visible tile steps during staged boss movement
 const attackInterval = 5; // WIKI: one attack every five ticks
-const firstAttackTick = readyTicks + 2; // inferred: preserve the tsps two-tick attack lead after the ready period
+const firstAttackTick = readyTicks + 3; // OBS: 2 of 2 kills, three ticks after the player steps onto the floor
 const attacksPerStyle = 4; // WIKI: standard, prayer-disable, and tornado attacks count
-const tornadoInterval = 56; // inferred from Near-Reality-derived tsps controller
+// OBS: 18 of 18 summons came 10 to 14 attacks after the last (the first counted from before the
+// first attack), never as the fourth of a style; inferred: uniform in that range.
+const tornadoAttackGap = [10, 14];
 const tornadoLifetime = 20; // WIKI
 const tornadoSummonDelay = 3; // OBS: 18 of 18 summons, the tornadoes appear three ticks after the summon animation
 const tornadoCounts = [2, 3, 4]; // WIKI: corrupted tiers by HP thirds
@@ -58,8 +60,13 @@ export function tornadoStep(from, to) {
 const unprayedMaxHits = [68, 55, 45, 35]; // WIKI
 const prayedDamageRatios = [0.24, 0.24, 0.23, 0.23]; // inferred: WIKI prayed maxima are 16/13/10/8
 const tornadoDamage = [[15, 30], [15, 25], [10, 20], [7, 15]]; // WIKI
-const disableChance = 0.15; // inferred: agreed simulator rate, at most once per Magic cycle
+const disableChance = 0.2; // OBS: 23 of 103 Magic attacks, in any slot, twice in one cycle in 2 of 26
 const projectileIds = { range: 1712, magic: 1708, disable: 1714 }; // CACHE
+// OBS: 210 of 210 projectiles leave 19 cycles after the animation, 214 to 124 high, slope 18,
+// and land 30 + 5 cycles a tile from Hunllef's footprint later; the hit comes on the tick
+// in which they land: one tick within two tiles, else two.
+const projectileFlight = (distance) => 49 + 5 * distance;
+const projectileVisual = { startDelayCycles: 19, slope: 18, startOffset: 0, startHeight: 214, endHeight: 124 };
 const impactIds = { magic: 1710, disable: 1716, tornado: 1718 }; // CACHE
 const tornadoNpcTypeId = 9039; // CACHE
 const sameTile = (a, b) => a[0] === b[0] && a[1] === b[1];
@@ -101,9 +108,9 @@ export class CorruptedHunllefEncounter {
     this.nextPursuitTick = readyTicks;
     this.attackStyle = "range"; // WIKI: always opens with Ranged, independent of starting HP
     this.countedAttacks = 0;
-    this.magicDisableUsed = false;
     this.nextAttackTick = firstAttackTick;
-    this.nextTornadoTick = readyTicks + tornadoInterval;
+    this.attacksMade = 0;
+    this.tornadoDueAttack = this.rollTornadoGap(-1);
     this.pendingTornadoSummonTick = null;
     this.pendingSwitchTick = null;
     this.pendingPrayerDisables = [];
@@ -202,20 +209,20 @@ export class CorruptedHunllefEncounter {
         baseDamage: [0, 68], playerPosition: [...player.position] }); // WIKI: stomp max 68; no style count
       return result;
     }
-    if (context.tick >= this.nextTornadoTick && this.countedAttacks < attacksPerStyle - 1 &&
+    if (this.attacksMade >= this.tornadoDueAttack && this.countedAttacks < attacksPerStyle - 1 &&
       this.tornadoes.size === 0 && this.pendingTornadoSummonTick === null) {
       this.animate(context, "tornado");
       this.pendingTornadoSummonTick = context.tick + tornadoSummonDelay;
-      this.nextTornadoTick = context.tick + tornadoInterval;
+      this.tornadoDueAttack = this.rollTornadoGap(this.attacksMade);
     } else {
-      const disable = this.attackStyle === "magic" && !this.magicDisableUsed && this.random() < disableChance;
-      if (disable) this.magicDisableUsed = true;
+      const disable = this.attackStyle === "magic" && this.random() < disableChance;
+      const flight = projectileFlight(distance);
       const tier = armourTier(player);
       const style = this.attackStyle;
       const attack = rollNpcAttack({ attacker: npc, target: player, random: this.random,
         plan: { formulaStyle: style === "range" ? "ranged" : "magic", damageType: style,
           attackKind: disable ? "hunllef_prayer_disable" : `hunllef_${style}`,
-          maxHit: unprayedMaxHits[tier], impactDelayTicks: 2, prayerCheckAt: "impact", sourceDeathPolicy: "persist" } }); // inferred: two-tick projectile flight
+          maxHit: unprayedMaxHits[tier], impactDelayTicks: Math.floor(flight / 30), prayerCheckAt: "impact", sourceDeathPolicy: "persist" } });
       if (attack) {
         attack.prayerReduction = { type: "reduce", value: prayedDamageRatios[tier] }; // inferred: WIKI maxima after reduction
         result.npcAttacks.push(attack);
@@ -224,15 +231,19 @@ export class CorruptedHunllefEncounter {
       }
       this.animate(context, "attack", [{ spotAnimId: projectileIds[disable ? "disable" : style],
         sourcePosition: [npc.position[0] + 2.5, npc.position[1] + 2.5],
-        target: buildActorVisualTarget(player), startDelayCycles: 0, endDelayCycles: 60,
-        slope: 0, startOffset: 0, startHeight: 120, endHeight: 100 }]); // inferred visual flight timing
+        target: buildActorVisualTarget(player), endDelayCycles: flight, ...projectileVisual }]);
     }
     this.countedAttacks++;
+    this.attacksMade++;
     if (this.countedAttacks === attacksPerStyle) {
       this.countedAttacks = 0;
-      this.pendingSwitchTick = context.tick + 1; // inferred: switch cue on the next controller tick
+      this.pendingSwitchTick = context.tick + 2; // OBS: 56 of 56 switches, two ticks after the fourth attack
     }
     return result;
+  }
+  rollTornadoGap(lastTornadoAttack) {
+    const [fewest, most] = tornadoAttackGap;
+    return lastTornadoAttack + fewest + Math.floor(this.random() * (most - fewest + 1));
   }
   animate(context, clipId, projectiles = []) {
     emitInfernoVisual(context.tickEvents, { animations: [{ actorId: bossId, clipId, delayCycles: 0 }],
@@ -277,7 +288,6 @@ export class CorruptedHunllefEncounter {
     if (this.pendingSwitchTick !== null && tick >= this.pendingSwitchTick) {
       this.attackStyle = this.attackStyle === "range" ? "magic" : "range";
       boss.combat.attackStyle = this.attackStyle;
-      if (this.attackStyle === "magic") this.magicDisableUsed = false;
       this.pendingSwitchTick = null;
       this.animate(context, this.attackStyle === "magic" ? "switchMagic" : "switchRange"); // CACHE: distinct transition sequences
     }
@@ -348,8 +358,7 @@ export class CorruptedHunllefEncounter {
   getSnapshot({ world } = {}) { const boss = world?.getNpc(bossId); return { kind, state: { bossAttacksPending: false,
     phase: boss ? floorPhase(boss.vitals.hp, boss.vitals.maxHp) : this.startPhase, protection: this.protection,
     attackStyle: this.attackStyle, countedAttacks: this.countedAttacks, nextAttackTick: this.nextAttackTick,
-    nextTornadoTick: this.nextTornadoTick, pendingTornadoSummonTick: this.pendingTornadoSummonTick,
-    magicDisableUsed: this.magicDisableUsed,
+    attacksMade: this.attacksMade, tornadoDueAttack: this.tornadoDueAttack, pendingTornadoSummonTick: this.pendingTornadoSummonTick,
     tornadoes: [...this.tornadoes.keys()].map(id => world?.getNpc(id)).filter(Boolean).map(actor => ({ id: actor.id, position: [...actor.position] })),
     offProtectionHits: this.offProtectionHits, floor: [...this.floor.values()].map(({ x, y, state, damageAt }) =>
       ({ x: arena.minX + x, y: arena.minY + y, state, damageAt })),
