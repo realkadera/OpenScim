@@ -7804,7 +7804,6 @@ var CHINCHOMPA_SOUNDS_UNMODELLED = "Throw and explosion sounds not modeled.";
 var CHINCHOMPA_GRAPHICS_UNVERIFIED = "Projectile graphic unverified.";
 var WEAPON_VERIFICATION_LIMITATIONS = {
   29000: ["Special attack unavailable."],
-  24424: ["Special attack unavailable."],
   27610: [
     "Charges not tracked; always charged.",
     "Ricochet target choice approximated.",
