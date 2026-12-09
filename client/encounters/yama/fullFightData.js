@@ -224,14 +224,17 @@ export const judgeRiseTicks = 3;
 export const fireSpells = { lanes: [5, 6, 7, 8, 9], startY: 49, waitTicks: 2, lifeTicks: 29, damage: [1, 29] }; // WIKI: fire surge 29
 // OBS (14 of 14 visits): the Judge acts 1 tick after the arrival, wherever the
 // player is, then every 4 ticks after a spell attack and every 5 after a
-// fireball. His first 3 attacks send spells; from the 4th on he throws a
+// fireball. His first 2 attacks send spells; from the 3rd on he throws a
 // fireball when the player stood on the last stone or the platform (y 46 or
 // more) at the end of the tick before, and sends spells again when not (duo
 // 226 +13 from [8, 43], duo 1466 +13 from [6, 43]: spells, then the fireball
-// 4 ticks later). A spell attack sends 1 or 2 spells (10 of 44 attacks one;
+// 4 ticks later). OBS (84 visits in 43 duo kills, salutecflagg's of December
+// 2026): the 3rd attack was a fireball all 73 times the player stood there
+// by then, and spells the 11 times he did not; no player was there by the
+// 2nd. A spell attack sends 1 or 2 spells (10 of 44 attacks one;
 // solo: 2, 2 and 1 in some order, duo also 2, 2, 2): inferred, two lanes
 // drawn at random, the same lane twice is one spell (1 in 5).
-export const judgeTiming = { firstAttackTicks: 1, spellGapTicks: 4, fireballGapTicks: 5, spellAttacks: 3, lanesPerAttack: 2 };
+export const judgeTiming = { firstAttackTicks: 1, spellGapTicks: 4, fireballGapTicks: 5, spellAttacks: 2, lanesPerAttack: 2 };
 // OBS: projectile 2855 flies 4 ticks to the tile the player stood on at the
 // end of the tick before (14 of 14 first fireballs; [7, 46], the last stone,
 // in 6 of them). `fromY`: the last stone's row (OBS, above).
