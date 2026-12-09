@@ -514,6 +514,34 @@ const watch = (engine, ticks) => {
   }
   assert.equal(checked, 2, "no row of three");
 }
+// A charged sword's hit on the player: 35 to 70 (WIKI its max; its least inferred, half of it, encounter.js), over many
+// swords, each charged by a Wind Surge first; and both ends of it come. With the uncharged roll it would stop at 55.
+{
+  const rolls = [];
+  let charged = 0; // swords that were charged and then stood under: each must hit once
+  for (let seed = 1; seed <= 60; seed++) {
+    const engine = fight({ seed, equipment: { weapon: 1405 }, inventory: [12791], supplies: { runePouch: { kind: "standard", slots: [{ id: 21880 }, null, null] }, spellbook: "standard" } });
+    while (state(engine).swords.length === 0) tick(engine);
+    const { id, lane, fliesAt } = state(engine).swords[0];
+    // No other sword flies on its tick, so the hit in its lane is that sword's and no other's.
+    if (state(engine).swords.some((sword) => sword.id !== id && sword.fliesAt === fliesAt)) continue;
+    const laneTile = lane.axis === 0 ? [lane.low + 1, 28] : [28, lane.low + 1];
+    while (engine.worldState.tick < fliesAt - 1) {
+      if (engine.player().attackTarget !== id && engine.worldState.actors.get(id)?.vitals.hp === 120) engine.injectAction({ type: "manualCast", targetId: id, spellName: "Wind Surge" });
+      tick(engine);
+    }
+    if (!(engine.worldState.actors.get(id)?.vitals.hp < 120)) continue;
+    charged++;
+    engine.player().position = [...laneTile];
+    engine.player().previousPosition = [...laneTile];
+    while (engine.worldState.tick < fliesAt) tick(engine);
+    rolls.push(...hitsFrom(engine, "Animated Sword").filter((entry) => entry.tick === fliesAt).map((entry) => entry.baseDamage));
+  }
+  assert.ok(charged >= 20, charged + " charged swords of 60 seeds");
+  assert.equal(rolls.length, charged, rolls.length + " hits of " + charged + " charged swords");
+  for (const roll of rolls) assert.ok(roll >= 35 && roll <= 70, String(roll));
+  assert.ok(Math.min(...rolls) <= 40 && Math.max(...rolls) > 55, "both ends: " + Math.min(...rolls) + " to " + Math.max(...rolls));
+}
 // Wind Surge on a sword: always its max, and 125% more (WIKI): 24 x 2.25 = 54. The charged sword strikes him harder.
 {
   const engine = fight({ seed: 12, equipment: { weapon: 1405 }, inventory: [12791], supplies: { runePouch: { kind: "standard", slots: [{ id: 21880 }, null, null] }, spellbook: "standard" } });
