@@ -746,6 +746,9 @@ function selectBaseProfile(canonicalInput) {
     if (magicShortbowIdSet.has(canonicalInput.weaponId)) {
       return buildSnapshotProfile(canonicalInput);
     }
+    if (webweaverBowIdSet.has(canonicalInput.weaponId)) {
+      return buildSwarmProfile(canonicalInput);
+    }
     if (halberdSweepIdSet.has(canonicalInput.weaponId)) {
       return buildHalberdSweepProfile(canonicalInput);
     }
@@ -1577,6 +1580,22 @@ function buildSnapshotProfile(profileInput) {
     maxHit: { kind: "fixed", maxHit: getSeercullSoulshotMaxHit(profileInput.playerRangedLevel ?? 1, profileInput.ammoRangedStrength ?? 0) },
     accuracy: standardAccuracyFromStages([...formulaStages.attackRollStages, SNAPSHOT_ACCURACY_RATIO]),
     maximumFractions: [RATIO_ONE, RATIO_ONE],
+  };
+}
+// Swarm, the Webweaver bow's special (WIKI: Webweaver bow): "hits an enemy four times in
+// succession with doubled accuracy, each dealing up to 40%, rounded up, of the player's max
+// hit". The four hits roll separately and land together here (the wiki does not say). The
+// per-hit poison's chance is unpublished, so it is not applied.
+var webweaverBowIdSet = new Set([27652, 27655]); // Webweaver bow (u), Webweaver bow
+var SWARM_ACCURACY_RATIO = { numerator: 2, denominator: 1 };
+var SWARM_MAX_HIT_FRACTION = { numerator: 2, denominator: 5, rounding: "ceiling" };
+function buildSwarmProfile(profileInput) {
+  const formulaStages = computeFormulaStages(toFormulaStageInput(profileInput));
+  return {
+    kind: "independentMultiHit",
+    maxHit: maxHitSpecFromStages(formulaStages.maxHitStages),
+    accuracy: standardAccuracyFromStages([...formulaStages.attackRollStages, SWARM_ACCURACY_RATIO]),
+    maximumFractions: [SWARM_MAX_HIT_FRACTION, SWARM_MAX_HIT_FRACTION, SWARM_MAX_HIT_FRACTION, SWARM_MAX_HIT_FRACTION],
   };
 }
 function maxHitSpecFromStages(maxHitStages) {
