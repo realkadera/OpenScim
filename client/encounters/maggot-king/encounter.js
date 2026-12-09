@@ -11,7 +11,7 @@
 //   slams every 4 ticks on a 3 x 4 in front of him, up to 55 (35 through
 //   Protect from Melee), each with three biles. Far and near take turns from
 //   then on; below a fifth he stays near for good.
-// A rotation is 4 to 7 attacks. A screech: a protection prayer up on its
+// A rotation is 4 to 8 attacks, 5 the likeliest. A screech: a protection prayer up on its
 // fourth and fifth ticks is hurt, his Defence is halved meanwhile, and ten
 // piles of carrion are thrown onto the floor, each breaking into fragments,
 // which stay as carrion; from 85% of his hitpoints, larvae too (larvae.js).
@@ -59,8 +59,15 @@ const firstAttackTick = 4; // OBS: his first spit 3 to 5 ticks into the first fo
 const firstSpeed = 6; // OBS 15 kills: before the first screech (67 gaps of 67)
 const distantSpeed = 5; // OBS 15 kills, WIKI: a tick faster after it (198 of 198)
 const slamSpeed = 4; // OBS 15 kills (117 of 117)
-// OBS 15 kills: 4 to 7 attacks to a rotation, all 80 complete ones, no 8 (WIKI, tsps: 4 to 8).
-const rotation = [4, 7];
+// A rotation is 4 to 8 attacks (WIKI, tsps), and not each as often. OBS (44
+// kills of December 2026, Encounter Recorder recordings of ja's, phas3r_im's
+// and uim_evelyn's): the 169 complete far rotations were of 4 (34), 5 (68), 6
+// (44), 7 (21) and 8 attacks (2), much the same for each of the three players;
+// the chances are those shares. (The 15 kills before had none of 8 in 80.) A
+// near rotation is drawn the same: inferred, since a slam he has no one to
+// land on is not seen (97 near rotations: 3 to 7 slams, in 16 to 38 ticks).
+const rotationShares = [[4, 34], [5, 68], [6, 44], [7, 21], [8, 2]];
+const rotationTotal = rotationShares.reduce((sum, [, share]) => sum + share, 0);
 // OBS 15 kills: from a screech to the next rotation's first attack, 13 ticks
 // while his hitpoints are high, 11 below: 13 after every screech at 1053 and
 // up (29 of 29, all far), 11 after those at 1042 and below (2 far, 47 near or
@@ -193,7 +200,7 @@ class MaggotKingEncounter {
     this.phase = "distant"; // "distant" | "melee" | "dead"
     this.style = "range"; // of the distant rotations: ranged first (WIKI, OBS)
     this.speed = firstSpeed;
-    this.attacksLeft = this.randomInt(...rotation);
+    this.attacksLeft = this.rotationLength();
     this.nextAt = firstAttackTick;
     this.final = false;
     this.filled = false;
@@ -221,6 +228,12 @@ class MaggotKingEncounter {
     this.movement = near ? "near" : "far";
     this.final = hp <= finalHp;
     this.wentFar = !near;
+  }
+  // How many attacks the next rotation has (rotationShares).
+  rotationLength() {
+    let roll = this.random() * rotationTotal;
+    for (const [attacks, share] of rotationShares) if ((roll -= share) < 0) return attacks;
+    return rotationShares.at(-1)[0];
   }
   randomInt(low, high) {
     return low + Math.floor(this.random() * (high - low + 1));
@@ -493,7 +506,7 @@ class MaggotKingEncounter {
     this.screechAt = tick;
     this.phase = next;
     this.speed = next === "melee" ? slamSpeed : distantSpeed;
-    this.attacksLeft = this.randomInt(...rotation);
+    this.attacksLeft = this.rotationLength();
     this.nextAt = tick + (hp >= slowScreechHp ? afterScreech.high : afterScreech.low);
     this.slam = null;
     // Near, he goes on following the player's column until he moves off.
