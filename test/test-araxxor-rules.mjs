@@ -271,5 +271,12 @@ const newPools = (ticks, n) => ticks[n].pools.filter((tile) => !ticks[n - 1].poo
     assert.ok(!loadout.inventory.includes(5952), name);
   }
 }
+{
+  // OBS (5 of 5): behind Protect from Melee the cleave deals half, 12 to 19 of its 25 to 38.
+  const ticks = await ticksOf("enrage-and-kill");
+  const hits = ticks.flatMap((tick) => tick.damage.filter(({ source }) => /cleave/.test(source)).map((hit) => hit.effectiveDamage));
+  assert.ok(hits.length > 0 && hits.every((damage) => damage >= 12 && damage <= 19), String(hits));
+  assert.ok(hits.some((damage) => damage > 12), "more than the 12 a third would leave: " + hits);
+}
 console.log("Araxxor's rules are as recorded");
 process.exit(0);
