@@ -127,15 +127,21 @@ const eruptTicks = 3; // OBS
 const catchUpStuckTicks = 2; // inferred
 const crackLift = 4; // model units above the floor: inferred, against flicker (the game draws it at the floor)
 const deathTicks = 4; // OBS
-// The strangle. Below 570 an axe set that falls due may be replaced by it
-// (OBS: 10 of 57 in four fights; RSPSApp: never twice running); it comes on his next
+// The strangle. Below 570 an axe set that falls due may be replaced by it,
+// once two axe sets have come since the last one. OBS (36 kills of December
+// 2026, Encounter Recorder recordings of frog_ntoad's and salutecflagg's): 2
+// to 9 axe sets between two strangles (44 of 44; 2 sets 11 times), and 79
+// strangles in the 323 sets that fell due with two behind them: the chance is
+// that share. (Four earlier fights had 10 in 57 sets, with RSPSApp's "never
+// twice running".) None came above 516 hitpoints. It comes on his next
 // slot, whose slash still lands (OBS). Two ticks later he holds the player
 // (OBS), who cannot move or attack and must destroy every spore of the
 // overlay within the version's window. The first strangle has 4 spores, each later
 // one more, up to 6 (WIKI, OBS). The next axes come 3 ticks after the player
 // is let go (OBS: three escapes).
 export const strangle = {
-  chance: 10 / 57,
+  chance: 79 / 323,
+  axeSetsBetween: 2,
   holdTicks: 2,
   spores: [4, 6],
   axesAfterTicks: 3,
@@ -180,9 +186,11 @@ const barrierTiles = (() => {
 
 // What differs between the two versions.
 // https://oldschool.runescape.wiki/w/Vardorvis/Strategies (Awakened mode)
-// Nothing of the awakened fight is logged yet: its numbers are the WIKI's, and
-// where the WIKI gives none, the post-quest one scaled to his hitpoints
-// (inferred).
+// The awakened fight's numbers are the WIKI's, and where the WIKI gives none,
+// the post-quest one scaled to his hitpoints (inferred). "OBS (awakened)" is
+// the one awakened kill logged, an Encounter Recorder recording of D A V A I's
+// of December 2026 (312 ticks, 31 axe sets; the 1,412 dealt to him and his
+// health bar make his hitpoints 1,400).
 export const versions = {
   postQuest: {
     tableVersion: "Post-quest", // TABLE
@@ -196,8 +204,13 @@ export const versions = {
     strength: [270, 360],
     defence: [215, 145],
     axeClock: { first: 14, every: 13, enraged: 8 }, // OBS, ticks from the first hit on him
-    // WIKI: one axe above 690 hitpoints, two from 231 (OBS: a third 60% of the time), three below.
-    axeCount: (hp, random) => (hp > 690 ? 1 : hp >= 231 ? (random() < 0.6 ? 3 : 2) : 3),
+    // WIKI: one axe above 690 hitpoints, two from 231, three below. OBS (36
+    // kills of December 2026, 432 sets, by his hitpoints as the tendrils rise):
+    // two above 522 (67 of 67), two or three from 522 to 350 (three in 51 of
+    // 93), three below 350 (272 of 272, 70 of them above 231). 525, three
+    // quarters of his hitpoints, as the upper line is inferred: the highest
+    // set of three was at 522, and 12 of 12 from 525 to 549 were of two.
+    axeCount: (hp, random) => (hp > 690 ? 1 : hp > 525 ? 2 : hp >= 350 ? (random() < 51 / 93 ? 3 : 2) : 3),
     // OBS: a cut never rolls low. Under Protect from Melee (which halves it, WIKI)
     // eleven cuts in four logs did 12 to 16; unprayed, one did 24. The top is the
     // WIKI's 35.
@@ -209,8 +222,12 @@ export const versions = {
     spikeDamage: [20, 25],
     strangleWindowTicks: 5, // WIKI
     strangleDamage: [15, 25], // WIKI "~25"; RSPSApp rolls 60% of it to all of it: inferred
-    // WIKI: one dart above 500 hitpoints, two above 130, three below.
-    dartCount: (hp) => (hp > 500 ? 1 : hp > 130 ? 2 : 3),
+    // WIKI: one dart above 500 hitpoints, two above 130, three below. OBS (36
+    // kills of December 2026): one down to two thirds of his hitpoints, not
+    // 500: from 500 to 467 a single dart 7 times of 7, and no pair above 466
+    // (74 pairs from 466 to 131). 16 single darts are logged below that too,
+    // which may be pairs whose second animation the recorder did not see.
+    dartCount: (hp) => (hp > 466 ? 1 : hp > 130 ? 2 : 3),
     magicHeadChance: 0, // WIKI, OBS: the head's gaze is ranged
     headPairsBelowHp: 0,
   },
@@ -225,12 +242,17 @@ export const versions = {
     strength: [391, 522],
     defence: [268, 181],
     // WIKI: "Swinging Axes spawn on par with normal mode enrage speed for the
-    // entire fight". The first set as in the post-quest fight: inferred.
-    axeClock: { first: 14, every: 8, enraged: 8 },
+    // entire fight". OBS (awakened): the first set 9 ticks after the first hit
+    // on him, a tick more than the 8 between sets (27 of 27 not across a
+    // strangle), as the post-quest 14 is a tick more than its 13.
+    axeClock: { first: 9, every: 8, enraged: 8 },
     // WIKI: two if he has lost less than 20 hitpoints, three from 462 to 1380
-    // "with a possibility of a fourth" (60%, as the post-quest third: inferred),
-    // four below 462.
-    axeCount: (hp, random) => (hp > 1380 ? 2 : hp >= 462 ? (random() < 0.6 ? 4 : 3) : 4),
+    // "with a possibility of a fourth" (60%: inferred), four below 462. OBS
+    // (awakened): no fourth above 847 hitpoints (14 sets of 14, from 1,343
+    // down), the first at 794, then four in 8 of 10 down to 511; 800 as the
+    // line is inferred. Below 462 four in 7 of 8 (three once, at 433): the
+    // WIKI's rule is kept there.
+    axeCount: (hp, random) => (hp > 1380 ? 2 : hp > 800 ? 3 : hp >= 462 ? (random() < 0.6 ? 4 : 3) : 4),
     // WIKI: up to 96. The floor is the post-quest 24 of 35, scaled: inferred.
     axeDamage: [66, 96],
     // WIKI: "Swinging Axes will deal damage upon appearing. This will not cause
@@ -241,8 +263,10 @@ export const versions = {
     spikeDamage: [32, 40], // WIKI: up to 40; the floor is the post-quest 20 of 25, scaled: inferred
     strangleWindowTicks: 3, // WIKI
     strangleDamage: [24, 40], // WIKI "~40"; the floor as the post-quest one: inferred
-    // inferred: the post-quest 500 and 130 of 700.
-    dartCount: (hp) => (hp > 1000 ? 1 : hp > 260 ? 2 : 3),
+    // inferred: the post-quest 466 and 130 of 700. OBS (awakened): one dart at
+    // 939 hitpoints and above (5 of 5), two from 779 to 419 (5 of 5), three at
+    // 193.
+    dartCount: (hp) => (hp > 933 ? 1 : hp > 260 ? 2 : 3),
     // WIKI: the head "may use a magic attack" (as often as the ranged one:
     // inferred); below half his hitpoints it launches a magic and a ranged
     // projectile 1 tick apart, in a random order.
@@ -290,7 +314,7 @@ class VardorvisEncounter {
     this.strangleDue = false; // the next slot is a strangle
     this.held = null; // { start, holdTick, failTick, spores, endTick }
     this.strangles = 0;
-    this.lastSetWasStrangle = false;
+    this.axeSetsSinceStrangle = strangle.axeSetsBetween;
     this.setBarrier(false);
   }
   getSeeds() {
@@ -397,12 +421,12 @@ class VardorvisEncounter {
     }
     this.heads = this.heads.filter((h) => h.impactTick > context.tick);
     if (boss?.alive && this.nextAxesTick !== null && context.tick >= this.nextAxesTick) {
-      if (boss.vitals.hp < this.version.specialsHp && !this.lastSetWasStrangle && this.random() < strangle.chance) {
+      if (boss.vitals.hp < this.version.specialsHp && this.axeSetsSinceStrangle >= strangle.axeSetsBetween && this.random() < strangle.chance) {
         this.strangleDue = true;
         this.nextAxesTick = null;
-        this.lastSetWasStrangle = true;
+        this.axeSetsSinceStrangle = 0;
       } else {
-        this.lastSetWasStrangle = false;
+        this.axeSetsSinceStrangle += 1;
         this.raiseTendrils(boss, context, hits, at, player);
       }
     }
@@ -784,7 +808,7 @@ export const vardorvisDefinition = {
     // The awakened fight is a variant kind (client/dt2/bosses.js, awakenedKind); both use the post-quest presets.
     variants: [
       { id: "post_quest", encounterKind: vardorvisKind, name: "Post-quest", subtitle: "700 hitpoints.", available: true, presetsKey: vardorvisKind },
-      { id: "awakened", encounterKind: vardorvisAwakenedKind, name: "Awakened", subtitle: "1,400 hitpoints; harder axes, bleed, spikes and strangle; a magic head. From the wiki, not yet logged.", available: true, presetsKey: vardorvisKind },
+      { id: "awakened", encounterKind: vardorvisAwakenedKind, name: "Awakened", subtitle: "1,400 hitpoints; harder axes, bleed, spikes and strangle; a magic head. From the wiki and one logged kill.", available: true, presetsKey: vardorvisKind },
     ],
     variantLabel: "Version",
   },
