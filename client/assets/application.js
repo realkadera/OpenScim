@@ -7802,6 +7802,13 @@ function Mce(h2) {
 }
 var CHINCHOMPA_SOUNDS_UNMODELLED = "Throw and explosion sounds not modeled.";
 var CHINCHOMPA_GRAPHICS_UNVERIFIED = "Projectile graphic unverified.";
+var webweaverLimitations = [
+  "Charges not tracked; always charged.",
+  "The Wilderness 50% ether boost is not applied.",
+  "Swarm's per-hit poison (chance unpublished) is not applied.",
+  "Arrow stands in for the bow's own projectile.",
+  "Swarm compared with a recording only at the Leviathan, inside the pathfinder's aura (hits roll the full max hit there); the 40% per-hit cap elsewhere is the WIKI's.",
+];
 var WEAPON_VERIFICATION_LIMITATIONS = {
   29000: ["Special attack unavailable."],
   24424: ["Special attack unavailable."],
@@ -7810,6 +7817,10 @@ var WEAPON_VERIFICATION_LIMITATIONS = {
     "Ricochet target choice approximated.",
     "Ricochet Salve and flat armour exceptions not modeled.",
   ],
+  // Webweaver bow (WIKI): rules from the wiki, animations and graphics from the cache's
+  // names; no recording was compared. The wiki does not publish Swarm's poison chance.
+  27652: webweaverLimitations,
+  27655: webweaverLimitations,
   29796: [
     "Special attack needs poison; not simulated.",
     "Venom passive not simulated.",

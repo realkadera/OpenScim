@@ -367,7 +367,12 @@ function resolveBoltProcSpec(procSpec, maxHit) {
 }
 function buildMaxHitFractionHit(maximumFraction, accuracySpec, attackContext, floor) {
   const accuracy = resolveAccuracySpec(accuracySpec, attackContext.accuracyRolls, attackContext.standardAccuracyMode);
-  const maximumInclusive = floorMultiplyByRatio(attackContext.maxHit, maximumFraction);
+  // A fraction may carry `rounding: "ceiling"` (the Webweaver bow's Swarm: "up to 40%,
+  // rounded up, of the player's max hit"); without it the bound floors, as before.
+  const maximumInclusive =
+    maximumFraction.rounding === "ceiling"
+      ? Math.ceil((attackContext.maxHit * maximumFraction.numerator) / maximumFraction.denominator)
+      : floorMultiplyByRatio(attackContext.maxHit, maximumFraction);
   if (floor !== undefined) {
     return {
       ...attackContext.delivery,
