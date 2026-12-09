@@ -30805,6 +30805,25 @@ var KL = {
     defend: -1,
     mainAttack: 426,
   },
+  // Webweaver bow (charged): the charged bow is its own item, not a variant of the
+  // uncharged one, so it carries the same stances as 27652 above.
+  27655: {
+    idle: 808,
+    walk: 819,
+    run: 824,
+    walkBack: 820,
+    turnLeft: 821,
+    turnRight: 822,
+    turn180: 823,
+    standTurn: 823,
+    shuffle: -1,
+    attackStyle1: -1,
+    attackStyle2: -1,
+    attackStyle3: 1074,
+    attackStyle4: 424,
+    defend: -1,
+    mainAttack: 426,
+  },
   27657: {
     idle: 244,
     walk: 247,
@@ -32725,6 +32744,36 @@ var CD = {
     hitSpotanimHeight: 0,
     sourceName: "Venator bow",
   },
+  // Webweaver bow: fires without ammunition, as Craw's bow does. Its shot is the bows' own
+  // HUMAN_BOW, 426 (CACHE: sequence name); the cache names no arrow graphic of its own, so the
+  // rune arrow's launch and travel (24 and 15, RUNE_ARROW_LAUNCH/TRAVEL) stand in, with the
+  // ordinary bow projectile timings (as the crystal bows above). The special's visuals are PD's.
+  27652: {
+    attackAnimation: 426,
+    castSpotanim: 24,
+    castSpotanimHeight: 96,
+    projectileId: 15,
+    projectileStartHeight: 163,
+    projectileEndHeight: 146,
+    projectileSlope: 15,
+    projectileStartDelay: 41,
+    hitSpotanim: -1,
+    hitSpotanimHeight: 0,
+    sourceName: "Webweaver bow",
+  },
+  27655: {
+    attackAnimation: 426,
+    castSpotanim: 24,
+    castSpotanimHeight: 96,
+    projectileId: 15,
+    projectileStartHeight: 163,
+    projectileEndHeight: 146,
+    projectileSlope: 15,
+    projectileStartDelay: 41,
+    hitSpotanim: -1,
+    hitSpotanimHeight: 0,
+    sourceName: "Webweaver bow",
+  },
 };
 function xD(e, a) {
   return {
@@ -32788,6 +32837,19 @@ var zaryteEvokeVisuals = {
   hitSpotanimHeight: 146,
   sourceName: "Zaryte crossbow spec",
 };
+var webweaverSwarmVisuals = {
+  attackAnimation: 9964,
+  castSpotanim: 2354,
+  castSpotanimHeight: 96,
+  projectileId: -1,
+  projectileStartHeight: 163,
+  projectileEndHeight: 146,
+  projectileSlope: 15,
+  projectileStartDelay: 41,
+  hitSpotanim: 2355,
+  hitSpotanimHeight: 0,
+  sourceName: "Webweaver bow spec",
+};
 var PD = {
   ...RD,
   // Seercull, Soulshot: the bow's own line of the weapon table above (cast
@@ -32825,6 +32887,13 @@ var PD = {
     hitSpotanim: 2908,
     hitSpotanimHeight: 0,
   },
+  // Swarm, the Webweaver bow's special: HUMAN_SPECIAL01_WEBWEAVER, 9964, with
+  // FX_WEBWEAVER01_LAUNCH_SPOTANIM, 2354, on the player and
+  // FX_WEBWEAVER01_IMPACT_SPOTANIM, 2355, on the target (CACHE: sequence and spot
+  // animation names). The cache names no travel graphic, so no projectile is drawn;
+  // the hit timing is the ordinary bow's.
+  27652: webweaverSwarmVisuals,
+  27655: webweaverSwarmVisuals,
 };
 Object.values(AD);
 Object.values(CD);
