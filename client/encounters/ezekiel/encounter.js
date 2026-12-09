@@ -1005,3 +1005,5 @@ export const ezekielDefinition = {
 };
 export { ezekielDefinition as definition };
 export const order = 87;
+// His stats and hitpoints for the sandbox's entry of him (sandbox.js): he is not in the monster table.
+export { bossStats as ezekielStats, hitpoints as ezekielHitpoints };
