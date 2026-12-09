@@ -25,8 +25,7 @@ host's arena that leave its boss out. Then a table, one row per arena:
 | healers | the arena's `hostHealers`: of the ticks one lived (from its second), those the monsters were on it |
 | won | a strong team of monsters beats the boss within 3,000 ticks: nothing froze |
 
-It exits 1 while anything is listed or a probe fails. The project skill
-`sandbox-integration` (`.claude/skills/`) runs it and follows this file.
+It exits 1 while anything is listed or a probe fails.
 
 ## 1. Bring main in
 
