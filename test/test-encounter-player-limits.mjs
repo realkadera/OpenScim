@@ -9,7 +9,7 @@ const { buildSimulationEngine } = await import("../client/engine/createSimulatio
 
 // Every encounter today is solo: no definition declares players, and every kind answers 1 to 1. The test fixture
 // (test/fixtures/training-ground/), which the hooks register, holds two.
-for (const definition of registeredEncounterDefinitions.filter(({ kind }) => kind !== "training_ground" && kind !== "yama_full")) {
+for (const definition of registeredEncounterDefinitions.filter(({ kind }) => kind !== "training_ground" && kind !== "yama_full" && kind !== "royal_titans")) {
   assert.equal(definition.players, undefined, definition.kind + " declares no players");
   for (const kind of getDefinitionKinds(definition)) assert.deepEqual(getEncounterPlayerLimits(kind), { min: 1, max: 1 }, kind);
 }
@@ -17,6 +17,8 @@ assert.deepEqual(getEncounterPlayerLimits("no-such-kind"), { min: 1, max: 1 }, "
 // Yama's whole fight holds two; its contracts, variant kinds of it, one.
 assert.deepEqual(getEncounterPlayerLimits("yama_full"), { min: 1, max: 2 });
 assert.deepEqual(getEncounterPlayerLimits("yama_full_forfeit_breath"), { min: 1, max: 1 });
+// The Royal Titans hold two.
+assert.deepEqual(getEncounterPlayerLimits("royal_titans"), { min: 1, max: 2 });
 
 // A run config naming more players than its encounter holds is refused before the encounter is made.
 const config = (players) => ({ encounterConfig: { kind: "yama_p3", mechanics: {} }, ...(players ? { players } : {}) });

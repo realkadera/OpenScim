@@ -1,6 +1,6 @@
 // The combat achievement tasks of the bosses client/combatAchievements/bosses.js names (WIKI: Combat
 // Achievements/All tasks, its `combat_achievement` bucket), written by tools/fetch-combat-achievements.mjs from
-// tools/combat-achievements/tasks.json, which has every task: do not edit by hand. 157 of 655 tasks.
+// tools/combat-achievements/tasks.json, which has every task: do not edit by hand. 168 of 655 tasks.
 export const combatAchievementTasks = [
   {"gameId":98,"name":"Corrupted Gauntlet Veteran","monster":"Corrupted Hunllef","description":"Complete the Corrupted Gauntlet 5 times.","tier":"elite","type":"Kill Count"},
   {"gameId":99,"name":"Corrupted Gauntlet Master","monster":"Corrupted Hunllef","description":"Complete the Corrupted Gauntlet 10 times.","tier":"master","type":"Kill Count"},
@@ -115,6 +115,17 @@ export const combatAchievementTasks = [
   {"gameId":565,"name":"Swimming in Venom","monster":"Araxxor","description":"Kill Araxxor without the boss ever moving.","tier":"grandmaster","type":"Restriction"},
   {"gameId":566,"name":"Araxyte Betrayal","monster":"Araxxor","description":"Have an Araxyte kill three other Araxytes.","tier":"master","type":"Mechanical"},
   {"gameId":567,"name":"Arachnid Lover","monster":"Araxxor","description":"Kill Araxxor 10 times without leaving.","tier":"master","type":"Stamina"},
+  {"gameId":588,"name":"Perfect Royal Titans","monster":"Royal Titans","description":"Kill the Royal Titans without getting hit by any avoidable damage. This includes: Melee attacks, Explosions from the ice or fire elemental, Icicle or fire spawn damage, and Ice or fire pulse attacks.","tier":"hard","type":"Perfection"},
+  {"gameId":589,"name":"Royal Titan Champion","monster":"Royal Titans","description":"Kill the Royal Titans 10 times.","tier":"medium","type":"Kill Count"},
+  {"gameId":590,"name":"Royal Titan Adept","monster":"Royal Titans","description":"Kill the Royal Titans 25 times.","tier":"medium","type":"Kill Count"},
+  {"gameId":591,"name":"One by one","monster":"Royal Titans","description":"Kill one Titan at a time, without attacking the other.","tier":"easy","type":"Restriction"},
+  {"gameId":592,"name":"Royal Titan Speed-Runner","monster":"Royal Titans","description":"Kill the Royal Titans in less than 1:30 minutes.","tier":"hard","type":"Speed"},
+  {"gameId":593,"name":"Titan Killer","monster":"Royal Titans","description":"Kill the Royal Titans 15 times without anyone leaving the instance. If a player joins the fight, the current streak will be reset to 0. If a player leaves the fight, the task will be failed and a new instance will need to be created.","tier":"hard","type":"Stamina"},
+  {"gameId":594,"name":"Elemental Company","monster":"Royal Titans","description":"Kill the Royal Titans without attacking any elementals.","tier":"easy","type":"Restriction"},
+  {"gameId":595,"name":"I need room","monster":"Royal Titans","description":"Kill the Royal Titans while extinguishing all fires and melting all icicles before they dissipate naturally.","tier":"hard","type":"Restriction"},
+  {"gameId":596,"name":"No time to pray","monster":"Royal Titans","description":"Kill the Royal Titans without losing any prayer points.","tier":"elite","type":"Restriction"},
+  {"gameId":597,"name":"Let them fight","monster":"Royal Titans","description":"Kill the Royal Titans while having the Royal Titans kill a total of 10 elementals.","tier":"easy","type":"Restriction"},
+  {"gameId":598,"name":"It takes too long","monster":"Royal Titans","description":"Kill both Royal Titans while they are charging up their area attack. Both titans must die during the same charging phase.","tier":"medium","type":"Mechanical"},
   {"gameId":599,"name":"Yama Adept","monster":"Yama","description":"Defeat Yama once.","tier":"elite","type":"Kill Count"},
   {"gameId":600,"name":"Yama Veteran","monster":"Yama","description":"Defeat Yama 50 times.","tier":"master","type":"Kill Count"},
   {"gameId":601,"name":"Yama Speed-Trialist","monster":"Yama","description":"Defeat Yama in an average time of under 3:38 over your last four kills.","tier":"elite","type":"Speed"},

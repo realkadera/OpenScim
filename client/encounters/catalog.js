@@ -43,6 +43,7 @@ export const encounterCatalog = {
   yama_full: { category: "boss", aliases: ["yama", "judge of yama", "glyphs", "chasm of fire"] },
   doom_of_mokhaiotl: { category: "boss", aliases: ["doom", "delve", "mokhaiotl", "delves"] },
   scurrius: { category: "boss", aliases: ["rat", "rat king", "varrock sewers", "giant rat"] },
+  royal_titans: { category: "boss", aliases: ["titans", "branda", "eldric", "fire queen", "ice king", "giants", "asgarnian ice dungeon"] },
   maggot_king: { category: "boss", aliases: ["maggot"] },
   mad_angel: { category: "boss", aliases: ["angel", "golem", "ardeaglais", "wyrmscraig", "fallen from grace"] },
   vorkath: { category: "boss", aliases: ["vork", "dragon", "zombified spawn", "dragon slayer ii", "ungael"] },
