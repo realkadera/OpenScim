@@ -111,7 +111,8 @@ Duke Sucellus' asylum, the Leviathan's Scar, Araxxor's lair, the Maggot
 King's lair, the Corrupted Hunllef's room, the Alchemical Hydra's chamber,
 Phosani's dream, Scurrius' lair, Bandos' Stronghold (General Graardor and
 his sergeants; its floor is plane 2 of its square, `floorLevel`), the Mad
-Angel's nave and Vorkath's crater (the Leviathan's bridge, the Hunllef's floor and the
+Angel's nave, Vorkath's crater, Zulrah's shrine, the Archive Guardian's
+chamber and Ezekiel's hall (the Leviathan's bridge, the Hunllef's floor and the
 dream's plane 3 are the arena's own, `arenaConfig`, and Duke's ice is added
 to the map's, `refineArena`, with or without the boss).
 The scenario's `options.bossMechanics` then makes the arena's own encounter
@@ -283,6 +284,17 @@ other.
     casts from afar. Her zombified spawn walks up and explodes beside its
     target (`explodes`). Her breaths of dragonfire, fireball, acid and icy
     breath read the player's shield, potion and prayer: her crater's only.
+  - Zulrah never moves; five attacks a form, then she dives into the next
+    (`rotation` with `npcTypeIds`): green, ranged; red, the tail slam from
+    where she stands; blue, magic. Her snakelings come by the clock
+    (`spawnsEvery`). Her spots, rotations, clouds and venom are her shrine's.
+  - The Archive Guardian flies after its target, throws rocks and slams;
+    enraged below a third it fires its Hyper Beam every other attack
+    (`enragedOnly`). Its shield, fall, vines, mushrooms and batteries are its
+    chamber's. Ezekiel walks, cleaves and casts, faster in his last phase;
+    his swords, Star Explosion and lightning are his hall's. Neither is in
+    the monster table: their entries carry their fights' stats
+    (`formulaStats`, `hitpoints`).
   A monster's form change is drawn as the new NPC in every scene of the
   sandbox (`redrawingForms`, `presentation.js`). The Maggot King's screech
   hurts a monster with an overhead prayer (the Hunllef) as it hurts a
@@ -302,7 +314,8 @@ other.
   Doom of Mokhaiotl, JalTok-Jad, TzKal-Zuk, the Leviathan, Duke Sucellus,
   Zebak, Araxxor, the Maggot King, the Corrupted Hunllef, the Alchemical
   Hydra, Phosani's Nightmare, Scurrius, General Graardor (and his three
-  sergeants), the Mad Angel and Vorkath (and her zombified spawn). The Doom's
+  sergeants), the Mad Angel, Vorkath (and her zombified spawn), Zulrah (and
+  her snakelings), the Archive Guardian and Ezekiel. The Doom's
   larvae are left out (not in the table). A monster's numbers that are not the table's
   are named with their source in its encounter's `sandbox.js`; several are
   "inferred".
@@ -336,7 +349,7 @@ other.
 Each encounter keeps its monsters' catalog entries in its own
 `client/encounters/<encounter>/sandbox.js` (the Inferno, the Colosseum, Sol
 Heredit, Vardorvis, the Doom, Yama, the Leviathan, Duke Sucellus, Zebak in
-`tombs-of-amascut/`, Araxxor, the Maggot King, the Corrupted Hunllef, the Alchemical Hydra, Phosani's Nightmare, Scurrius, General Graardor, the Mad Angel, Vorkath), beside the ids, sequences and
+`tombs-of-amascut/`, Araxxor, the Maggot King, the Corrupted Hunllef, the Alchemical Hydra, Phosani's Nightmare, Scurrius, General Graardor, the Mad Angel, Vorkath, Zulrah, the Archive Guardian, Ezekiel), beside the ids, sequences and
 projectiles they copy; `catalog.js` gathers them.
 
 `test/test-sandbox-catalog.mjs` (part of `npm test`) keeps the catalog in

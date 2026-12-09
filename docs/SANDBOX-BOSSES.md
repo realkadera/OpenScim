@@ -45,12 +45,24 @@ harness (`sandbox/host-ffa/<arena>`).
 | General Graardor | melee up to 60; shockwave (ranged, only from beside his target); three sergeants; the doors' and altar's red-X stalls | walks; melee and shockwave; Strongstack, Steelwill and Grimspike as monsters of their own | all, Bandos' Stronghold (plane 2), tested |
 | The Mad Angel | melee every 6 ticks; blast (a ball of light bounced back or exploding over the nave); sweeps; smite; enrage at 350 | walks; her swing, and every fourth attack her smite, from afar too | all, the Mad Angel's nave, tested |
 | Vorkath | ranged, magic, melee; three dragonfire breaths; fireball; acid with rapid fire; icy breath and zombified spawn | immobile; ranged, magic, melee; her spawn walks up and explodes, tested | all, Vorkath's crater, tested |
+| Zulrah | four rotations of spots and forms (green ranged, red tail slam, blue magic), toxic clouds and venom, snakelings, a stun from the slam | immobile; five attacks a form (green ranged, red slam from where she stands, blue magic), diving between them with her form drawn; snakelings by the clock (melee and magic, each its own entry), tested | all, Zulrah's shrine; a monster's hit over 50 rolled again to 45 to 50 as the player's, tested |
+| The Archive Guardian | asleep until touched; flying with a shield (rocks, slam, mushrooms), the fall to the ground (vines), four batteries; enraged below a third (Hyper Beam and mushrooms in turn) | flies after its target; rocks from afar, slam beside it; enraged below a third, the Hyper Beam every other attack (`enragedOnly`); its fight's own stats (`formulaStats`, not in the monster table), tested | all, the Archive Guardian's chamber; its shield takes a monster's hit as the player's, tested |
+| Ezekiel | cleaves, magic, the Star Explosion and the Animated Swords (they stun him if he stands in their lane), his last phase's swords and lightning | walks; cleave beside him, magic from afar; faster in his last phase (35 %); his fight's own stats, tested | all, Ezekiel's hall; magic takes less from him and a sword is charged, not killed, by a monster's hit too, tested |
 
 What a monster of the catalog leaves out is named in its `sandbox.js`: what
 needs its room (rocks, vents, floors, eggs, acid, bile, carrion, totems).
 Those come with the host only.
 
 ## What changed for this list
+
+Third round (main after Zulrah, the Archive Guardian and Ezekiel):
+
+- Zulrah (and her two snakelings), the Archive Guardian and Ezekiel are in
+  the catalog, and their rooms are arenas with their host, two examples
+  each. A rotation may give each style a form of its own (`rotation.npcTypeIds`:
+  Zulrah's); an entry may carry its fight's stats and hitpoints
+  (`formulaStats`, `hitpoints`: the two raid bosses are not in the monster
+  table); an attack may come only once its monster is enraged (`enragedOnly`).
 
 Second round (main after Scurrius, General Graardor, the Mad Angel and
 Vorkath, `docs/SANDBOX-INTEGRATION.md`):
