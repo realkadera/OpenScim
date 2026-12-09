@@ -1,6 +1,6 @@
 // The combat achievement tasks of the bosses client/combatAchievements/bosses.js names (WIKI: Combat
 // Achievements/All tasks, its `combat_achievement` bucket), written by tools/fetch-combat-achievements.mjs from
-// tools/combat-achievements/tasks.json, which has every task: do not edit by hand. 157 of 655 tasks.
+// tools/combat-achievements/tasks.json, which has every task: do not edit by hand. 181 of 655 tasks.
 export const combatAchievementTasks = [
   {"gameId":98,"name":"Corrupted Gauntlet Veteran","monster":"Corrupted Hunllef","description":"Complete the Corrupted Gauntlet 5 times.","tier":"elite","type":"Kill Count"},
   {"gameId":99,"name":"Corrupted Gauntlet Master","monster":"Corrupted Hunllef","description":"Complete the Corrupted Gauntlet 10 times.","tier":"master","type":"Kill Count"},
@@ -25,6 +25,30 @@ export const combatAchievementTasks = [
   {"gameId":144,"name":"Alchemical Speed-Chaser","monster":"Alchemical Hydra","description":"Kill the Alchemical Hydra in less than 1 minute 45 seconds.","tier":"master","type":"Speed"},
   {"gameId":145,"name":"Alchemical Speed-Runner","monster":"Alchemical Hydra","description":"Kill the Alchemical Hydra in less than 1 minute 20 seconds.","tier":"grandmaster","type":"Speed"},
   {"gameId":146,"name":"Working Overtime","monster":"Alchemical Hydra","description":"Kill the Alchemical Hydra 15 times without leaving the room.","tier":"master","type":"Stamina"},
+  {"gameId":237,"name":"Theatre of Blood Veteran","monster":"Theatre of Blood","description":"Complete the Theatre of Blood 25 times.","tier":"elite","type":"Kill Count"},
+  {"gameId":238,"name":"Theatre of Blood Master","monster":"Theatre of Blood","description":"Complete the Theatre of Blood 75 times.","tier":"master","type":"Kill Count"},
+  {"gameId":239,"name":"Theatre of Blood Grandmaster","monster":"Theatre of Blood","description":"Complete the Theatre of Blood 150 times.","tier":"grandmaster","type":"Kill Count"},
+  {"gameId":240,"name":"Two-Down","monster":"Theatre of Blood","description":"Kill the Pestilent Bloat before he shuts down for the third time.","tier":"master","type":"Mechanical"},
+  {"gameId":241,"name":"Pop It","monster":"Theatre of Blood","description":"Kill Verzik without any Nylocas being frozen and without anyone taking damage from the Nylocas.","tier":"master","type":"Mechanical"},
+  {"gameId":242,"name":"A Timely Snack","monster":"Theatre of Blood","description":"Kill Sotetseg after surviving at least 3 ball attacks without sharing the damage and without anyone dying throughout the fight.","tier":"master","type":"Mechanical"},
+  {"gameId":243,"name":"Perfect Theatre","monster":"Theatre of Blood","description":"Complete the Theatre of Blood without anyone dying through any means and whilst everyone in the team completes the following Combat Achievement tasks in a single run: \"Perfect Maiden\", \"Perfect Bloat\", \"Perfect Nylocas\", \"Perfect Sotetseg\", \"Perfect Xarpus\" and \"Perfect Verzik\".","tier":"grandmaster","type":"Perfection"},
+  {"gameId":244,"name":"Perfect Maiden","monster":"Theatre of Blood","description":"Kill The Maiden of Sugadinti without anyone in the team taking damage from the following sources: Blood Spawn projectiles and Blood Spawn trails. Also, without taking damage off prayer and without letting any of the Nylocas Matomenos heal The Maiden.","tier":"master","type":"Perfection"},
+  {"gameId":245,"name":"Perfect Bloat","monster":"Theatre of Blood","description":"Kill the Pestilent Bloat without anyone in the team taking damage from the following sources: Pestilent flies, Falling body parts or The Pestilent Bloats stomp attack.","tier":"master","type":"Perfection"},
+  {"gameId":246,"name":"Perfect Nylocas","monster":"Theatre of Blood","description":"Kill the Nylocas Vasilias without anyone in the team attacking any Nylocas with the wrong attack style, without letting a pillar collapse and without getting hit by any of the Nylocas Vasilias attacks whilst off prayer.","tier":"master","type":"Perfection"},
+  {"gameId":247,"name":"Perfect Sotetseg","monster":"Theatre of Blood","description":"Kill Sotetseg without anyone in the team stepping on the wrong tile in the maze, without getting hit by the tornado and without taking any damage from Sotetseg's attacks whilst off prayer.","tier":"master","type":"Perfection"},
+  {"gameId":248,"name":"Perfect Xarpus","monster":"Theatre of Blood","description":"Kill Xarpus without anyone in the team taking any damage from Xarpus' attacks and without letting an exhumed heal Xarpus more than twice.","tier":"master","type":"Perfection"},
+  {"gameId":249,"name":"Perfect Verzik","monster":"Theatre of Blood","description":"Defeat Verzik Vitur without anyone in the team taking damage from Verzik Vitur's attacks other than her spider form's correctly prayed against regular magical and ranged attacks.","tier":"master","type":"Perfection"},
+  {"gameId":250,"name":"Can't Drain This","monster":"Theatre of Blood","description":"Kill The Maiden of Sugadinti without anyone in the team losing any prayer points.","tier":"master","type":"Restriction"},
+  {"gameId":251,"name":"Can You Dance?","monster":"Theatre of Blood","description":"Kill Xarpus without anyone in the team using a ranged or magic weapon.","tier":"master","type":"Restriction"},
+  {"gameId":252,"name":"Morytania Only","monster":"Theatre of Blood","description":"Complete the Theatre of Blood without any member of the team equipping a non-barrows weapon (except Dawnbringer).","tier":"grandmaster","type":"Restriction"},
+  {"gameId":253,"name":"Back in My Day...","monster":"Theatre of Blood","description":"Complete the Theatre of Blood without any member of the team equipping a Scythe of Vitur.","tier":"master","type":"Restriction"},
+  {"gameId":254,"name":"Theatre (Duo) Speed-Runner","monster":"Theatre of Blood","description":"Complete the Theatre of Blood (Duo) in less than 26 minutes.","tier":"grandmaster","type":"Speed"},
+  {"gameId":255,"name":"Theatre (Trio) Speed-Chaser","monster":"Theatre of Blood","description":"Complete the Theatre of Blood (Trio) in less than 20 minutes.","tier":"master","type":"Speed"},
+  {"gameId":256,"name":"Theatre (Trio) Speed-Runner","monster":"Theatre of Blood","description":"Complete the Theatre of Blood (Trio) in less than 17 minutes and 30 seconds.","tier":"grandmaster","type":"Speed"},
+  {"gameId":257,"name":"Theatre (4-Scale) Speed-Chaser","monster":"Theatre of Blood","description":"Complete the Theatre of Blood (4-scale) in less than 17 minutes.","tier":"master","type":"Speed"},
+  {"gameId":258,"name":"Theatre (4-Scale) Speed-Runner","monster":"Theatre of Blood","description":"Complete the Theatre of Blood (4-scale) in less than 15 minutes.","tier":"grandmaster","type":"Speed"},
+  {"gameId":259,"name":"Theatre (5-Scale) Speed-Chaser","monster":"Theatre of Blood","description":"Complete the Theatre of Blood (5-scale) in less than 16 minutes.","tier":"master","type":"Speed"},
+  {"gameId":260,"name":"Theatre (5-Scale) Speed-Runner","monster":"Theatre of Blood","description":"Complete the Theatre of Blood (5-scale) in less than 14 minutes and 15 seconds.","tier":"grandmaster","type":"Speed"},
   {"gameId":268,"name":"Vorkath Veteran","monster":"Vorkath","description":"Kill Vorkath 50 times.","tier":"elite","type":"Kill Count"},
   {"gameId":269,"name":"Vorkath Master","monster":"Vorkath","description":"Kill Vorkath 100 times.","tier":"master","type":"Kill Count"},
   {"gameId":270,"name":"The Walk","monster":"Vorkath","description":"Hit Vorkath 12 times during the acid special without getting hit by his rapid fire or the acid pools.","tier":"master","type":"Mechanical"},
