@@ -55,6 +55,21 @@ function planPlayerAttack(attackInput, consumeGuaranteedMaximum, forceGuaranteed
   if (null === profile) {
     return null;
   }
+  // The encounter can lift a special attack's per-hit damage caps
+  // (playerSpecialHitsUncapped): each capped hit then rolls the player's
+  // full max hit instead of its fraction of it. The Leviathan does this for
+  // ranged hits inside the abyssal pathfinder's aura and on the weak spot.
+  const uncapSpecialHits =
+    attackInput.isSpecialAttack &&
+    profile.maximumFractions !== undefined &&
+    attackInput.encounterContext !== undefined &&
+    attackInput.encounterRules?.playerSpecialHitsUncapped?.(attackInput.encounterContext, {
+      style: attackInput.delivery.style,
+      target: attackInput.target,
+    }) === true;
+  const plannedProfile = uncapSpecialHits
+    ? { ...profile, maximumFractions: profile.maximumFractions.map(() => ({ numerator: 1, denominator: 1 })) }
+    : profile;
   const weaponId = attackInput.player.equipment.weapon;
   const soulreaper = attackInput.player.soulreaper;
   const meleeStrengthBonusPercent = attackInput.isSpecialAttack || !isSoulreaperAxe(weaponId) ? 0 : 6 * getSoulreaperStackCount(soulreaper);
@@ -72,7 +87,7 @@ function planPlayerAttack(attackInput, consumeGuaranteedMaximum, forceGuaranteed
     attackSpeedTicks: attackInput.attackSpeedTicks,
     delivery: attackInput.delivery,
     application: attackInput.application,
-    profile: profile,
+    profile: plannedProfile,
     manualCast: attackInput.manualCast,
     standardAccuracyMode: attackInput.standardAccuracyMode,
     ...getSpecialDefenceStyleOverride(attackInput),

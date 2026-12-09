@@ -1132,6 +1132,13 @@ class LeviathanEncounter {
         const share = this.rangedBoost(rules, style, target);
         return share === null ? 0 : Math.floor(maximum * share);
       },
+      // OBS ("Leviathan Bowfa guide", Zak Stacks OSRS, 31 Aug 2023, 4:04-4:09):
+      // two Webweaver Swarm specials inside the aura hit 23/17/13 and
+      // 27/25/27/0 with a ~31 max hit - far beyond Swarm's 40% per-hit cap
+      // (WIKI), and 23 cannot come from any flat multiplier of a 0-12 roll.
+      // Inside the aura (and on the weak spot, which the WIKI says the aura
+      // mimics), a special's capped hits roll the player's full max hit.
+      playerSpecialHitsUncapped: (rules, { style, target }) => this.rangedBoost(rules, style, target) !== null,
     };
   }
   rangedBoost(rules, style, target) {
