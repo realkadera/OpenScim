@@ -104,10 +104,14 @@ export const glyphProtectionTicks = 10;
 export const glyphRelightTicks = 96;
 // What taking a glyph costs, by the Chebyshev distance from the player to
 // Yama's footprint. OBS (solo and duo): fire deals 2 at 5 tiles or more, 6 at
-// 4, 9 at 3; shadow drains 2, 5 and 6 prayer. inferred: 12 and 8 at 2 or less
-// (never seen).
+// 4, 9 at 3; shadow drains 5 and 6 prayer at 4 and 3. OBS (43 duo kills of
+// December 2026, by the tile the tick before, 51 fire and 49 shadow glyphs):
+// fire 2 at 5 or more (32 of 32), 6 at 4 (3 of 3), 9 at 3 (15 of 15), 12 at 2
+// (once). Shadow at 5 or more drains 1: the prayer points fell by 1 in 24 of
+// 33 (by 2 in 8, with the prayers' own drain; a drain of 2 leaves no 1s);
+// at 3, by 6 or 7 in 10 of 12; at 2, by 8 and 9. inferred: 12 and 8 at 1.
 export const glyphFireDamage = (distance) => (distance >= 5 ? 2 : distance === 4 ? 6 : distance === 3 ? 9 : 12);
-export const glyphShadowDrain = (distance) => (distance >= 5 ? 2 : distance === 4 ? 5 : distance === 3 ? 6 : 8);
+export const glyphShadowDrain = (distance) => (distance >= 5 ? 1 : distance === 4 ? 5 : distance === 3 ? 6 : 8);
 export const otherElement = (element) => (element === "shadow" ? "fire" : "shadow");
 // WIKI: fire is his magic, shadow his ranged attack.
 export const styleOfElement = (element) => (element === "shadow" ? "range" : "magic");
