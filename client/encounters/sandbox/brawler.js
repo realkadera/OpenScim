@@ -424,6 +424,9 @@ export const brawlerNpcDefinition = defineNpc({
     // The cue of a new style of a rotation, the tick after the last attack of the old one.
     if (actor.state.switchClipAt !== undefined && context.tick >= actor.state.switchClipAt) {
       const clip = own.rotation?.switchClips?.[actor.state.rotationStyle];
+      // A form of its own for each style (Zulrah's: green ranged, red melee, blue magic).
+      const formOfStyle = own.rotation?.npcTypeIds?.[actor.state.rotationStyle];
+      if (formOfStyle !== undefined) actor.npcTypeId = formOfStyle;
       delete actor.state.switchClipAt;
       if (clip) {
         animate(actor, clip, context);
@@ -443,7 +446,7 @@ export const brawlerNpcDefinition = defineNpc({
     // An attack of `everyNth` comes on that attack of the count, and only then
     // (the javelin colossus's fifth); the others are drawn among the rest.
     const count = (actor.state.attackCount ?? 0) + 1;
-    const inReach = entry.attacks.filter((attack) => isNpcInAttackRange(actor, target, attack.range) && (attack.everyNth ? count % attack.everyNth === 0 : true));
+    const inReach = entry.attacks.filter((attack) => isNpcInAttackRange(actor, target, attack.range) && (attack.everyNth ? count % attack.everyNth === 0 : true) && (!attack.enragedOnly || actor.state.enraged));
     const due = inReach.find((attack) => attack.everyNth);
     let plain = inReach.filter((attack) => !attack.everyNth);
     // The blob's: of what reaches, a style the player's protection prayer

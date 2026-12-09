@@ -156,6 +156,7 @@ const spectating = { mode: "ffa", options: { ffaIncludesPlayer: false } };
     araxxor: [56, 20], maggot_king: [27, 34], corrupted_hunllef: [52, 52],
     alchemical_hydra: [13, 18], phosanis_nightmare: [29, 27],
     scurrius: [33, 12], general_graardor: [53, 44], mad_angel: [33, 35], vorkath: [30, 26],
+    zulrah: [24, 61], archive_guardian: [28, 20], ezekiel: [27, 27],
   };
   for (const arena of sandboxArenas.filter((candidate) => candidate.hostKind)) {
     const arenaKind = sandboxVariantKind(arena.id);
@@ -359,7 +360,8 @@ await prepareArena(kind);
   assert.equal(engine.encounter.winner, "2", "the monsters' team wins");
 }
 
-// The newer hosts (Scurrius, General Graardor, the Mad Angel, Vorkath): each
+// The newer hosts (Scurrius, General Graardor, the Mad Angel, Vorkath, Zulrah,
+// the Archive Guardian, Ezekiel): each
 // hurts the player in "versus", and in a free-for-all hurts the monsters, is
 // hurt by them and is beaten by a strong enough team of them.
 {
@@ -370,6 +372,9 @@ await prepareArena(kind);
     general_graardor: [[53, 44], [55, 52], [60, 44]],
     mad_angel: [[33, 35], [38, 42], [33, 43]],
     vorkath: [[30, 26], [37, 26], [26, 38]],
+    zulrah: [[24, 61], [31, 61], [33, 62]],
+    archive_guardian: [[28, 20], [24, 18], [36, 18]],
+    ezekiel: [[27, 27], [34, 34], [27, 35]],
   };
   for (const [arena, [melee, far, third]] of Object.entries(sides)) {
     const arenaKind = sandboxVariantKind(arena);
@@ -415,7 +420,9 @@ await prepareArena(kind);
 }
 
 // The newer bosses from the catalog: the Mad Angel smites every fourth attack
-// (from afar too), Vorkath never moves, her spawn walks up and explodes.
+// (from afar too), Vorkath never moves, her spawn walks up and explodes. In
+// the Colosseum again, after the hosts' arenas above.
+await prepareArena(kind);
 {
   const clips = [];
   const { npcs } = run({ ...spectating, npcs: [
@@ -426,6 +433,41 @@ await prepareArena(kind);
   assert.ok(clips.some((clip) => clip.actorId === "angel" && clip.clipId === "smite"), "the Mad Angel smites");
   assert.deepEqual(npcs().find((npc) => npc.id === "vork").position, [36, 30], "Vorkath never moves");
   assert.ok(clips.some((clip) => clip.actorId === "spawn" && clip.clipId === "explode"), "the spawn explodes beside its target");
+}
+
+// The bosses of the latest fights from the catalog: Zulrah never moves, dives
+// from one form to the next (green, red, blue) and lays snakelings; the
+// Archive Guardian fires its Hyper Beam only once enraged; Ezekiel walks.
+{
+  const clips = [];
+  const forms = new Set();
+  const { npcs } = run({ ...spectating, npcs: [
+    { id: "zul", npc: "zulrah", position: [20, 30], team: "1", hp: 9000 },
+    { id: "guard", npc: "archive_guardian", position: [34, 28], team: "2", hp: 9000 },
+    { id: "zek", npc: "ezekiel", position: [28, 40], team: "3", hp: 9000 },
+  ] }, 160, { each: (engine) => {
+    forms.add(engine.worldState.getNpc("zul").npcTypeId);
+    for (const event of engine.getLastTickEvents()) if (event.type === "inferno_visual") for (const a of event.animations ?? []) clips.push(a);
+  } });
+  assert.deepEqual(npcs().find((npc) => npc.id === "zul").position, [20, 30], "Zulrah never moves");
+  assert.ok(forms.has(2042) && forms.has(2043), "she dives from her green form to her red");
+  assert.ok(npcs().some((npc) => npc.id.startsWith("snakeling_")), "her snakelings come");
+  assert.ok(!clips.some((clip) => clip.actorId === "guard" && clip.clipId === "beam"), "the Guardian fires no beam before its enrage");
+  const walk = run({ ...spectating, npcs: [
+    { id: "zek", npc: "ezekiel", position: [20, 30], team: "1", hp: 9000 },
+    { id: "jag", npc: "colosseum.jaguar", position: [40, 32], team: "2", hp: 9000 },
+  ] }, 20);
+  assert.notDeepEqual(walk.npcs().find((npc) => npc.id === "zek").position, [20, 30], "Ezekiel walks to a target out of his reach");
+  const enraged = [];
+  run({ ...spectating, npcs: [
+    { id: "guard", npc: "archive_guardian", position: [20, 30], team: "1", hp: 9000 },
+    { id: "jag", npc: "colosseum.jaguar", position: [27, 31], team: "2", hp: 99000, maxHit: 1, levels: { attack: 999 } },
+  ] }, 60, { each: (engine) => {
+    const guard = engine.worldState.getNpc("guard");
+    if (engine.currentTick === 2) guard.vitals = { ...guard.vitals, hp: 400 };
+    for (const event of engine.getLastTickEvents()) if (event.type === "inferno_visual") for (const a of event.animations ?? []) if (a.actorId === "guard") enraged.push(a.clipId);
+  } });
+  assert.ok(enraged.includes("beam"), "enraged below a third, it fires its Hyper Beam");
 }
 
 // Where the player starts, in every arena, with and without its boss: on a
@@ -458,5 +500,5 @@ await prepareArena(kind);
   }
 }
 
-console.log("sandbox mechanics: Jad's and Zuk's healers, the healers first (larvae too, the host's too), the blob, the mager, the meleer, Vardorvis' heal, every host's boss in a free-for-all, the bosses placed as monsters, the Hydra's forms, the walk round the room, Phosani's dream fought by monsters, the newer hosts and bosses (Scurrius, General Graardor, the Mad Angel, Vorkath), the player's start in every arena");
+console.log("sandbox mechanics: Jad's and Zuk's healers, the healers first (larvae too, the host's too), the blob, the mager, the meleer, Vardorvis' heal, every host's boss in a free-for-all, the bosses placed as monsters, the Hydra's forms, the walk round the room, Phosani's dream fought by monsters, the newer hosts and bosses (Scurrius, General Graardor, the Mad Angel, Vorkath, Zulrah, the Archive Guardian, Ezekiel), the player's start in every arena");
 process.exit(0);

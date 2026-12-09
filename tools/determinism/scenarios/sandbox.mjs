@@ -63,6 +63,9 @@ const hostedArenas = [
   { arena: "general_graardor", npcs: [{ id: "nib", npc: "inferno.nibbler", position: [53, 45] }, { id: "jaguar", npc: "colosseum.jaguar", position: [55, 52] }] },
   { arena: "mad_angel", npcs: [{ id: "nib", npc: "inferno.nibbler", position: [34, 37] }, { id: "jaguar", npc: "colosseum.jaguar", position: [38, 42] }] },
   { arena: "vorkath", npcs: [{ id: "nib", npc: "inferno.nibbler", position: [30, 28] }, { id: "jaguar", npc: "colosseum.jaguar", position: [37, 27] }] },
+  { arena: "zulrah", npcs: [{ id: "nib", npc: "inferno.nibbler", position: [23, 61] }, { id: "archer", npc: "warband.archer", position: [32, 61] }] },
+  { arena: "archive_guardian", npcs: [{ id: "nib", npc: "inferno.nibbler", position: [27, 20] }, { id: "jaguar", npc: "colosseum.jaguar", position: [35, 20] }] },
+  { arena: "ezekiel", npcs: [{ id: "nib", npc: "inferno.nibbler", position: [28, 28] }, { id: "jaguar", npc: "colosseum.jaguar", position: [33, 34] }] },
 ];
 // The arenas whose floor is not the map's as it is (arenas.js: Duke's ice,
 // the Leviathan's bridge, the Corrupted Hunllef's room, the open arena), without their boss:

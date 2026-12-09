@@ -300,6 +300,35 @@ export const sandboxExamples = [
     npc("graardor", "general_graardor", 22, 38, team("2")),
   ], boss()),
 
+  // --- Zulrah's shrine: Zulrah with all her mechanics ---------------------------------------
+  example("serpents-brood", { name: "Serpent's Brood", description: "Zulrah with her four rotations, clouds and venom, and two snakelings already on the shore. Kill them between her forms or her slams pin you in the clouds." }, "zulrah", "versus", mageGear, [
+    npc("snakeling-west", "zulrah.snakeling_melee", 22, 62),
+    npc("snakeling-east", "zulrah.snakeling_magic", 33, 62),
+  ], boss()),
+  example("shrine-brawl", { name: "Shrine Brawl", description: "Zulrah (her team) against a Fremennik archer and seer (2) and you on her narrow shore: only what reaches her in the water can hurt her." }, "zulrah", "ffa", rangedGear, [
+    npc("archer", "warband.archer", 24, 61, team("2")),
+    npc("seer", "warband.seer", 32, 61, team("2")),
+  ], boss()),
+
+  // --- The Archive Guardian's chamber: the Guardian with all its mechanics --------------------
+  example("archive-siege", { name: "Archive Siege", description: "The Archive Guardian with its shield, vines, mushrooms, batteries and Hyper Beam, and two Fremennik archers in the aisle behind you." }, "archive_guardian", "versus", mageGear, [
+    npc("archer-west", "warband.archer", 24, 18),
+    npc("archer-east", "warband.archer", 36, 18),
+  ], boss()),
+  example("fractured-rivals", { name: "Fractured Rivals", description: "The Archive Guardian (its team) against Ezekiel (2), brought down from his hall, and against you. Two bosses of the raid, one room." }, "archive_guardian", "ffa", rangedGear, [
+    npc("ezekiel", "ezekiel", 26, 15, team("2")),
+  ], boss()),
+
+  // --- Ezekiel's hall: Ezekiel with all his mechanics -----------------------------------------
+  example("divine-judgement", { name: "Divine Judgement", description: "Ezekiel with his cleaves, the Star Explosion, the Animated Swords and his last phase's lightning, and two Fremennik archers in the corners of the platform." }, "ezekiel", "versus", meleeGear, [
+    npc("archer-south-west", "warband.archer", 27, 27),
+    npc("archer-north-west", "warband.archer", 27, 35),
+  ], boss()),
+  example("blades-of-the-archive", { name: "Blades of the Archive", description: "Ezekiel (his team) against two jaguar warriors (2) and you on his platform. Stand where his swords do not fly." }, "ezekiel", "ffa", meleeGear, [
+    npc("jaguar-south-west", "colosseum.jaguar", 27, 27, team("2")),
+    npc("jaguar-north-east", "colosseum.jaguar", 33, 34, team("2")),
+  ], boss()),
+
   // --- Open arena: Phosani's Nightmare from the catalog -----------------------------------
   example("open-season", { name: "Open Season", description: "Phosani's Nightmare walking at you across the open floor, two manticores on the flanks and a javelin colossus behind. Nowhere to hide but behind the boulders." }, "open", "versus", mageGear, [
     npc("nightmare", "phosanis_nightmare", 29, 40),

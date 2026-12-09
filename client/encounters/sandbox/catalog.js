@@ -32,7 +32,8 @@
 //                 sol-heredit/sandbox.js; brawler.js starts it and
 //                 encounter.js lands it)
 //                 `everyNth` makes an attack come on that attack of the count
-//                 and only then (the javelin colossus's high throw)
+//                 and only then (the javelin colossus's high throw);
+//                 `enragedOnly` only once it is enraged (the Archive Guardian's beam)
 //   heal          { belowFraction, range, clip, graphic }: out of reach of
 //                 its target it heals one of its side (the minotaur)
 //   immobile      true: never moves (TzKal-Zuk, the Leviathan, Duke Sucellus, Zebak)
@@ -46,8 +47,11 @@
 //                 and a form of its own (Araxxor, Zebak, Duke Sucellus)
 //   companion     { name, npcTypeId, idleSeqId, deathSeqId, clips }: a second
 //                 body drawn with it, playing its clips (Zebak's tail; sandbox/bodies.js)
-//   rotation      { every, styles, switchClips? }: `every` attacks of one
+//   rotation      { every, styles, switchClips?, npcTypeIds? }: `every` attacks of one
 //                 style, then of the next, with a cue (the Corrupted Hunllef)
+//                 and a form of its own for each style (Zulrah's)
+//   formulaStats, hitpoints   its stats and hitpoints where the monster table
+//                 has none (Ezekiel, the Archive Guardian: their fights' own)
 //   protects      { forms, switchAfter }: prays against one style, a form of
 //                 its own showing which, until `switchAfter` hits of another
 //                 style (the Corrupted Hunllef)
@@ -92,6 +96,9 @@ import { zebakSandboxEntries } from "../tombs-of-amascut/sandbox.js";
 import { maggotKingSandboxEntries } from "../maggot-king/sandbox.js";
 import { corruptedHunllefSandboxEntries } from "../corrupted-hunllef/sandbox.js";
 import { alchemicalHydraSandboxEntries } from "../alchemical-hydra/sandbox.js";
+import { zulrahSandboxEntries } from "../zulrah/sandbox.js";
+import { archiveGuardianSandboxEntries } from "../archive-guardian/sandbox.js";
+import { ezekielSandboxEntries } from "../ezekiel/sandbox.js";
 import { phosanisNightmareSandboxEntries } from "../phosanis-nightmare/sandbox.js";
 
 export const curatedNpcCatalog = [
@@ -112,6 +119,9 @@ export const curatedNpcCatalog = [
   ...maggotKingSandboxEntries,
   ...corruptedHunllefSandboxEntries,
   ...alchemicalHydraSandboxEntries,
+  ...zulrahSandboxEntries,
+  ...archiveGuardianSandboxEntries,
+  ...ezekielSandboxEntries,
   ...phosanisNightmareSandboxEntries,
 ];
 
@@ -146,14 +156,11 @@ export const sandboxCatalogExclusions = {
   9468: "a parasite of Phosani's Nightmare: it bursts out of a player she infected, and heals her shield or drains her totems",
   9469: "a weakened parasite of Phosani's Nightmare: as above",
   9470: "a sleepwalker of Phosani's Nightmare: it has no attack, and walks to her to power her blast",
+  2043: "Zulrah's magma form: a form of the catalog's Zulrah (zulrah), which takes it for her melee",
+  2044: "Zulrah's tanzanite form: a form of the catalog's Zulrah, which takes it for her magic",
   12167: "Duke Sucellus asleep: only drawn until he wakes, and has no attack",
   12825: "the healing totem of a Colosseum modifier: it heals and never moves",
   14709: "the Doom of Mokhaiotl burrowed: the Doom himself under the floor, between his shield and his surfacing",
-  2042: "Zulrah, serpentine: she rises from the shrine's waters and stays in place: she is fought in her own shrine",
-  2043: "Zulrah, magma: as above",
-  2044: "Zulrah, tanzanite: as above",
-  2045: "the snakeling (melee) has no walk of its own in the sandbox: it hatches from Zulrah's eggs",
-  2046: "the snakeling (magic): as above",
 };
 
 export const sandboxNpcCatalog = curatedNpcCatalog;

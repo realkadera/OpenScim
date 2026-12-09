@@ -56,6 +56,10 @@ import { playerStart as madAngelPlayerStart } from "../mad-angel/ids.js";
 import { vorkathMapSquare } from "../vorkath/encounter.js";
 import { playerStart as vorkathPlayerStart } from "../vorkath/ids.js";
 
+import { zulrahMapSquare, zulrahMapSquareOffsets } from "../zulrah/encounter.js";
+import { mapSquare as archiveGuardianMapSquare, playerStart as archiveGuardianPlayerStart } from "../archive-guardian/ids.js";
+import { mapSquare as ezekielMapSquare, playerStart as ezekielPlayerStart } from "../ezekiel/ids.js";
+
 export const sandboxKind = "sandbox";
 export const sandboxVariantKind = (arenaId) => (arenaId === sandboxArenas[0].id ? sandboxKind : `${sandboxKind}_${arenaId}`);
 
@@ -269,6 +273,43 @@ export const sandboxArenas = [
     collision: { mode: "auto", seed: [...vorkathPlayerStart] }, // as vorkath/encounter.js seeds it
     locRender: { bounds: null, levels: [0, 1] },
     camera: { yaw: 0, pitch: -40, zoom: 420 }, // vorkath/presentation.js (defaultCamera)
+  },
+  {
+    id: "zulrah",
+    hostKind: "zulrah",
+    name: "Zulrah's shrine",
+    mapSquare: zulrahMapSquare,
+    mapSquareOffsets: zulrahMapSquareOffsets,
+    playerStart: [28, 60], // zulrah/encounter.js (playerStart: the south of the shrine)
+    collision: { mode: "auto", seed: [28, 60] }, // as zulrah/encounter.js seeds it
+    // zulrah/encounter.js: its rule for the player's hits (a hit over 50 rolled again to 45 to 50) holds for the monsters' too.
+    hostRulesForMonsters: true,
+    locRender: { bounds: null, levels: [0, 1] }, // zulrah/presentation.js
+    camera: { yaw: 180, pitch: -45, zoom: 420 }, // zulrah/presentation.js (defaultCamera)
+  },
+  {
+    id: "archive_guardian",
+    hostKind: "archive_guardian",
+    name: "The Archive Guardian's chamber",
+    mapSquare: archiveGuardianMapSquare,
+    playerStart: [...archiveGuardianPlayerStart], // archive-guardian/ids.js
+    collision: { mode: "auto", seed: [...archiveGuardianPlayerStart] }, // as archive-guardian/encounter.js seeds it
+    // archive-guardian/encounter.js (playerDamage): flying, its shield takes a monster's hit as the player's; grounded, its hitpoints.
+    hostRulesForMonsters: true,
+    locRender: { bounds: null, levels: [0, 1] },
+    camera: { yaw: 0, pitch: -40, zoom: 300 }, // archive-guardian/presentation.js (defaultCamera)
+  },
+  {
+    id: "ezekiel",
+    hostKind: "ezekiel",
+    name: "Ezekiel's hall",
+    mapSquare: ezekielMapSquare,
+    playerStart: [...ezekielPlayerStart], // ezekiel/ids.js
+    collision: { mode: "auto", seed: [...ezekielPlayerStart] }, // as ezekiel/encounter.js seeds it
+    // ezekiel/encounter.js: magic takes less from him, and an Animated Sword is charged, not killed, by a monster's hit too.
+    hostRulesForMonsters: true,
+    locRender: { bounds: null, levels: [0, 1] },
+    camera: { yaw: 90, pitch: -40, zoom: 250 }, // ezekiel/presentation.js (defaultCamera)
   },
   {
     id: "open",

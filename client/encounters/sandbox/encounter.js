@@ -90,6 +90,15 @@ function statsOf(npcTypeId, version, levels) {
   if (levels) stats.levels = { ...stats.levels, ...levels };
   return stats;
 }
+// An entry's stats and hitpoints: its own where the table has none (catalog.js,
+// formulaStats and hitpoints: Ezekiel, the Archive Guardian), else the table's.
+function entryStats(entry, levels) {
+  if (!entry.formulaStats) return statsOf(entry.npcTypeId, entry.statsVersion, levels);
+  const stats = structuredClone(entry.formulaStats);
+  if (levels) stats.levels = { ...stats.levels, ...levels };
+  return stats;
+}
+const entryHitpoints = (entry) => entry.hitpoints ?? getMonsterHitpoints(entry.npcTypeId);
 
 // The host's hooks the engine calls only if they are there: the sandbox has
 // each exactly when its host has it. Those that name an NPC skip the
@@ -312,8 +321,8 @@ export class SandboxEncounter {
   createNpcActor(npc, startTick = this.countdownUntil, extra = {}) {
     const entry = getSandboxNpcEntry(npc.npc);
     // A set of its stats of its own when the table has several (the Maggot King's "Far").
-    const formulaStats = statsOf(entry.npcTypeId, entry.statsVersion, npc.levels);
-    const hitpoints = npc.hp ?? getMonsterHitpoints(entry.npcTypeId);
+    const formulaStats = entryStats(entry, npc.levels);
+    const hitpoints = npc.hp ?? entryHitpoints(entry);
     const attackSpeed = npc.attackSpeed ?? entry.attackSpeed;
     // A prayer of its own (the Corrupted Hunllef's): one of the three at
     // random, the form that shows it, its overhead.
@@ -700,7 +709,7 @@ export class SandboxEncounter {
   revive(corpse, spot, context, firstAction) {
     this.corpses = this.corpses.filter((other) => other !== corpse);
     const entry = getSandboxNpcEntry(corpse.npc);
-    const maxHp = getMonsterHitpoints(entry.npcTypeId);
+    const maxHp = entryHitpoints(entry);
     this.spawnOwn(corpse.npc, spot, corpse.team, context, {
       hp: Math.floor(maxHp / 2) + 1,
       firstAction,
