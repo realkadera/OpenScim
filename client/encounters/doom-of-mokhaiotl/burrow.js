@@ -14,7 +14,7 @@
 //   eyes come at t8 and t22 at delve 5; t8, t23 and t36 deeper (t24, t37 at
 //   delve 6).
 // - 3 ticks after the eye he zooms there, 4 tiles a tick (6 at delve 7, 8 at
-//   8), breaking every rock under him (2699) and trampling a player in the
+//   8), breaking rocks under him (2699) and trampling a player in the
 //   way (wiki: 10, 20, 30, 40 at delves 5-8); one left under him is pushed
 //   out.
 // - from delve 6 he throws an orb as he sets off, and one more 2 ticks later
@@ -196,9 +196,12 @@ export class Burrow {
     }
     if (key(at) === key(zoom.to)) zoom.arrivedAt = context.tick;
     const player = context.world.getPlayer();
+    // Rockblock (Discord report, youtu.be/nvQm6yexlMw?t=687): the rock on
+    // the eye takes the slam. Spare it even as his leading edge crosses it.
+    const slamRock = this.doom.rules.carSlams ? key(centreOf(zoom.to)) : null;
     const crumbled = [];
     for (const corner of path) {
-      for (const tile of this.doom.rocks.standing) if (covers(corner, tile.split(",").map(Number))) crumbled.push(tile);
+      for (const tile of this.doom.rocks.standing) if (tile !== slamRock && covers(corner, tile.split(",").map(Number))) crumbled.push(tile);
       if (!zoom.trampled && covers(corner, player.position)) {
         zoom.trampled = true;
         this.doom.pendingDamages.push({ baseDamage: this.doom.rules.trampleDamage, attackType: "typeless", source: "Doom of Mokhaiotl", playerPosition: [...player.position] });

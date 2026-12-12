@@ -1,9 +1,10 @@
-// Five rules of the Doom of Mokhaiotl's room from a tester's report, each on
+// Six rules of the Doom of Mokhaiotl's room from a tester's report, each on
 // the encounter alone with a small stand-in for the engine's context:
 // - delve 8: the second rock never marks a tile of the first's, even with the player on one;
 // - a demonbane (or Eye of Ayak) hit takes 2 from a larva, so a giant takes two;
 // - every hit on volatile earth lands, for at least 1;
 // - a rock the car slam breaks still shelters the rocks behind it from that slam;
+// - a rock on the eye tile blocks the car slam after a zoom;
 // - no melee charge while the volatile earth is up.
 import assert from "node:assert/strict";
 import { installHooks } from "../tools/determinism/node-hooks.mjs";
@@ -109,6 +110,36 @@ assert.ok(steppedOn > 150, "most seeds put the player on a first shadow");
   assert.equal(npcs.get("doom").npcTypeId, 14709, "he is burrowed");
   doom.burrow.slam(context);
   assert.deepEqual([doom.rocks.has(front), doom.rocks.has(behind), doom.rocks.has(open)], [false, true, false]);
+}
+
+// A rock on the eye tile survives the approach, even when the edge of
+// Doom's footprint reaches it a tick before his centre (Discord, 11:27).
+for (const delve of [6, 7, 8]) {
+  const { doom, context, player, npcs } = room(delve, 11);
+  const boss = npcs.get("doom");
+  doom.burrow.start(context);
+  doom.burrow.burrow(context);
+  const target = [31, 28];
+  const adjacent = [32, 28];
+  const outside = [37, 28];
+  for (const tile of [target, adjacent, outside]) doom.rocks.place(tile);
+  player.position = [31, 32];
+  doom.burrow.eye(context);
+  player.position = [25, 28]; // step clear of the charge
+  const zoom = doom.burrow.active.zoom;
+  for (context.tick = zoom.setsOff; zoom.arrivedAt === null; context.tick++) {
+    const [move] = doom.burrow.move(boss, context);
+    boss.position = move.path.at(-1);
+  }
+  assert.deepEqual(boss.position, [29, 26]);
+  assert.ok(doom.rocks.has(target), "the rock at the destination centre survives the zoom");
+  assert.ok(!doom.rocks.has(adjacent), "the adjacent rock still crumbles");
+  doom.burrow.slam(context);
+  assert.ok(!doom.rocks.has(target), "the slam consumes the centre rock");
+  assert.ok(doom.rocks.has(outside), "the blocked slam spares other rocks");
+  assert.deepEqual(doom.pendingDamages, [], "the blocked slam misses the player");
+  doom.burrow.slam(context);
+  assert.equal(doom.pendingDamages[0]?.source, "Car slam", "the next slam is unblocked");
 }
 
 // No melee charge while the volatile earth is up: from delve 5 a rock throw
