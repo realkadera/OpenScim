@@ -1,0 +1,91 @@
+// The Great Olm loads on its route and is drawn from the trimmed cache (its
+// chamber's map square and those around it, its parts' locs and their
+// sequences): the head and claws are drawn as the game's locs in the wall,
+// acid as acid pools and the flame wall as flames; it dies into the victory
+// screen. The mechanics are tested without a browser (test-great-olm-rules.mjs)
+// and digested by the harness (tools/determinism/scenarios/great-olm.mjs).
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+import { browserOptions } from "../tools/browser.mjs";
+
+const origin = process.env.TEST_ORIGIN;
+const browser = await chromium.launch(browserOptions);
+
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.stack));
+  // A model, an animation or a map square missing from the trimmed cache is logged, not thrown.
+  page.on("console", (message) => message.text().includes("Empty container") && errors.push(message.text()));
+  for (const [path, marker, probe] of [
+    ["**/engine/SimulationEngine.js*", "this.encounter = options.encounter;", "if (options.encounter.kind === 'great_olm') window.engine = this;"],
+    ["**/encounters/shared/buildScene.js*", "const scene = new Scene();", "window.scene = scene;"],
+  ]) {
+    await page.route(path, async (route) => {
+      const response = await route.fetch();
+      const body = await response.text();
+      assert.ok(body.includes(marker));
+      await route.fulfill({ response, body: body.replace(marker, marker + probe) });
+    });
+  }
+
+  await page.goto(origin + "/great-olm/");
+  await page.waitForFunction(() => window.engine && window.scene, null, { timeout: 60000 });
+  await page.locator(".loading-screen").waitFor({ state: "hidden", timeout: 60000 });
+  assert.equal(new URL(page.url()).pathname, "/great-olm/");
+
+  // The guide's first setup (loadouts.js): the Twisted bow with dragon arrows.
+  const setup = await page.evaluate(() => ({ weapon: engine.player().equipment.weapon, ammo: engine.player().combatSupplies.equippedAmmo.id }));
+  assert.deepEqual(setup, { weapon: 20997, ammo: 11212 });
+
+  // Risen, its parts are the game's locs in one wall; acid and the flame wall are drawn where they lie.
+  const drawn = await page.evaluate(() => {
+    engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: true });
+    const draw = () => {
+      const encounter = engine.getEncounterSnapshot();
+      return scene.sceneObjectController.update({ state: { encounter, tick: engine.worldState.tick }, interpolatedTick: engine.worldState.tick });
+    };
+    const locsOf = (objects) => [...new Set(objects.map((object) => object.data.locId))].sort((a, b) => a - b);
+    // The player passes the barrier (a click on it) and walks in; it rises 7 ticks after, its parts up 7 ticks later.
+    for (let tick = 0; tick < 28; tick++) engine.advanceTick(engine.player().position[1] < 34 ? [32, 33] : [31, 43]);
+    const risen = locsOf(draw());
+    engine.injectAction({ type: "encounterCommand", command: { encounter: "great_olm", type: "power", power: "acidSpray" } });
+    let pools = null;
+    let flames = null;
+    for (let tick = 0; tick < 40 && (pools === null || flames === null); tick++) {
+      if (tick === 8) engine.injectAction({ type: "encounterCommand", command: { encounter: "great_olm", type: "power", power: "flameWall" } });
+      engine.advanceTick([...engine.player().position]);
+      const state = engine.getEncounterSnapshot().state;
+      const objects = draw();
+      if (pools === null && state.pools.length > 0) pools = { pools: state.pools.length, drawn: objects.filter((object) => object.data.locId === 30032).length };
+      if (flames === null && state.wall && engine.worldState.tick >= state.wall.flamesAt) flames = objects.filter((object) => object.data.locId === 26209).length;
+    }
+    return { risen, pools, flames };
+  });
+  assert.deepEqual(drawn.risen, [29879, 29881, 29882, 29884, 29885, 29887, 29888], "the barrier, the head and claws in one wall, the other wall's three sockets");
+  assert.ok(drawn.pools && drawn.pools.drawn === drawn.pools.pools, JSON.stringify(drawn.pools));
+  assert.equal(drawn.flames, 20, "two walls of 10 flames");
+
+  // A raid's death is not the end: the player stands up outside the barrier and the application shows no death screen.
+  const death = await page.evaluate(() => {
+    engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: false });
+    engine.player().vitals.hp = 1;
+    for (let tick = 0; tick < 60; tick++) {
+      engine.advanceTick([...engine.player().position]);
+      const respawned = engine.getLastTickEvents().find((event) => event.type === "player_respawned");
+      if (respawned) return { at: respawned.position, alive: engine.player().alive, hp: engine.player().vitals.hp };
+    }
+    return null;
+  });
+  assert.deepEqual(death, { at: [32, 23], alive: true, hp: 99 });
+  await page.waitForTimeout(2000);
+  assert.ok(!(await page.evaluate(() => document.body.innerText.includes("YOU DIED"))), "no death screen");
+
+  // Killed; the application's own loop ends the fight.
+  await page.evaluate(() => engine.setBossHp(0));
+  await page.waitForFunction(() => engine.getEncounterOutcome().phase === "victory" && document.body.innerText.includes("THE GREAT OLM COLLAPSES"), null, { timeout: 120000 });
+  assert.deepEqual(errors, []);
+  console.log("The Great Olm loaded on /great-olm/, drew its parts in the wall, acid and the flame wall, and was won");
+} finally {
+  await browser.close();
+}
