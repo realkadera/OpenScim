@@ -10,6 +10,10 @@ var NO_ATTACK_RESOURCES = {
 function isAmmoUsableWithWeapon(weaponId, ammo) {
   return ammo !== null && isAmmoCompatibleWithWeapon(weaponId, ammo.id);
 }
+// A weapon that fires ammunition and has none it can fire: none at all, or only ammunition of another kind.
+function ammoRefusalReason(supplies) {
+  return supplies.equippedAmmo || supplies.quiverAmmo ? "wrong-ammo" : "no-ammo";
+}
 function resolveAttackResources(attackSetup) {
   const activeSpell = "activeSpell" in attackSetup ? attackSetup.activeSpell : attackSetup.supplies.selectedSpell;
   const spellId = attackSetup.manualCastSpell ?? ("magic" === attackSetup.formulaStyle ? activeSpell : null);
@@ -26,28 +30,37 @@ function resolveAttackResources(attackSetup) {
     // A spell is cast from the book the player is on (WIKI: Spellbook): one of another book cannot be.
     const spellbook = attackSetup.supplies.spellbook;
     const spellOfAnotherBook = spellbook !== undefined && getSpellDefinition(spellId)?.spellbook !== spellbook;
-    if (
-      !spellOfAnotherBook &&
-      checkSpellRequirements(spellId, {
-        equipment: attackSetup.equipment,
-        inventory: attackSetup.inventory,
-        runePouch: attackSetup.supplies.runePouch,
-        ...(undefined === attackSetup.magicLevel
-          ? {}
-          : {
-              magicLevel: attackSetup.magicLevel,
-            }),
-      }).ok
-    ) {
+    if (spellOfAnotherBook) {
+      return {
+        kind: "unavailable",
+        source: "none",
+        reason: "spell-other-book",
+        spellId: spellId,
+      };
+    }
+    const requirements = checkSpellRequirements(spellId, {
+      equipment: attackSetup.equipment,
+      inventory: attackSetup.inventory,
+      runePouch: attackSetup.supplies.runePouch,
+      ...(undefined === attackSetup.magicLevel
+        ? {}
+        : {
+            magicLevel: attackSetup.magicLevel,
+          }),
+    });
+    if (requirements.ok) {
       return {
         kind: "spell",
         source: "none",
         spellId: spellId,
       };
     } else {
+      // Why it cannot be cast ("missing-runes", "missing-level" or "unknown-spell"), for the game message (launch.js).
       return {
         kind: "unavailable",
         source: "none",
+        reason: requirements.reason,
+        spellId: spellId,
       };
     }
   }
@@ -64,6 +77,7 @@ function resolveAttackResources(attackSetup) {
         return {
           kind: "unavailable",
           source: "none",
+          reason: ammoRefusalReason(attackSetup.supplies),
         };
       }
     case 12926: // Toxic blowpipe
@@ -93,6 +107,7 @@ function resolveAttackResources(attackSetup) {
         return {
           kind: "unavailable",
           source: "none",
+          reason: ammoRefusalReason(attackSetup.supplies),
         };
       } else {
         return NO_ATTACK_RESOURCES;

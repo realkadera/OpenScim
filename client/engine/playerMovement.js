@@ -1,17 +1,11 @@
 import { getArenaCollisionMap, getArenaWalkableTiles, isArenaTileWalkable } from "./arena.js";
 import { isInAttackRangeWithCollision, isPointInsideFootprint } from "./attackRange.js";
 import { CollisionFlag } from "./collision.js";
-var pathfindNeighborOffsets = [
-  [-1, 0],
-  [1, 0],
-  [0, -1],
-  [0, 1],
-  [-1, -1],
-  [1, -1],
-  [-1, 1],
-  [1, 1],
-];
-// One per entry of pathfindNeighborOffsets: what the search writes on a tile
+// The eight neighbours of a tile, in the order the search tries them: west,
+// east, south, north, then the four diagonals.
+var pathfindNeighborDx = new Int8Array([-1, 1, 0, 0, -1, 1, -1, 1]);
+var pathfindNeighborDy = new Int8Array([0, 0, -1, 1, -1, -1, 1, 1]);
+// One per neighbour: what the search writes on a tile
 // it enters, so that reconstructBfsPath can walk back. The bits say where
 // the step came from: 1 from the north, 2 from the east, 4 from the south, 8
 // from the west. 99 marks the tile the search started on; 0 is a tile it
@@ -25,13 +19,27 @@ var diagonalBlockFlagSets = [
   [CollisionFlag.BLOCK_NORTH_EAST, CollisionFlag.BLOCK_EAST, CollisionFlag.BLOCK_NORTH],
 ];
 var PATHFIND_UNVISITED_COST = 99999999;
+// The search's window of tiles around its start, and what it writes there.
+// One set for every search: a search of the whole window fills 16,384 tiles,
+// and one runs on every tick the player walks, so the grids are flat typed
+// arrays kept between calls and cleared at the start of each (a tile is at
+// gridX * PATHFIND_GRID_SIZE + gridY). No search starts while another runs,
+// and nothing but the returned path, a new array, leaves one.
+var PATHFIND_GRID_SIZE = 128;
+var PATHFIND_GRID_TILES = PATHFIND_GRID_SIZE * PATHFIND_GRID_SIZE;
+var pathfindCostGrid = new Int32Array(PATHFIND_GRID_TILES);
+var pathfindBacktrackGrid = new Uint8Array(PATHFIND_GRID_TILES);
+// A tile enters the queue once at most, so it never holds more than the
+// window has tiles.
+var pathfindQueueX = new Int32Array(PATHFIND_GRID_TILES);
+var pathfindQueueY = new Int32Array(PATHFIND_GRID_TILES);
 function reconstructBfsPath(backtrackGrid, gridOriginX, gridOriginY, startX, startY, endX, endY) {
   const path = [];
   let x = endX;
   let y = endY;
   while (x !== startX || y !== startY) {
     path.push([x, y]);
-    const backtrackFlag = backtrackGrid[x - gridOriginX][y - gridOriginY];
+    const backtrackFlag = backtrackGrid[(x - gridOriginX) * PATHFIND_GRID_SIZE + (y - gridOriginY)];
     if (0 === backtrackFlag || backtrackFlag === 99) {
       break;
     }
@@ -48,17 +56,6 @@ function reconstructBfsPath(backtrackGrid, gridOriginX, gridOriginY, startX, sta
   }
   path.reverse();
   return path;
-}
-function nextPowerOfTwoAtLeast16(minimumSize) {
-  let roundedSize = Math.max(16, minimumSize);
-  roundedSize--;
-  roundedSize |= roundedSize >> 1;
-  roundedSize |= roundedSize >> 2;
-  roundedSize |= roundedSize >> 4;
-  roundedSize |= roundedSize >> 8;
-  roundedSize |= roundedSize >> 16;
-  roundedSize++;
-  return roundedSize;
 }
 function takeStepsAlongPath(fromTile, path, isRunning, npcBounds) {
   if (path.length === 0) {
@@ -93,21 +90,18 @@ function findBfsPathToTile(fromTile, targetTile) {
   if (startX === targetX && startY === targetY) {
     return [];
   }
-  const gridSize = 128;
+  const gridSize = PATHFIND_GRID_SIZE;
   const gridOriginX = startX - 64;
   const gridOriginY = startY - 64;
-  const costGrid = [];
-  const backtrackGrid = [];
-  for (let i = 0; i < gridSize; i++) {
-    costGrid[i] = new Array(gridSize).fill(PATHFIND_UNVISITED_COST);
-    backtrackGrid[i] = new Array(gridSize).fill(0);
-  }
-  const queueCapacity = nextPowerOfTwoAtLeast16(16384);
-  const queueMask = queueCapacity - 1;
-  const queueX = new Int32Array(queueCapacity);
-  const queueY = new Int32Array(queueCapacity);
-  backtrackGrid[64][64] = 99;
-  costGrid[64][64] = 0;
+  const costGrid = pathfindCostGrid;
+  const backtrackGrid = pathfindBacktrackGrid;
+  costGrid.fill(PATHFIND_UNVISITED_COST);
+  backtrackGrid.fill(0);
+  const queueMask = PATHFIND_GRID_TILES - 1;
+  const queueX = pathfindQueueX;
+  const queueY = pathfindQueueY;
+  backtrackGrid[64 * gridSize + 64] = 99;
+  costGrid[64 * gridSize + 64] = 0;
   let queueTail = 0;
   let queueHead = 0;
   queueX[queueTail] = startX;
@@ -129,9 +123,10 @@ function findBfsPathToTile(fromTile, targetTile) {
       reachedTarget = true;
       break;
     }
-    const neighborCost = costGrid[gridX][gridY] + 1;
+    const neighborCost = costGrid[gridX * gridSize + gridY] + 1;
     for (let direction = 0; direction < 8; direction++) {
-      const [dx, dy] = pathfindNeighborOffsets[direction];
+      const dx = pathfindNeighborDx[direction];
+      const dy = pathfindNeighborDy[direction];
       const neighborX = x + dx;
       const neighborY = y + dy;
       const neighborGridX = neighborX - gridOriginX;
@@ -139,7 +134,8 @@ function findBfsPathToTile(fromTile, targetTile) {
       if (neighborGridX < 0 || neighborGridX >= gridSize || neighborGridY < 0 || neighborGridY >= gridSize) {
         continue;
       }
-      if (backtrackGrid[neighborGridX][neighborGridY] !== 0) {
+      const neighborIndex = neighborGridX * gridSize + neighborGridY;
+      if (backtrackGrid[neighborIndex] !== 0) {
         continue;
       }
       if (!isArenaTileWalkable(neighborX, neighborY)) {
@@ -151,16 +147,16 @@ function findBfsPathToTile(fromTile, targetTile) {
           isBlocked = collisionMap.hasFlag(neighborX, neighborY, cardinalBlockFlags[direction]);
         } else {
           const diagonalIndex = direction - 4;
-          const [diagonalBlockFlag, horizontalBlockFlag, verticalBlockFlag] = diagonalBlockFlagSets[diagonalIndex];
+          const blockFlags = diagonalBlockFlagSets[diagonalIndex];
           isBlocked =
-            collisionMap.hasFlag(neighborX, neighborY, diagonalBlockFlag) ||
-            collisionMap.hasFlag(x + dx, y, horizontalBlockFlag) ||
-            collisionMap.hasFlag(x, y + dy, verticalBlockFlag);
+            collisionMap.hasFlag(neighborX, neighborY, blockFlags[0]) ||
+            collisionMap.hasFlag(x + dx, y, blockFlags[1]) ||
+            collisionMap.hasFlag(x, y + dy, blockFlags[2]);
         }
       }
       if (!isBlocked) {
-        backtrackGrid[neighborGridX][neighborGridY] = pathfindBacktrackFlags[direction];
-        costGrid[neighborGridX][neighborGridY] = neighborCost;
+        backtrackGrid[neighborIndex] = pathfindBacktrackFlags[direction];
+        costGrid[neighborIndex] = neighborCost;
         queueX[queueTail] = neighborX;
         queueY[queueTail] = neighborY;
         queueTail = (queueTail + 1) & queueMask;
@@ -177,15 +173,16 @@ function findBfsPathToTile(fromTile, targetTile) {
         if (candidateGridX < 0 || candidateGridY < 0 || candidateGridX >= gridSize || candidateGridY >= gridSize) {
           continue;
         }
-        if (costGrid[candidateGridX][candidateGridY] >= 100) {
+        const candidateCost = costGrid[candidateGridX * gridSize + candidateGridY];
+        if (candidateCost >= 100) {
           continue;
         }
         const distanceX = Math.abs(candidateX - targetX);
         const distanceY = Math.abs(candidateY - targetY);
         const distanceSquared = distanceX * distanceX + distanceY * distanceY;
-        if (distanceSquared < closestDistanceSquared || (distanceSquared === closestDistanceSquared && costGrid[candidateGridX][candidateGridY] < closestCost)) {
+        if (distanceSquared < closestDistanceSquared || (distanceSquared === closestDistanceSquared && candidateCost < closestCost)) {
           closestDistanceSquared = distanceSquared;
-          closestCost = costGrid[candidateGridX][candidateGridY];
+          closestCost = candidateCost;
           endX = candidateX;
           endY = candidateY;
         }
@@ -362,21 +359,18 @@ function findBfsPathToAttackRange(fromTile, targetTile, targetSize, attackRange,
   ) {
     return [];
   }
-  const gridSize = 128;
+  const gridSize = PATHFIND_GRID_SIZE;
   const gridOriginX = startX - 64;
   const gridOriginY = startY - 64;
-  const costGrid = [];
-  const backtrackGrid = [];
-  for (let i = 0; i < gridSize; i++) {
-    costGrid[i] = new Array(gridSize).fill(PATHFIND_UNVISITED_COST);
-    backtrackGrid[i] = new Array(gridSize).fill(0);
-  }
-  const queueCapacity = nextPowerOfTwoAtLeast16(16384);
-  const queueMask = queueCapacity - 1;
-  const queueX = new Int32Array(queueCapacity);
-  const queueY = new Int32Array(queueCapacity);
-  backtrackGrid[64][64] = 99;
-  costGrid[64][64] = 0;
+  const costGrid = pathfindCostGrid;
+  const backtrackGrid = pathfindBacktrackGrid;
+  costGrid.fill(PATHFIND_UNVISITED_COST);
+  backtrackGrid.fill(0);
+  const queueMask = PATHFIND_GRID_TILES - 1;
+  const queueX = pathfindQueueX;
+  const queueY = pathfindQueueY;
+  backtrackGrid[64 * gridSize + 64] = 99;
+  costGrid[64 * gridSize + 64] = 0;
   let queueTail = 0;
   let queueHead = 0;
   queueX[queueTail] = startX;
@@ -401,9 +395,10 @@ function findBfsPathToAttackRange(fromTile, targetTile, targetSize, attackRange,
       reachedTarget = true;
       break;
     }
-    const neighborCost = costGrid[gridX][gridY] + 1;
+    const neighborCost = costGrid[gridX * gridSize + gridY] + 1;
     for (let direction = 0; direction < 8; direction++) {
-      const [dx, dy] = pathfindNeighborOffsets[direction];
+      const dx = pathfindNeighborDx[direction];
+      const dy = pathfindNeighborDy[direction];
       const neighborX = x + dx;
       const neighborY = y + dy;
       const neighborGridX = neighborX - gridOriginX;
@@ -411,7 +406,8 @@ function findBfsPathToAttackRange(fromTile, targetTile, targetSize, attackRange,
       if (neighborGridX < 0 || neighborGridX >= gridSize || neighborGridY < 0 || neighborGridY >= gridSize) {
         continue;
       }
-      if (backtrackGrid[neighborGridX][neighborGridY] !== 0) {
+      const neighborIndex = neighborGridX * gridSize + neighborGridY;
+      if (backtrackGrid[neighborIndex] !== 0) {
         continue;
       }
       if (!isArenaTileWalkable(neighborX, neighborY)) {
@@ -423,16 +419,16 @@ function findBfsPathToAttackRange(fromTile, targetTile, targetSize, attackRange,
           isBlocked = collisionMap.hasFlag(neighborX, neighborY, cardinalBlockFlags[direction]);
         } else {
           const diagonalIndex = direction - 4;
-          const [diagonalBlockFlag, horizontalBlockFlag, verticalBlockFlag] = diagonalBlockFlagSets[diagonalIndex];
+          const blockFlags = diagonalBlockFlagSets[diagonalIndex];
           isBlocked =
-            collisionMap.hasFlag(neighborX, neighborY, diagonalBlockFlag) ||
-            collisionMap.hasFlag(x + dx, y, horizontalBlockFlag) ||
-            collisionMap.hasFlag(x, y + dy, verticalBlockFlag);
+            collisionMap.hasFlag(neighborX, neighborY, blockFlags[0]) ||
+            collisionMap.hasFlag(x + dx, y, blockFlags[1]) ||
+            collisionMap.hasFlag(x, y + dy, blockFlags[2]);
         }
       }
       if (!isBlocked) {
-        backtrackGrid[neighborGridX][neighborGridY] = pathfindBacktrackFlags[direction];
-        costGrid[neighborGridX][neighborGridY] = neighborCost;
+        backtrackGrid[neighborIndex] = pathfindBacktrackFlags[direction];
+        costGrid[neighborIndex] = neighborCost;
         queueX[queueTail] = neighborX;
         queueY[queueTail] = neighborY;
         queueTail = (queueTail + 1) & queueMask;
@@ -452,15 +448,16 @@ function findBfsPathToAttackRange(fromTile, targetTile, targetSize, attackRange,
         if (candidateGridX < 0 || candidateGridY < 0 || candidateGridX >= gridSize || candidateGridY >= gridSize) {
           continue;
         }
-        if (costGrid[candidateGridX][candidateGridY] >= 100) {
+        const candidateCost = costGrid[candidateGridX * gridSize + candidateGridY];
+        if (candidateCost >= 100) {
           continue;
         }
         const gapX = candidateX < targetTile[0] ? targetTile[0] - candidateX : candidateX > targetMaxX ? candidateX - targetMaxX : 0;
         const gapY = candidateY < targetTile[1] ? targetTile[1] - candidateY : candidateY > targetMaxY ? candidateY - targetMaxY : 0;
         const distanceSquared = gapX * gapX + gapY * gapY;
-        if (distanceSquared < closestDistanceSquared || (distanceSquared === closestDistanceSquared && costGrid[candidateGridX][candidateGridY] < closestCost)) {
+        if (distanceSquared < closestDistanceSquared || (distanceSquared === closestDistanceSquared && candidateCost < closestCost)) {
           closestDistanceSquared = distanceSquared;
-          closestCost = costGrid[candidateGridX][candidateGridY];
+          closestCost = candidateCost;
           endX = candidateX;
           endY = candidateY;
         }

@@ -62,7 +62,7 @@ assert.ok(madeUp.report.some((line) => line.includes("no stats")));
 assert.equal(new Set(sandboxNpcCatalog.map((entry) => entry.id)).size, sandboxNpcCatalog.length, "catalog ids are unique");
 assert.ok(sandboxNpcCatalog.length > 0);
 for (const entry of sandboxNpcCatalog) {
-  assert.ok(getMonsterHitpoints(entry.npcTypeId) > 0 && getMonsterFormulaStats(entry.npcTypeId), `${entry.id}: stats in the monster table`);
+  assert.ok((entry.hitpoints ?? getMonsterHitpoints(entry.npcTypeId)) > 0 && (entry.formulaStats ?? getMonsterFormulaStats(entry.npcTypeId)), `${entry.id}: stats in the monster table, or its own`);
   assert.ok(Number.isInteger(entry.size) && entry.size > 0, `${entry.id}: size`);
   assert.ok(entry.attacks.length > 0, `${entry.id}: attacks`);
   for (const attack of entry.attacks) {

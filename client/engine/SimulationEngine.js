@@ -245,6 +245,10 @@ var VENOM_VARP_THRESHOLD = 1000000;
 // antidote++ keeps venom off for 18 to 36 seconds and an anti-venom+ for 216:
 // their values (-40 and -50) up to -39.
 var VENOM_IMMUNITY_THRESHOLD = -38;
+// The Serpentine helm, and its Tanzanite and Magma recolours (WIKI: Serpentine helm): "When charged and equipped,
+// the helmet grants immunity to venom and poison. Equipping it does not cure existing venom or poison effects."
+// The uncharged helms (12929, 13196, 13198) give none.
+var serpentineHelmIdSet = new Set([12931, 13197, 13199]);
 function decaySoulreaperStacks(soulreaper, tick) {
   if (undefined === soulreaper || tick < soulreaper.decayTick) {
     return soulreaper;
@@ -2244,7 +2248,12 @@ var SimulationEngine = class {
   }
   findNextNpcByProcessingOrder(lastProcessingOrder) {
     let nextNpc = null;
-    for (const npc of this.worldState.getNpcs()) {
+    // The actors themselves, not getNpcs(): that copies every NPC into a
+    // new array, and this runs once for every NPC's turn.
+    for (const npc of this.worldState.actors.values()) {
+      if (npc.kind !== "npc") {
+        continue;
+      }
       const processingOrder = npc.processingOrder;
       if (processingOrder === undefined) {
         throw new Error(
@@ -3471,6 +3480,27 @@ var SimulationEngine = class {
       return false;
     }
   }
+  // Whether an equipment op computeEquipmentOpResult refused was refused for want of a free inventory slot: taking
+  // off an item into a full inventory, or a swap that puts two items back (a two-handed weapon over a weapon and a
+  // shield, a shield over a two-handed weapon). The level checks of computeEquipmentOpResult are other refusals.
+  isRefusedForInventorySpace(loadout, inputOp) {
+    if (inputOp.type === "unequip") {
+      return loadout.equipment[inputOp.slot] !== undefined && !loadout.inventory.includes(null);
+    }
+    if (inputOp.type !== "equip" || this.isBelowEquipLevel(inputOp.itemId)) {
+      return false;
+    }
+    const inventoryIndex = this.findInventoryIndexForItem(loadout.inventory, inputOp.inventoryIndex, inputOp.itemId);
+    const itemRef = loadout.inventory[inventoryIndex];
+    if (!itemRef) {
+      return false;
+    }
+    const { weapon, shield } = loadout.equipment;
+    return (
+      (inputOp.slot === "weapon" && shield !== undefined && this.isTwoHanded(itemRef.id)) ||
+      (inputOp.slot === "shield" && weapon !== undefined && this.isTwoHanded(weapon))
+    );
+  }
   countFreeSlotsAfterRemoving(inventory, vacatedIndex) {
     let freeSlots = 0;
     for (let index = 0; index < inventory.length; index++) {
@@ -3810,6 +3840,12 @@ var SimulationEngine = class {
     }
     return failureReportedAfter;
   }
+  // An item the player is refused for want of a level (computeEquipmentOpResult's level checks), not of a slot.
+  isBelowEquipLevel(itemId) {
+    if (itemId === 27291) return this.player().stats.attack.max < 80; // Keris partisan of the sun
+    if (itemId === 27665) return this.player().stats.magic.max < 70; // Accursed sceptre
+    return false;
+  }
   computeEquipmentOpResult(loadout, inputOp) {
     switch (inputOp.type) {
       case "unequip": {
@@ -3824,8 +3860,7 @@ var SimulationEngine = class {
         }
       }
       case "equip": {
-        if (inputOp.itemId === 27291 && this.player().stats.attack.max < 80) return null; // Keris partisan of the sun
-        if (inputOp.itemId === 27665 && this.player().stats.magic.max < 70) return null; // Accursed sceptre
+        if (this.isBelowEquipLevel(inputOp.itemId)) return null;
         const inventoryIndex = this.findInventoryIndexForItem(loadout.inventory, inputOp.inventoryIndex, inputOp.itemId);
         const equipped = this.computeEquipResult(loadout.inventory, loadout.equipment, inventoryIndex, inputOp.slot);
         if (equipped) {
@@ -3885,6 +3920,15 @@ var SimulationEngine = class {
       },
       inputOp,
     );
+    if (!updatedLoadout) {
+      // Said here, where the op is done, once: the projection of the ops (projectSpecialAttackActive) is asked on
+      // every getState() and by the interface as it draws, and says nothing.
+      if (this.isRefusedForInventorySpace({ inventory: player.inventory, equipment: player.equipment, combatSupplies: player.combatSupplies }, inputOp)) {
+        // OBS: the game's line, word for word in the TFA recordings. Before this nothing was said.
+        this.tickEvents.emit({ type: "game_message", kind: "game", segments: [{ text: "You don't have enough free inventory space to do that." }] });
+      }
+      return;
+    }
     if (updatedLoadout) {
       player.inventory = updatedLoadout.inventory;
       player.equipment = updatedLoadout.equipment;
@@ -4055,6 +4099,14 @@ var SimulationEngine = class {
     }
     const playerState = this.buildConsumableState(this.worldState.tick);
     if (isSurgeEffectBlocked(consumable.effects, playerState)) {
+      return untrackedItemUsed;
+    }
+    // The Saturated heart while it recharges (auto prepot uses it as a fight starts): the game says so and how long
+    // is left, in whole minutes (its line as remembered; inferred). Before this nothing happened and nothing was said.
+    const heartCooldownTicks = player.combatTimers.saturatedHeartCooldownTicks;
+    if (heartCooldownTicks > 0 && consumable.effects.some((effect) => effect.op === "saturated_heart")) {
+      const minutes = Math.max(1, Math.ceil((heartCooldownTicks * 0.6) / 60));
+      this.tickEvents.emit({ type: "game_message", kind: "game", segments: [{ text: "The heart is still drained of its power. Judging by how it feels, it will be ready in around " + minutes + (minutes === 1 ? " minute." : " minutes.") }] });
       return untrackedItemUsed;
     }
     const { filteredEffects: filteredEffects, newState: newState } = this.applyItemEffectsWithRestrictions(
@@ -4262,6 +4314,7 @@ var SimulationEngine = class {
     player.vitals.hp = newState.playerHP;
     player.stats = newState.stats;
     player.prayerState = newState.prayerState;
+    player.runEnergy = newState.runEnergy;
     // What the player is seen to do: an animation and a spot animation on him (an overload's hit).
     for (const effect of filteredEffects) {
       if (effect.op !== "player_animation") continue;
@@ -4889,6 +4942,8 @@ var SimulationEngine = class {
     return bossHp;
   }
   applyBossHpPreset(requestedHp) {
+    // A preset may only apply to certain forms. Check before changing HP or death state.
+    if (this.getEncounterRules()?.canApplyBossHpPreset?.(requestedHp) === false) return;
     const bossHp = this.setBossHp(requestedHp);
     if (!(bossHp <= 0)) {
       this.encounter.enterBossHpPhase?.(bossHp, {
@@ -5145,6 +5200,9 @@ var SimulationEngine = class {
   // venom hit came 6 ticks later, on the immunity's 30-tick beat).
   applyPoisonToPlayer(poisonSeverity) {
     const player = this.player();
+    if (player.equipment.head !== undefined && serpentineHelmIdSet.has(player.equipment.head)) {
+      return;
+    }
     const poisonVarp = player.poisonState.poisonVarp;
     if (poisonVarp >= VENOM_VARP_THRESHOLD) {
       return;

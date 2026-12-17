@@ -17,6 +17,7 @@ import { subscribeLobbyChat, getLobbyChatSnapshot, setLobbyChatDraft, sendLobbyC
 import { combatLevelColor } from "/util/combatLevelColor.js";
 import { combatStyleTooltip, INTERFACE_TOOLTIP_STYLE } from "/util/combatStyleTooltip.js";
 import { ClanPanel } from "/ui/clanPanel.js";
+import { canPlayerPause, isPlayerPaused, togglePlayerPause, PLAYER_PAUSE_EVENT } from "/ui/pause.js";
 import { replayMarkerStore, findUndoFrameIndex, addMarker, isOnTimeline, pickMarker, pickAutoMarker, nameNewAutoMarkers, describeMarker, isRollbackHeld, holdAfterRollback, releaseRollback, showReplayMessage } from "/replay/markers.js";
 import { createTickLogPanel } from "/replay/tickLogPanel.js";
 import { createTraceStrip } from "/replay/traceStrip.js";
@@ -1506,6 +1507,41 @@ var ls = Object.fromEntries(
         "##.............##",
         "#################",
         ".###############.",
+      ],
+    },
+    // The launcher's Pause (client/ui/pause.js): two bars; Resume a triangle.
+    pause: {
+      origin: [3, 2],
+      rows: [
+        "###....###",
+        "###....###",
+        "###....###",
+        "###....###",
+        "###....###",
+        "###....###",
+        "###....###",
+        "###....###",
+        "###....###",
+        "###....###",
+        "###....###",
+        "###....###",
+      ],
+    },
+    resume: {
+      origin: [3, 2],
+      rows: [
+        "##........",
+        "####......",
+        "######....",
+        "########..",
+        "##########",
+        "##########",
+        "##########",
+        "##########",
+        "########..",
+        "######....",
+        "####......",
+        "##........",
       ],
     },
     close: {
@@ -20354,8 +20390,9 @@ var NIe = {};
 var PIe = () => {};
 function $Ie(ez) {
   // isPaused: an encounter may hold the clock (the sandbox, before its start and while paused).
-  // Nor does it run where a rollback waits for the player's next action (client/replay/markers.js).
-  return ez.canAdvanceTick() && !ez.isTutorialPaused() && ez.encounter?.isPaused?.() !== true && !isRollbackHeld(ez);
+  // Nor does it run where a rollback waits for the player's next action (client/replay/markers.js),
+  // nor while the player has paused it (the launcher's Pause, client/ui/pause.js).
+  return ez.canAdvanceTick() && !ez.isTutorialPaused() && ez.encounter?.isPaused?.() !== true && !isRollbackHeld(ez) && !isPlayerPaused();
 }
 function RIe(ez, eA) {
   return ez !== null && eA[ez] !== false;
@@ -20916,7 +20953,8 @@ function useSimulationWiring({
         null !== current30 &&
         hF >= current30 &&
         current31.canAdvanceTick() &&
-        !current31.isTutorialPaused();
+        !current31.isTutorialPaused() &&
+        !isPlayerPaused();
       // In a run of others (client/net/duoLink.js) an input goes at once: the server's tick is its only wait.
       if (duoActive() || (hG <= hF && !hK && gd.current.pending === 0)) {
         hE();
@@ -21285,9 +21323,13 @@ function useSimulationWiring({
   (0, pn.useEffect)(() => {
     const onClock = () => gOClock((count) => count + 1);
     window.addEventListener("sandbox-clock", onClock);
-    return () => window.removeEventListener("sandbox-clock", onClock);
+    window.addEventListener(PLAYER_PAUSE_EVENT, onClock);
+    return () => {
+      window.removeEventListener("sandbox-clock", onClock);
+      window.removeEventListener(PLAYER_PAUSE_EVENT, onClock);
+    };
   }, []);
-  const gOHeld = fj.encounter?.isPaused?.() === true;
+  const gOHeld = fj.encounter?.isPaused?.() === true || isPlayerPaused();
   // An encounter that counts down itself, in ticks of its run (the sandbox:
   // its monsters wait while the player acts), has no start-of-fight countdown;
   // nor has one whose descriptor says `fightStartCountdown: false` (a boss
@@ -42899,6 +42941,15 @@ var TopChrome = (ez) => {
   }, []);
   const fh = replay?.isReplaying ?? false;
   const fi = useEncounterTool(ez, fh);
+  // The player's pause (client/ui/pause.js): not while a replay is watched,
+  // which has its own, nor with other players.
+  const [fPaused, fPausedSet] = (0, pn.useState)(isPlayerPaused);
+  (0, pn.useEffect)(() => {
+    const onPause = () => fPausedSet(isPlayerPaused());
+    window.addEventListener(PLAYER_PAUSE_EVENT, onPause);
+    return () => window.removeEventListener(PLAYER_PAUSE_EVENT, onPause);
+  }, []);
+  const fPause = !fh && canPlayerPause();
   const fj =
     fh || null == ez.replayPractice?.startTick ? null : ez.replayPractice;
   const fl = eA.RjAIi(fh, fj) ? null : (ez.encounterSession ?? null);
@@ -43018,6 +43069,8 @@ var TopChrome = (ez) => {
     fw,
     replay?.notice ?? null,
     null !== plugins,
+    fPause,
+    fPaused,
   ]);
   const fy = f5
     ? {
@@ -43246,6 +43299,7 @@ var TopChrome = (ez) => {
       ...(ft ? ["modifiers"] : []),
       ...(fi.definition ? [fi.definition.icon] : []),
       ...(ga ? ["replay"] : []),
+      ...(fPause ? [fPaused ? "resume" : "pause"] : []),
     ];
   }
   const g0 = (ga, gb, gc) =>
@@ -43340,6 +43394,20 @@ var TopChrome = (ez) => {
             },
             gd,
           );
+        case "pause":
+        case "resume":
+          return (0, wn.jsx)(
+            LauncherButton,
+            {
+              ...gh,
+              label: fPaused ? "Resume" : "Pause",
+              open: fPaused,
+              toggles: true,
+              tutorial: "pause-launcher",
+              onClick: togglePlayerPause,
+            },
+            "pause",
+          );
         case "replay":
           return (0, wn.jsx)(
             LauncherButton,
@@ -43384,6 +43452,8 @@ var TopChrome = (ez) => {
     fi.definition,
     fi.disabledReason,
     fi.open,
+    fPause,
+    fPaused,
   ]);
   const g2 = (0, pn.useMemo)(
     () => g0(fE, fD, true),
@@ -43400,6 +43470,8 @@ var TopChrome = (ez) => {
       fi.definition,
       fi.disabledReason,
       fi.open,
+      fPause,
+      fPaused,
     ],
   );
   const g3 = eA.xnJWQ(f7, fx) && f7.kind === fx ? f7 : null;
