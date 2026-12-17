@@ -30,6 +30,9 @@ export const combatAchievementBosses = [
   { monster: "Yama", kinds: ["yama_p3", "yama_p3_forfeit_breath", "yama_p3_glyphic", "yama_p3_sensory", "yama_p3_divine", "yama_p3_bloodied"], shared: false },
   { monster: "Fortis Colosseum", kinds: ["colosseum"], shared: false },
   { monster: "Fortis Colosseum", kinds: ["sol_heredit"], shared: false },
+  // The Theatre of Blood's fifth room on its own: the two of its tasks that are about his room alone are judged
+  // (client/encounters/xarpus/combatAchievements.js).
+  { monster: "Theatre of Blood", kinds: ["xarpus"], shared: false },
 ];
 
 /** The boss of an encounter kind, or null. */
