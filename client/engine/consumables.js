@@ -130,6 +130,10 @@ var ATTACK_DELAY_TICKS_BY_CONSUMABLE_TRACK = {
   potion: 0,
 };
 var STAT_RESTORE_FORMULAS = {
+  restore: {
+    percent: 0.3, // WIKI (Restore potion): "10 + 30% of the related maximum level"
+    flat: 10,
+  },
   super_restore: {
     percent: 0.25,
     flat: 8,
@@ -322,9 +326,320 @@ function withPlayerGraphic(consumableEntries, playerGraphic) {
     ]),
   );
 }
+// Food that heals a set amount in one bite and does nothing else. WIKI (Food/All food): what each heals. CACHE: the
+// ids, by the names the wiki lists. An item of the same name with another id (a quest's, a minigame's) is not here.
+var plainFoodHeals = {
+  315: 3, // Shrimps
+  319: 1, // Anchovies
+  325: 4, // Sardine
+  329: 9, // Salmon
+  333: 7, // Trout
+  337: 6, // Giant carp
+  339: 7, // Cod
+  347: 5, // Herring
+  351: 8, // Pike
+  355: 6, // Mackerel
+  361: 10, // Tuna
+  365: 13, // Bass
+  373: 14, // Swordfish
+  379: 12, // Lobster
+  385: 20, // Shark
+  391: 22, // Manta ray
+  397: 21, // Sea turtle
+  403: 4, // Edible seaweed
+  1861: 3, // Ugthanki meat
+  1883: 19, // Ugthanki kebab
+  1942: 1, // Potato
+  1957: 1, // Onion
+  1959: 14, // Pumpkin
+  1961: 14, // Easter egg
+  1963: 2, // Banana
+  1965: 1, // Cabbage
+  1969: 2, // Spinach roll
+  1973: 3, // Chocolate bar
+  1982: 2, // Tomato
+  1985: 2, // Cheese
+  2102: 2, // Lemon
+  2104: 2, // Lemon chunks
+  2106: 2, // Lemon slices
+  2108: 2, // Orange
+  2110: 2, // Orange chunks
+  2112: 2, // Orange slices
+  2116: 2, // Pineapple chunks
+  2118: 2, // Pineapple ring
+  2120: 2, // Lime
+  2122: 2, // Lime chunks
+  2124: 2, // Lime slices
+  2126: 2, // Dwellberries
+  2128: 1, // Equa leaves
+  2140: 3, // Cooked chicken
+  2142: 3, // Cooked meat
+  2149: 11, // Lava eel
+  2152: 3, // Toad's legs
+  2162: 2, // King worm
+  2185: 15, // Chocolate bomb
+  2187: 15, // Tangled toad's legs
+  2191: 12, // Worm hole
+  2195: 12, // Veg ball
+  2205: 8, // Worm crunchies
+  2209: 7, // Chocchip crunchies
+  2213: 7, // Spicy crunchies
+  2217: 8, // Toad crunchies
+  2219: 11, // Premade w'm batta
+  2221: 11, // Premade t'd batta
+  2223: 11, // Premade c+t batta
+  2225: 11, // Premade fr't batta
+  2227: 11, // Premade veg batta
+  2229: 15, // Premade choc bomb
+  2231: 15, // Premade ttl
+  2233: 12, // Premade worm hole
+  2235: 12, // Premade veg ball
+  2237: 8, // Premade w'm crun'
+  2239: 8, // Premade ch' crunch
+  2241: 7, // Premade s'y crunch
+  2243: 8, // Premade t'd crunch
+  2253: 11, // Worm batta
+  2255: 11, // Toad batta
+  2259: 11, // Cheese+tom batta
+  2277: 11, // Fruit batta
+  2281: 11, // Vegetable batta
+  2309: 5, // Bread
+  2343: 14, // Cooked oomlie wrap
+  2878: 11, // Cooked chompy
+  3162: 2, // Sliced banana
+  3228: 5, // Cooked rabbit
+  4012: 4, // Monkey nuts
+  4014: 5, // Monkey bar
+  4485: 2, // White pearl
+  4517: 6, // Giant frog legs
+  5972: 8, // Papaya fruit
+  6311: 12, // Gout tuber
+  6469: 3, // White tree fruit
+  6701: 4, // Baked potato
+  6703: 14, // Potato with butter
+  6705: 16, // Potato with cheese
+  6794: 7, // Choc-ice
+  6883: 8, // Peach
+  6961: 6, // Baguette
+  6962: 6, // Triangle sandwich
+  6963: 6, // Roll
+  6965: 6, // Square sandwich
+  7054: 14, // Chilli potato
+  7056: 16, // Egg potato
+  7058: 20, // Mushroom potato
+  7060: 22, // Tuna potato
+  7223: 7, // Roast rabbit
+  7530: 11, // Cooked fishcake
+  7568: 15, // Cooked jubbly
+  7572: 5, // Red banana
+  7573: 5, // Tchiki monkey nuts
+  7574: 5, // Sliced red banana
+  7579: 20, // Stuffed snake
+  7934: 10, // Field ration
+  7943: 1, // Fresh monkfish
+  7946: 16, // Monkfish
+  9052: 3, // Locust meat
+  9980: 6, // Roast bird meat
+  9988: 8, // Roast beast meat
+  10136: 11, // Rainbow fish
+  10962: 2, // Frogburger
+  10963: 2, // Coated frogs' legs
+  10964: 2, // Bat shish
+  10965: 2, // Fingers
+  10966: 2, // Grubs à la mode
+  10967: 2, // Roast frog
+  10968: 2, // Mushrooms
+  10969: 2, // Fillets
+  10970: 3, // Loach
+  10971: 10, // Eel sushi
+  11324: 3, // Roe
+  11326: 5, // Caviar
+  11936: 22, // Dark crab
+  20856: 5, // Pysk fish (0)
+  20858: 8, // Suphi fish (1)
+  20860: 11, // Leckish fish (2)
+  20862: 14, // Brawk fish (3)
+  20864: 17, // Mycil fish (4)
+  20866: 20, // Roqed fish (5)
+  20868: 23, // Kyren fish (6)
+  20871: 5, // Guanic bat (0)
+  20873: 8, // Prael bat (1)
+  20875: 11, // Giral bat (2)
+  20877: 14, // Phluxia bat (3)
+  20879: 17, // Kryket bat (4)
+  20881: 20, // Murng bat (5)
+  20883: 23, // Psykk bat (6)
+  22929: 10, // Dragonfruit
+  24785: 5, // Cooked mystery meat
+  25631: 6, // Steak sandwich
+  30937: 2, // Caerula berries
+  31128: 4, // Blueberry muffin
+  31556: 15, // Swordtip squid
+  31564: 17, // Jumbo squid
+  31689: 8, // Red crab meat
+  31695: 14, // Blue crab meat
+  31703: 19, // Rainbow crab meat
+  32312: 17, // Giant krill
+  32352: 24, // Marlin
+};
+var plainFood = (amount, track = "food") => ({ track, delayTicks: 3, consume: { type: "remove" }, effects: [{ op: "heal", amount }] });
+// The hunter meats (WIKI, Food/All food: so much at once, "then an additional" so much): the second heal as the cooked
+// moonlight antelope's below, without its cure. WIKI (Cooked sunlight antelope): "restored after a delay of 7 ticks".
+var hunterMeat = (amount, later, extra = {}) => ({
+  track: "food",
+  delayTicks: 3,
+  consume: { type: "remove" },
+  effects: [{ op: "heal", amount }, { op: "delayed_heal", amount: later, delayTicks: 7, group: "hunter_meat", ...extra }],
+});
+// Food eaten in bites. WIKI (each item's page): what a bite heals and what is left. WIKI (Food/Fast foods): the wait
+// before the next food, "the first slice of anchovy pizza or the first slice of apple pie, both of which have a 1 tick
+// eat delay", "Pizza halves, as well as apple pie halves, have a higher eat delay of 2 ticks", "Members' pies have a
+// 1 tick eat delay for both slices"; the next attack waits 3 ticks as after any food ("This would still incur a 3 tick
+// attack delay on all three bites"). The plain and meat pizzas as the anchovy one, and the redberry and meat pies as
+// the apple pie: inferred, the wiki names only those. The cakes are not among its fast foods: 3 ticks.
+var bite = (amount, delayTicks, leftItemId, extra = []) => ({
+  track: "food",
+  delayTicks,
+  consume: leftItemId === null ? { type: "remove" } : { type: "replace", withId: leftItemId },
+  effects: [{ op: "heal", amount }, ...extra],
+});
+var pieDish = 2313; // CACHE: Pie dish. WIKI: "A pie dish will remain after both bites are consumed."
+var twoBites = (wholeItemId, halfItemId, amount, firstDelayTicks, secondDelayTicks, leftItemId, extra) => ({
+  [wholeItemId]: bite(amount, firstDelayTicks, halfItemId, extra),
+  [halfItemId]: bite(amount, secondDelayTicks, leftItemId, extra),
+});
+var bittenFoodConsumables = {
+  1891: bite(4, 3, 1893), // Cake. WIKI: "3 bites each healing for 4"
+  1893: bite(4, 3, 1895), // 2/3 cake
+  1895: bite(4, 3, null), // Slice of cake
+  1897: bite(5, 3, 1899), // Chocolate cake. WIKI: "3 bites each healing for 5"
+  1899: bite(5, 3, 1901), // 2/3 chocolate cake
+  1901: bite(5, 3, null), // Chocolate slice
+  ...twoBites(2289, 2291, 7, 1, 2, null), // Plain pizza
+  ...twoBites(2293, 2295, 8, 1, 2, null), // Meat pizza
+  ...twoBites(2297, 2299, 9, 1, 2, null), // Anchovy pizza
+  ...twoBites(2301, 2303, 11, 1, 2, null), // Pineapple pizza
+  ...twoBites(2325, 2333, 5, 1, 2, pieDish), // Redberry pie
+  ...twoBites(2327, 2331, 6, 1, 2, pieDish), // Meat pie
+  ...twoBites(2323, 2335, 7, 1, 2, pieDish), // Apple pie
+  // The members' pies. Their boosts to skills the engine has no level for (Farming, Fishing, Herblore, Crafting,
+  // Fletching, Slayer, Agility) are left out.
+  ...twoBites(7178, 7180, 6, 1, 1, pieDish), // Garden pie
+  ...twoBites(7188, 7190, 6, 1, 1, pieDish), // Fish pie
+  ...twoBites(19662, 19659, 7, 1, 1, pieDish), // Botanical pie
+  ...twoBites(21690, 21687, 8, 1, 1, pieDish), // Mushroom pie
+  ...twoBites(7198, 7200, 8, 1, 1, pieDish), // Admiral pie
+  ...twoBites(22795, 22792, 10, 1, 1, pieDish), // Dragonfruit pie
+  // WIKI (Wild pie): "temporarily boosts Slayer by 5 levels ... and Ranged by 4 levels".
+  ...twoBites(7208, 7210, 11, 1, 1, pieDish, [{ op: "boost_formula", stat: "ranged", scaleStat: "ranged", percent: 0, flat: 4 }]),
+  // WIKI (Summer pie): "It also restores 10% run energy ... per bite."
+  ...twoBites(7218, 7220, 11, 1, 1, pieDish, [{ op: "restore_run", amount: 1000 }]),
+  // Jug of wine. WIKI: "restores 11 Hitpoints and temporarily lowers Attack by 2, leaving behind an empty jug". CACHE: Jug
+  1993: bite(11, 3, 1935, [{ op: "drain_formula", stat: "attack", percent: 0, flat: 2 }]),
+  // Cooked dashing kebbit. WIKI: "13 are restored immediately, 10 are restored after a delay of 7 ticks (4.2s). The
+  // secondary heal also restores 10 points of run energy."
+  29134: hunterMeat(13, 10, { restoresRun: 1000 }),
+};
+var wikiFoodConsumables = {
+  ...Object.fromEntries(Object.entries(plainFoodHeals).map(([itemId, amount]) => [itemId, plainFood(amount)])),
+  2003: { ...plainFood(11), consume: { type: "replace", withId: 1923 } }, // Stew. WIKI: "Once eaten, an empty bowl remains in the inventory." CACHE: Bowl
+  2011: { ...plainFood(19), consume: { type: "replace", withId: 1923 } }, // Curry. WIKI: "Once eaten, an empty bowl remains in the inventory." CACHE: Bowl
+  4016: { ...plainFood(11), consume: { type: "replace", withId: 1923 } }, // Banana stew. WIKI: "Once eaten, an empty bowl remains in the inventory." CACHE: Bowl
+  29140: hunterMeat(12, 9), // Cooked sunlight antelope
+  29149: hunterMeat(8, 6), // Cooked graahk
+  29137: hunterMeat(11, 8), // Cooked pyre fox
+  29152: hunterMeat(9, 8), // Cooked kyatt
+  29131: hunterMeat(7, 5), // Cooked barb-tailed kebbit
+  29146: hunterMeat(6, 5), // Cooked larupia
+  29128: hunterMeat(4, 4), // Cooked wild kebbit
+  32336: plainFood(20, "combo_food"), // Halibut. WIKI: 20; "Can be eaten in the same tick as another piece of food", its attack delay 2 ticks, as the karambwan has
+  32328: { ...plainFood(19), effects: [{ op: "heal", amount: 19 }, { op: "restore_run", amount: 2000 }] }, // Yellowfin. WIKI: 19; "Restores 20% Energy when eaten."
+  33109: { ...plainFood(9), effects: [{ op: "heal", amount: 9 }, { op: "boost_formula", stat: "strength", scaleStat: "strength", percent: 0, flat: 2 }] }, // Cooked t-bone steak. WIKI: 9; "Boosts Strength by 2."
+};
+// Potions that only boost combat stats. WIKI (Temporary skill boost): each boost, flat + floor(level * percent). CACHE:
+// the ids, doses 4 to 1.
+var statBoost = (stat, percent, flat) => ({ op: "boost_formula", stat, scaleStat: stat, percent, flat });
+// WIKI (Divine potion): "Drinking these will inflict 10 damage to the player but provide the stat boost for five
+// minutes. Natural stat decay is disabled for the stats affected". As the divine super combat potion below.
+var divinePotion = (doseItemIds, createBoosts) =>
+  withMinHpToUse(
+    createDosedConsumableEntries(doseItemIds, 229, "potion", 3, () => [
+      ...createBoosts(),
+      { op: "self_damage", amount: 10 },
+      { op: "divine_decay_lock", stats: createBoosts().map((boost) => boost.stat), durationTicks: 500 },
+    ]),
+    11,
+    divinePotionMinHpMessage,
+  );
+var curePoison = (seconds) => ({ op: "cure_poison", immunityTicks: Math.round(seconds / 0.6) });
+// Potions the engine had every effect for already. CACHE: the ids, doses 4 to 1.
+var morePotionConsumables = {
+  // WIKI (Antipoison): "cures poison and provides immunity to poison for 90 seconds"; (Superantipoison): "for 6 minutes";
+  // (Antidote+): "for 9 minutes". Two doses against venom, as any antipoison (cure_poison).
+  ...createDosedConsumableEntries([2446, 175, 177, 179], 229, "potion", 3, () => [curePoison(90)]), // Antipoison
+  ...createDosedConsumableEntries([2448, 181, 183, 185], 229, "potion", 3, () => [curePoison(360)]), // Superantipoison
+  ...createDosedConsumableEntries([5943, 5945, 5947, 5949], 229, "potion", 3, () => [curePoison(540)]), // Antidote+
+  // WIKI (Energy potion): "restores 15% of the player's run energy per dose"; (Super energy): "recover 20% of run
+  // energy per dose".
+  ...createDosedConsumableEntries([3008, 3010, 3012, 3014], 229, "potion", 3, () => [{ op: "restore_run", amount: 1500 }]), // Energy potion
+  ...createDosedConsumableEntries([3016, 3018, 3020, 3022], 229, "potion", 3, () => [{ op: "restore_run", amount: 2000 }]), // Super energy
+  // WIKI (Restore potion): Attack, Strength, Defence, Ranged and Magic "equal to 10 + 30% of the related maximum
+  // level", never above the level, and no Prayer: those five are all the engine's stats that drain.
+  ...createDosedConsumableEntries([2430, 127, 129, 131], 229, "potion", 3, () => [{ op: "restore_all_stats", formula: "restore" }]), // Restore potion
+  // WIKI (Zamorak brew): Attack "2 + 20% of the player's base Attack level", Strength "2 + 12%", Defence lowered by
+  // "2 + 10% of the player's current Defence level", "current Hitpoints by 12%, rounded down, though it will not lower
+  // a player's Hitpoints below the minimum of 1", and Prayer restored by floor(Prayer level / 10).
+  ...createDosedConsumableEntries([2450, 189, 191, 193], 229, "potion", 3, () => [ // Zamorak brew
+    { op: "boost_formula", stat: "attack", scaleStat: "attack", percent: 0.2, flat: 2 },
+    { op: "boost_formula", stat: "strength", scaleStat: "strength", percent: 0.12, flat: 2 },
+    { op: "drain_formula", stat: "defence", percent: 0.1, flat: 2 },
+    { op: "self_damage_formula", percent: 0.12, flat: 0 },
+    { op: "restore_prayer_formula", formula: "zamorak_brew" },
+  ]),
+};
+var wikiPotionConsumables = {
+  ...createDosedConsumableEntries([2428, 121, 123, 125], 229, "potion", 3, () => [statBoost("attack", 0.1, 3)]), // Attack potion
+  ...createDosedConsumableEntries([113, 115, 117, 119], 229, "potion", 3, () => [statBoost("strength", 0.1, 3)]), // Strength potion
+  ...createDosedConsumableEntries([2432, 133, 135, 137], 229, "potion", 3, () => [statBoost("defence", 0.1, 3)]), // Defence potion
+  ...createDosedConsumableEntries([9739, 9741, 9743, 9745], 229, "potion", 3, () => [statBoost("attack", 0.1, 3), statBoost("strength", 0.1, 3)]), // Combat potion
+  ...createDosedConsumableEntries([2436, 145, 147, 149], 229, "potion", 3, () => [statBoost("attack", 0.15, 5)]), // Super attack
+  ...createDosedConsumableEntries([2440, 157, 159, 161], 229, "potion", 3, () => [statBoost("strength", 0.15, 5)]), // Super strength
+  ...createDosedConsumableEntries([2442, 163, 165, 167], 229, "potion", 3, () => [statBoost("defence", 0.15, 5)]), // Super defence
+  ...createDosedConsumableEntries([3040, 3042, 3044, 3046], 229, "potion", 3, () => [statBoost("magic", 0, 4)]), // Magic potion
+  ...createDosedConsumableEntries([22449, 22452, 22455, 22458], 229, "potion", 3, () => [statBoost("defence", 0.15, 5), statBoost("magic", 0, 4)]), // Battlemage potion
+  ...divinePotion([23697, 23700, 23703, 23706], () => [statBoost("attack", 0.15, 5)]), // Divine super attack potion
+  ...divinePotion([23709, 23712, 23715, 23718], () => [statBoost("strength", 0.15, 5)]), // Divine super strength potion
+  ...divinePotion([23721, 23724, 23727, 23730], () => [statBoost("defence", 0.15, 5)]), // Divine super defence potion
+  ...divinePotion([23745, 23748, 23751, 23754], () => [statBoost("magic", 0, 4)]), // Divine magic potion
+  ...divinePotion([24635, 24638, 24641, 24644], () => [statBoost("defence", 0.15, 5), statBoost("ranged", 0.1, 4)]), // Divine bastion potion
+  ...divinePotion([24623, 24626, 24629, 24632], () => [statBoost("defence", 0.15, 5), statBoost("magic", 0, 4)]), // Divine battlemage potion
+  // The Chambers of Xeric's: their gourd vial goes with the last dose, as its other potions' (raidPotionConsumables).
+  ...createDosedConsumableEntries([20916, 20915, 20914, 20913], null, "potion", 3, () => [statBoost("attack", 0.1, 4), statBoost("defence", 0.1, 4), statBoost("strength", 0.1, 4)]), // Elder (-)
+  ...createDosedConsumableEntries([20928, 20927, 20926, 20925], null, "potion", 3, () => [statBoost("ranged", 0.1, 4)]), // Twisted (-)
+  ...createDosedConsumableEntries([20940, 20939, 20938, 20937], null, "potion", 3, () => [statBoost("magic", 0.1, 4)]), // Kodai (-)
+  ...createDosedConsumableEntries([20920, 20919, 20918, 20917], null, "potion", 3, () => [statBoost("attack", 0.13, 5), statBoost("defence", 0.13, 5), statBoost("strength", 0.13, 5)]), // Elder potion
+  ...createDosedConsumableEntries([20932, 20931, 20930, 20929], null, "potion", 3, () => [statBoost("ranged", 0.13, 5)]), // Twisted potion
+  ...createDosedConsumableEntries([20944, 20943, 20942, 20941], null, "potion", 3, () => [statBoost("magic", 0.13, 5)]), // Kodai potion
+  ...createDosedConsumableEntries([20924, 20923, 20922, 20921], null, "potion", 3, () => [statBoost("attack", 0.16, 6), statBoost("defence", 0.16, 6), statBoost("strength", 0.16, 6)]), // Elder (+)
+  ...createDosedConsumableEntries([20936, 20935, 20934, 20933], null, "potion", 3, () => [statBoost("ranged", 0.16, 6)]), // Twisted (+)
+  ...createDosedConsumableEntries([20948, 20947, 20946, 20945], null, "potion", 3, () => [statBoost("magic", 0.16, 6)]), // Kodai (+)
+  // Ancient brew. WIKI: Magic 2 + 5%; Prayer 2 + 10%, "with the ability to restore up to 5% over the player's base
+  // Prayer level" (the forgotten brew's restore); Attack, Strength and Defence drained by 10% + 2 of the current level.
+  ...createDosedConsumableEntries([26340, 26342, 26344, 26346], 229, "potion", 3, () => [
+    statBoost("magic", 0.05, 2),
+    { op: "restore_prayer_formula", formula: "forgotten_brew", overBasePercent: 0.05 },
+    { op: "drain_formula", stat: "attack", percent: 0.1, flat: 2 },
+    { op: "drain_formula", stat: "strength", percent: 0.1, flat: 2 },
+    { op: "drain_formula", stat: "defence", percent: 0.1, flat: 2 },
+  ]),
+};
 var consumableDefinitionByItemId = {
   ...extraPotionConsumables,
   ...raidPotionConsumables,
+  ...wikiFoodConsumables,
+  ...bittenFoodConsumables,
+  ...wikiPotionConsumables,
+  ...morePotionConsumables,
   23874: { // WIKI: Paddlefish heals 20 Hitpoints.
     track: "food",
     delayTicks: 3,
@@ -923,7 +1238,7 @@ function applyHealFormula(playerState, baseAmount, scaleStat, healingMultiplier,
     playerHP: healedHp,
   };
 }
-function applyDelayedHeal(playerState, healAmount, delayTicks, group, curesPoison) {
+function applyDelayedHeal(playerState, healAmount, delayTicks, group, curesPoison, restoresRun) {
   const keptEffects = group
     ? playerState.activeEffects.filter((activeEffect) => activeEffect.data?.group !== group)
     : playerState.activeEffects;
@@ -937,6 +1252,7 @@ function applyDelayedHeal(playerState, healAmount, delayTicks, group, curesPoiso
       amount: healAmount,
       group: group,
       ...(curesPoison ? { curesPoison: true } : {}),
+      ...(restoresRun ? { restoresRun } : {}),
     },
   };
   return {
@@ -1130,7 +1446,7 @@ function applyConsumableEffect(effect, playerState, effectModifiers) {
       return addPlayerHpCapped(playerState, healAmount, effectModifiers?.blockOverheal ? playerState.maxHP : playerState.maxHP + healAmount);
     }
     case "delayed_heal":
-      return applyDelayedHeal(playerState, scaleByOptionalMultiplier(effect.amount, effectModifiers?.healing), effect.delayTicks, effect.group, effect.curesPoison);
+      return applyDelayedHeal(playerState, scaleByOptionalMultiplier(effect.amount, effectModifiers?.healing), effect.delayTicks, effect.group, effect.curesPoison, effect.restoresRun);
     case "boost_formula":
       return applyBoostFormula(playerState, effect.stat, scalePercentPlusFlat(playerState.stats[effect.scaleStat].max, effect.percent, effect.flat));
     case "divine_decay_lock":

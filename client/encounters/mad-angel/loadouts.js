@@ -4,7 +4,7 @@
 // so it is worn without a shield: the guide's shields go with its one-handed weapons. The granite hammer is its
 // golembane weapon (+30% against her, client/engine/playerAttack/formula.js) and the low-level tab's first. Its
 // inventory: a special attack weapon, a divine super combat potion, prayer potions, food and the Book of the Dead.
-// Sharks are not edible in the client: anglerfish, as the other bosses' setups.
+// The food is anglerfish, as the other bosses' setups.
 const anglerfish = 13441;
 const prayerPotion = 2434; // Prayer potion(4)
 const divineSuperCombat = 23685; // Divine super combat potion(4)

@@ -266,7 +266,11 @@ export const prayerLeaves = {
   melee: 0.1,
   range: 0.55, // WIKI: "reduces it by about 45%, to a max of 18"
   magic: 0.5, // WIKI: "reduces it by about 50%"
-  cleave: 0.34, // WIKI: "reducing the damage by ~66%"
+  // OBS (52 kills of December 2026, BigSneezi's and sendtherapy's): through
+  // Protect from Melee it dealt 14, 15, 15, 16 and 19 (5 of 5 that caught him
+  // behind it), half of 25 to 38; WIKI's "reducing the damage by ~66%" would
+  // leave 12 at most.
+  cleave: 0.5,
 };
 const maxDefenceDrain = 45; // WIKI: "His Defence level can be only drained by up to 45 levels"
 // Aranea boots, WIKI and OBS (tsps, recordings 4060, 4067): they negate his

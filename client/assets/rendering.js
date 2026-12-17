@@ -10372,6 +10372,7 @@ var Ph = new Float64Array(3);
 function _h(e, a) {
   return Th(e, a, {
     renderTexturedAsBlack: true,
+    resolveTextureLayer: re.resolve,
     normals: false,
   });
 }
@@ -15106,6 +15107,12 @@ function Xb(e, a, t = false) {
       perVertexHslColors: r.hslColors,
       perVertexAlphas: r.alphas,
       perVertexFaceBias: r.faceBias,
+      ...(r.uvs && r.textureIds
+        ? {
+            uvs: r.uvs,
+            perVertexTextureIds: r.textureIds,
+          }
+        : {}),
       depth: a === "opaque" ? "readwrite" : "read",
       blend: a === "transparent" ? "normal" : undefined,
       animated: t,
@@ -15129,6 +15136,8 @@ function Jb(e) {
           perVertexHslColors: e.perVertexHslColors,
           perVertexAlphas: e.perVertexAlphas,
           perVertexFaceBias: e.perVertexFaceBias,
+          uvs: e.uvs,
+          perVertexTextureIds: e.perVertexTextureIds,
         });
       }
     }
@@ -15199,6 +15208,8 @@ function ry(e, a) {
             perVertexHslColors: e.perVertexHslColors,
             perVertexAlphas: e.perVertexAlphas,
             perVertexFaceBias: e.perVertexFaceBias,
+            uvs: e.uvs,
+            perVertexTextureIds: e.perVertexTextureIds,
           });
         }
       }
@@ -15274,6 +15285,8 @@ function ly(e, a) {
               perVertexHslColors: perVertexHslColors,
               perVertexAlphas: perVertexAlphas,
               perVertexFaceBias: perVertexFaceBias,
+              uvs: uvs,
+              perVertexTextureIds: perVertexTextureIds,
               ...l
             } = e;
             return {
@@ -15855,10 +15868,12 @@ var SpotAnimRenderer = class e {
         return;
       }
       const s = this.resolveFrameProgress(a, n.frameLengths);
+      // A skeletal one has no baked frames to index: the frame its poser poses.
+      const poser = this.skeletalPosers.get(a.spotAnimId);
       e.push({
         actorId: `spotanim:${t}`,
         seqId: n.seqType.id,
-        currentFrame: this.resolveFrameIndex(n, s),
+        currentFrame: poser ? poser.frameAt(s) : this.resolveFrameIndex(n, s),
         seqType: n.seqType,
         position: a.hasRenderCenter
           ? [a.renderCenter[0], a.renderCenter[1]]
@@ -16045,6 +16060,8 @@ var SpotAnimRenderer = class e {
               r.perVertexHslColors = l.hslColors;
               r.perVertexAlphas = l.alphas;
               r.perVertexFaceBias = l.faceBias;
+              r.uvs = l.uvs;
+              r.perVertexTextureIds = l.textureIds;
             }
             this.setInstanceAtlas(r, null);
             r.meshId = `${n.meshId}-sorted`;
@@ -16100,6 +16117,8 @@ var SpotAnimRenderer = class e {
     i.perVertexHslColors = a.perVertexHslColors;
     i.perVertexAlphas = a.perVertexAlphas;
     i.perVertexFaceBias = a.perVertexFaceBias;
+    i.uvs = a.uvs;
+    i.perVertexTextureIds = a.perVertexTextureIds;
     i.depth = a.depth;
     i.blend = a.blend;
     i.zIndex = s?.zIndex ?? a.zIndex;
@@ -16301,6 +16320,13 @@ var SpotAnimRenderer = class e {
       n,
     ).transparentFaces;
     const perVertexFaceBias2 = e.perVertexFaceBias;
+    const textured =
+      e.uvs && e.perVertexTextureIds
+        ? {
+            uvs: e.uvs,
+            textureIds: e.perVertexTextureIds,
+          }
+        : undefined;
     s.permuteBuffers ??= {
       positions: new Float32Array(a.length),
       hslColors: new Float32Array(perVertexHslColors2.length),
@@ -16310,6 +16336,13 @@ var SpotAnimRenderer = class e {
         : undefined,
     };
     const permuteBuffers2 = s.permuteBuffers;
+    if (
+      textured &&
+      (!permuteBuffers2.uvs || permuteBuffers2.uvs.length < textured.uvs.length)
+    ) {
+      permuteBuffers2.uvs = new Float32Array(textured.uvs.length);
+      permuteBuffers2.textureIds = new Float32Array(textured.textureIds.length);
+    }
     if (permuteBuffers2.positions.length < a.length) {
       permuteBuffers2.positions = new Float32Array(a.length);
     }
@@ -16342,6 +16375,7 @@ var SpotAnimRenderer = class e {
       perVertexAlphas2,
       perVertexFaceBias2,
       permuteBuffers2,
+      textured,
     );
   }
   isTransparentPartVisible(e, a) {
@@ -17326,6 +17360,7 @@ function Iy(e, a) {
   e.brightness = undefined;
   e.contrast = undefined;
   e.saturation = undefined;
+  e.textureAnimators = undefined;
   return e;
 }
 function Cy(e) {
@@ -18883,6 +18918,94 @@ var PicoGLRenderer = class {
     }
     a(null);
   }
+  // An encounter's texture animators (renderConfig.textureAnimators, on the frame queue): { [textureId]: (timeMs,
+  // base, out, size) => void }, writing the texture's pixels for this moment into `out` from its decoded pixels `base`
+  // (RGBA bytes, size x size, as uploaded). A layer is uploaded again, with its mip levels, only when its pixels change.
+  // A layer animated before and not now (the encounter left, or its animator gone) gets its decoded pixels back.
+  runTextureAnimators(e) {
+    const manager = this.textureArrayManager;
+    const array = this.textureArray;
+    const gl = this.gl;
+    if (!manager || !array || !gl) {
+      return;
+    }
+    // A texture array built again (a lost context) holds the decoded pixels already.
+    if (this.textureAnimatorState?.array !== array) {
+      if (!e) {
+        return;
+      }
+      this.textureAnimatorState = { array, layers: new Map() };
+    }
+    const layers = this.textureAnimatorState.layers;
+    const animated = new Set();
+    const now = performance.now();
+    for (const key of e ? Object.keys(e) : []) {
+      const animate = e[key];
+      const layer = manager.getTextureIndex(Number(key));
+      if (typeof animate !== "function" || layer < 1) {
+        continue;
+      }
+      animated.add(layer);
+      let state = layers.get(layer);
+      if (!state) {
+        const size = 128;
+        const pixels = manager.textureLoader.getPixelsArgb(Number(key), size, true, 1);
+        const base = new Uint8Array(new Int32Array(pixels).buffer);
+        state = { size, base, out: new Uint8Array(base.length), last: new Uint8Array(base) };
+        layers.set(layer, state);
+      }
+      const { size, base, out, last } = state;
+      animate(now, base, out, size);
+      if (lz(last, out)) {
+        continue;
+      }
+      last.set(out);
+      this.uploadTextureLayer(gl, array, layer, out, size);
+    }
+    for (const [layer, state] of layers) {
+      if (animated.has(layer)) {
+        continue;
+      }
+      if (!lz(state.last, state.base)) {
+        this.uploadTextureLayer(gl, array, layer, state.base, state.size);
+      }
+      layers.delete(layer);
+    }
+  }
+  uploadTextureLayer(gl, array, layer, out, size) {
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, array.texture);
+    const flip = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL);
+    const premultiply = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
+    const alignment = gl.getParameter(gl.UNPACK_ALIGNMENT);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    // Level 0, then each mip level a 2x2 box average of the one above, as generateMipmap makes them.
+    let level = out;
+    let s = size;
+    for (let mip = 0; s >= 1; mip++) {
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, mip, 0, 0, layer, s, s, 1, gl.RGBA, gl.UNSIGNED_BYTE, level);
+      if (s === 1) {
+        break;
+      }
+      const h = s >> 1;
+      const next = new Uint8Array(h * h * 4);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < h; x++) {
+          for (let c = 0; c < 4; c++) {
+            const i = (y * 2 * s + x * 2) * 4 + c;
+            next[(y * h + x) * 4 + c] = (level[i] + level[i + 4] + level[i + s * 4] + level[i + s * 4 + 4] + 2) >> 2;
+          }
+        }
+      }
+      level = next;
+      s = h;
+    }
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premultiply);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, alignment);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+  }
   getTextureArrayManager() {
     return this.textureArrayManager;
   }
@@ -19534,6 +19657,7 @@ var PicoGLRenderer = class {
     const r = queue.contrast ?? 1;
     const i = queue.saturation ?? 1;
     this.textureAnimTimeCycles = (performance.now() / 20) % 128;
+    this.runTextureAnimators(queue.textureAnimators);
     if (
       camera.kind === "3d" &&
       this.programs.size > 0 &&
@@ -30805,6 +30929,25 @@ var KL = {
     defend: -1,
     mainAttack: 426,
   },
+  // Webweaver bow (charged): the charged bow is its own item, not a variant of the
+  // uncharged one, so it carries the same stances as 27652 above.
+  27655: {
+    idle: 808,
+    walk: 819,
+    run: 824,
+    walkBack: 820,
+    turnLeft: 821,
+    turnRight: 822,
+    turn180: 823,
+    standTurn: 823,
+    shuffle: -1,
+    attackStyle1: -1,
+    attackStyle2: -1,
+    attackStyle3: 1074,
+    attackStyle4: 424,
+    defend: -1,
+    mainAttack: 426,
+  },
   27657: {
     idle: 244,
     walk: 247,
@@ -31699,18 +31842,21 @@ var qL = {
     sourceName: "Bolts",
   },
   // Ascension bolts: ASCENSION_CROSSBOWBOLT_TRAVEL and, for the onyx ones, ASCENSION_CROSSBOWBOLT_ONYX_TRAVEL
-  // (CACHE: spot animation names). The heights and timing are the standard bolts' (inferred).
+  // (CACHE: spot animation names). OBS (46 Fractured Archive and Archive Guardian recordings, issue #369): every
+  // one of 4,935 recorded shots, the recorder's own with bolts 34696 and other players', flew as 4439, from 167 to
+  // 146 on slope 5, starting 32 client cycles after the left hand's shot and 30 after the right's; the one delay
+  // here is the left's. No onyx bolt is known to have been recorded: theirs stays the cache's name (inferred).
   ...Object.fromEntries([34684, 34690, 34696, 34702, 34708].map((boltId) => [boltId, {
     attackAnimation: 15114,
     castSpotanim: -1,
     castSpotanimHeight: 92,
-    projectileId: boltId >= 34702 ? 4438 : 4437,
-    projectileStartHeight: 172,
-    projectileEndHeight: 144,
+    projectileId: boltId >= 34702 ? 4438 : 4439,
+    projectileStartHeight: 167,
+    projectileEndHeight: 146,
     projectileSlope: 5,
-    projectileStartDelay: 41,
+    projectileStartDelay: 32,
     hitSpotanim: -1,
-    hitSpotanimHeight: 144,
+    hitSpotanimHeight: 146,
     sourceName: "Ascension bolts",
   }])),
   9706: {
@@ -32725,6 +32871,36 @@ var CD = {
     hitSpotanimHeight: 0,
     sourceName: "Venator bow",
   },
+  // Webweaver bow: fires without ammunition, as Craw's bow does. Its shot is the bows' own
+  // HUMAN_BOW, 426 (CACHE: sequence name); the cache names no arrow graphic of its own, so the
+  // rune arrow's launch and travel (24 and 15, RUNE_ARROW_LAUNCH/TRAVEL) stand in, with the
+  // ordinary bow projectile timings (as the crystal bows above). The special's visuals are PD's.
+  27652: {
+    attackAnimation: 426,
+    castSpotanim: 24,
+    castSpotanimHeight: 96,
+    projectileId: 15,
+    projectileStartHeight: 163,
+    projectileEndHeight: 146,
+    projectileSlope: 15,
+    projectileStartDelay: 41,
+    hitSpotanim: -1,
+    hitSpotanimHeight: 0,
+    sourceName: "Webweaver bow",
+  },
+  27655: {
+    attackAnimation: 426,
+    castSpotanim: 24,
+    castSpotanimHeight: 96,
+    projectileId: 15,
+    projectileStartHeight: 163,
+    projectileEndHeight: 146,
+    projectileSlope: 15,
+    projectileStartDelay: 41,
+    hitSpotanim: -1,
+    hitSpotanimHeight: 0,
+    sourceName: "Webweaver bow",
+  },
 };
 function xD(e, a) {
   return {
@@ -32788,6 +32964,19 @@ var zaryteEvokeVisuals = {
   hitSpotanimHeight: 146,
   sourceName: "Zaryte crossbow spec",
 };
+var webweaverSwarmVisuals = {
+  attackAnimation: 9964,
+  castSpotanim: 2354,
+  castSpotanimHeight: 96,
+  projectileId: -1,
+  projectileStartHeight: 163,
+  projectileEndHeight: 146,
+  projectileSlope: 15,
+  projectileStartDelay: 41,
+  hitSpotanim: 2355,
+  hitSpotanimHeight: 0,
+  sourceName: "Webweaver bow spec",
+};
 var PD = {
   ...RD,
   // Seercull, Soulshot: the bow's own line of the weapon table above (cast
@@ -32825,6 +33014,13 @@ var PD = {
     hitSpotanim: 2908,
     hitSpotanimHeight: 0,
   },
+  // Swarm, the Webweaver bow's special: HUMAN_SPECIAL01_WEBWEAVER, 9964, with
+  // FX_WEBWEAVER01_LAUNCH_SPOTANIM, 2354, on the player and
+  // FX_WEBWEAVER01_IMPACT_SPOTANIM, 2355, on the target (CACHE: sequence and spot
+  // animation names). The cache names no travel graphic, so no projectile is drawn;
+  // the hit timing is the ordinary bow's.
+  27652: webweaverSwarmVisuals,
+  27655: webweaverSwarmVisuals,
 };
 Object.values(AD);
 Object.values(CD);
@@ -44759,6 +44955,10 @@ var UIOverlayRenderer = class e {
       magic_range: "/assets/ui/overhead_magic_missiles.png",
       melee_range: "/assets/ui/overhead_melee_missiles.png",
       magic_melee: "/assets/ui/overhead_melee_magic.png",
+      // The Ancient Curses an NPC shows (CACHE: sprite 440, frames 11, 15 and 16).
+      soulSplit: "/assets/ui/overhead_soul_split.png",
+      deflectMelee: "/assets/ui/overhead_deflect_melee.png",
+      deflectRange: "/assets/ui/overhead_deflect_missiles.png",
     };
     const h = e.OSRS_HEALTHBAR_HEIGHT;
     for (const l of n) {
@@ -48328,6 +48528,7 @@ var SceneCompositor = class e {
     n.brightness = options.brightness;
     n.contrast = options.contrast;
     n.saturation = options.saturation;
+    n.textureAnimators = this.encounterRenderConfig?.textureAnimators;
     const B = this.getNpcVisualDeltaMs(p ? (frameDeltaMs ?? 0) : undefined);
     const W = w ? 0 : B;
     const R = W * this.speedMultiplier;
@@ -63029,7 +63230,9 @@ var bZ = ({
     if (
       locModelLoader &&
       mapLocs &&
-      mapLocs.length > 0 &&
+      // A square with no map object still loads them when the encounter
+      // draws objects of its own (the sandbox's open arena: its wall).
+      (mapLocs.length > 0 || sceneBuilder.sceneObjectController) &&
       je &&
       sceneBuilder.isTerrainLoaded() &&
       !sceneBuilder.isLocsLoaded()

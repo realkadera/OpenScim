@@ -160,7 +160,11 @@ export function sightStrength(startTick, cycle) {
 // The gas. WIKI: the first spit three standard attacks after the first gaze,
 // never straight after a gaze (one more standard attack first).
 const firstGasAutos = 3;
-const spitTicks = 3; // OBS, OBS 11/24: two spits three ticks apart
+// When each spit of a volley comes, from the first. OBS, OBS 11/24: two spits
+// three ticks apart. OBS (Roe's osrs-boss-simulator, docs/bosses/duke.md 2:
+// two awakened volleys recorded, 2 of 2): the awakened four come 3, 2 and 2
+// ticks apart.
+const spitOffsets = [0, 3, 5, 7];
 // OBS 11/24: his next attack is an attack's time after the spit, and 2 ticks
 // more after two spits (4 of 4 after one, 6 of 6 after two, enraged or not).
 // More for each further one (the awakened four) is inferred.
@@ -232,11 +236,13 @@ export const versions = {
     iciclesMaxHit: 11, // WIKI
     slamMaxHit: 56, // WIKI
     magicMaxHit: 48, // WIKI
-    // inferred: no source gives the least. WIKI: "almost assured to kill", and
-    // a player's lowest was in the high 80s or low 90s, rounded down here.
-    gazeMinHit: 85,
+    // OBS (Roe's osrs-boss-simulator, docs/bosses/duke.md 3.3): four gazes
+    // that found the player, the least 80. WIKI: "almost assured to kill".
+    gazeMinHit: 80,
     gazeMaxHit: 101, // WIKI
-    gasMaxHit: 12, // WIKI
+    // OBS (Roe's osrs-boss-simulator, docs/bosses/duke.md 4.3): 11 hits of 10
+    // to 12. WIKI: up to 12.
+    gasHit: [10, 12],
     // WIKI: one spit above half his hitpoints (242), two below.
     spits: (hp) => (hp > 242 ? 1 : 2),
   },
@@ -247,9 +253,11 @@ export const versions = {
     iciclesMaxHit: 16, // inferred: the post-quest 11 of 56, of his 81
     slamMaxHit: 81, // WIKI
     magicMaxHit: 71, // WIKI
-    gazeMinHit: 102, // inferred: the post-quest 85 of 101, of his 121
+    gazeMinHit: 96, // inferred: the post-quest 80 of 101, of his 121
     gazeMaxHit: 121, // WIKI
-    gasMaxHit: 27, // WIKI: "about 26-27"
+    // WIKI: "about 26-27". The least is Roe's (osrs-boss-simulator,
+    // docs/bosses/duke.md 4.3), near the post-quest 10 of 12: inferred.
+    gasHit: [24, 27],
     // WIKI: one spit above 76% of his hitpoints, four in a row below.
     spits: (hp) => (hp >= 1697 * 0.76 ? 1 : 4),
   },
@@ -396,7 +404,7 @@ class DukeSucellusEncounter {
       const count = this.version.spits(npc.vitals.hp);
       npc.combat.nextActionTick = context.tick + speed + (count - 1) * furtherSpitTicks;
       const life = npc.vitals.hp <= this.version.enrageHp ? enragedGasLifeTicks : gasLifeTicks;
-      for (let n = 0; n < count; n++) this.spits.push({ tick: context.tick + n * spitTicks, endTick: context.tick + gasHolderTicks + life + n });
+      for (let n = 0; n < count; n++) this.spits.push({ tick: context.tick + spitOffsets[n], endTick: context.tick + gasHolderTicks + life + n });
       return idle;
     }
     npc.combat.nextActionTick = context.tick + speed;
@@ -497,7 +505,7 @@ class DukeSucellusEncounter {
       else if (age > 0 && age % gasIdleEvery === 0 && context.tick < cloud.endTick) graphics.push({ spotAnimId: spots.gasIdle, target: tileTarget(cloud.vent), height: 0, delayCycles: 0 });
       if (context.tick === cloud.endTick) graphics.push({ spotAnimId: spots.gasEnd, target: tileTarget(cloud.vent), height: 0, delayCycles: 0 });
       if (alive && context.tick >= cloud.hurtFrom && context.tick < cloud.endTick && inGas(at, cloud.vent))
-        hits.push({ source: "Duke Sucellus' gas", attackType: "typeless", baseDamage: [0, this.version.gasMaxHit], playerPosition: at });
+        hits.push({ source: "Duke Sucellus' gas", attackType: "typeless", baseDamage: this.version.gasHit, playerPosition: at });
     }
     if (graphics.length) emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [], graphics });
     this.clouds = this.clouds.filter((cloud) => cloud.endTick > context.tick);

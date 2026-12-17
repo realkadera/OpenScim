@@ -7511,6 +7511,7 @@ var cce =
 var dce = "docs/packets/blowpipe-spec-bowfa-attacks-packet-data.txt";
 var CRYSTAL_BOW_OBSERVATION = "docs/research/crystal-bow.md#shot";
 var ZARYTE_CROSSBOW_OBSERVATION = "OBS: 12 recorded Nex kills, 2026-11-26";
+var ARCHIVE_WEAPONS_OBSERVATION = "OBS: 46 Fractured Archive and Archive Guardian recordings, issue #369";
 var hce = "docs/packets/inferno-waves-69-zuk-packet-data.txt";
 var pce = "docs/packets/abyssal-bludgeon-special-attack-packet-data.txt";
 var mce = "docs/packets/colosseum-no-sol-packet-data.txt";
@@ -7796,20 +7797,48 @@ var VERIFIED_WEAPONS = {
     projectile: [ZARYTE_CROSSBOW_OBSERVATION],
     special: [ZARYTE_CROSSBOW_OBSERVATION, "WIKI: Zaryte crossbow"],
   },
+  // Compared with 46 Fractured Archive and Archive Guardian recordings (issue #369). The Obligator: 969 of the
+  // recorder's Thrusts with animation 15123, graphic 4423 and sounds 12657, 12654 and 12655, and 6 Smashes with 15122
+  // and sounds 12652 and 12653. The Ascension crossbows: 4,935 shots, the recorder's and other players', with
+  // animations 15114 and 15116 and projectile 4439, the recorder's 1,908 with sound 12648.
+  34715: {
+    name: "Obligator",
+    animation: [ARCHIVE_WEAPONS_OBSERVATION],
+    sound: [ARCHIVE_WEAPONS_OBSERVATION],
+    projectile: "none",
+    special: "none",
+  },
+  34681: {
+    name: "Ascension crossbows",
+    animation: [ARCHIVE_WEAPONS_OBSERVATION],
+    sound: [ARCHIVE_WEAPONS_OBSERVATION],
+    projectile: [ARCHIVE_WEAPONS_OBSERVATION],
+    special: "none",
+  },
 };
 function Mce(h2) {
   return VERIFIED_WEAPONS[h2];
 }
 var CHINCHOMPA_SOUNDS_UNMODELLED = "Throw and explosion sounds not modeled.";
 var CHINCHOMPA_GRAPHICS_UNVERIFIED = "Projectile graphic unverified.";
+var webweaverLimitations = [
+  "Charges not tracked; always charged.",
+  "The Wilderness 50% ether boost is not applied.",
+  "Swarm's per-hit poison (chance unpublished) is not applied.",
+  "Arrow stands in for the bow's own projectile.",
+  "Swarm compared with a recording only at the Leviathan, inside the pathfinder's aura (hits roll the full max hit there); the 40% per-hit cap elsewhere is the WIKI's.",
+];
 var WEAPON_VERIFICATION_LIMITATIONS = {
   29000: ["Special attack unavailable."],
-  24424: ["Special attack unavailable."],
   27610: [
     "Charges not tracked; always charged.",
     "Ricochet target choice approximated.",
     "Ricochet Salve and flat armour exceptions not modeled.",
   ],
+  // Webweaver bow (WIKI): rules from the wiki, animations and graphics from the cache's
+  // names; no recording was compared. The wiki does not publish Swarm's poison chance.
+  27652: webweaverLimitations,
+  27655: webweaverLimitations,
   29796: [
     "Special attack needs poison; not simulated.",
     "Venom passive not simulated.",
@@ -7822,10 +7851,16 @@ var WEAPON_VERIFICATION_LIMITATIONS = {
   22292: ["Venom not simulated."],
   11959: [CHINCHOMPA_SOUNDS_UNMODELLED],
   10033: [CHINCHOMPA_GRAPHICS_UNVERIFIED, CHINCHOMPA_SOUNDS_UNMODELLED],
-  10034: [CHINCHOMPA_GRAPHICS_UNVERIFIED, CHINCHOMPA_SOUNDS_UNMODELLED],
+  // The red chinchompa's throw as recorded (issue #369: 111 of other players' throws flew as projectile 909, from
+  // 163 to 146 on slope 15, 21 client cycles on, with graphic 157 at height 92 on what they hit).
+  10034: [CHINCHOMPA_SOUNDS_UNMODELLED],
   // The Blood Moon Rises' and Wyrmscraig's weapons and the ham joint: their rules from the wiki, their animations and
-  // graphics from the cache's names, checked in the simulator (2026-11-28); no recording was compared.
-  33631: ["Not compared with a recording.", "Brutal Swing's graphic is drawn on the player (inferred)."],
+  // graphics from the cache's names, checked in the simulator (2026-11-28); no recording was compared, but for the
+  // Crimson kisten (issue #369: 175 Brutal Swings with animation 14255 and graphic 3908 on the player, and 17
+  // ordinary attacks with 14253; of the recorder's own only 2 were ordinary, too few for the sound).
+  33631: ["Ordinary attacks' sound not compared with a recording."],
+  // The onyx bolts were not recorded (issue #369).
+  34681: ["Onyx Ascension bolts' projectile not compared with a recording."],
   33716: ["Not compared with a recording; thrown as the knives are (inferred).", "Vampyre tiers' immunities not modeled."],
   34027: [
     "Not compared with a recording.",
@@ -8183,41 +8218,261 @@ function dde(h2, h3) {
   }
 }
 var CONSUMABLE_ITEM_NAMES = {
+  113: "Strength potion(4)",
+  115: "Strength potion(3)",
+  117: "Strength potion(2)",
+  119: "Strength potion(1)",
+  121: "Attack potion(3)",
+  123: "Attack potion(2)",
+  125: "Attack potion(1)",
+  127: "Restore potion(3)",
+  129: "Restore potion(2)",
+  131: "Restore potion(1)",
+  133: "Defence potion(3)",
+  135: "Defence potion(2)",
+  137: "Defence potion(1)",
   139: "Prayer potion(3)",
   141: "Prayer potion(2)",
   143: "Prayer potion(1)",
+  145: "Super attack(3)",
+  147: "Super attack(2)",
+  149: "Super attack(1)",
+  157: "Super strength(3)",
+  159: "Super strength(2)",
+  161: "Super strength(1)",
+  163: "Super defence(3)",
+  165: "Super defence(2)",
+  167: "Super defence(1)",
   169: "Ranging potion(3)",
   171: "Ranging potion(2)",
   173: "Ranging potion(1)",
+  175: "Antipoison(3)",
+  177: "Antipoison(2)",
+  179: "Antipoison(1)",
+  181: "Superantipoison(3)",
+  183: "Superantipoison(2)",
+  185: "Superantipoison(1)",
+  189: "Zamorak brew(3)",
+  191: "Zamorak brew(2)",
+  193: "Zamorak brew(1)",
   229: "Vial",
+  315: "Shrimps",
+  319: "Anchovies",
+  325: "Sardine",
+  329: "Salmon",
+  333: "Trout",
+  337: "Giant carp",
+  339: "Cod",
+  347: "Herring",
+  351: "Pike",
+  355: "Mackerel",
+  361: "Tuna",
+  365: "Bass",
+  373: "Swordfish",
+  379: "Lobster",
+  385: "Shark",
+  391: "Manta ray",
+  397: "Sea turtle",
+  403: "Edible seaweed",
+  1861: "Ugthanki meat",
+  1883: "Ugthanki kebab",
+  1891: "Cake",
+  1893: "2/3 cake",
+  1895: "Slice of cake",
+  1897: "Chocolate cake",
+  1899: "2/3 chocolate cake",
+  1901: "Chocolate slice",
+  1942: "Potato",
+  1957: "Onion",
+  1959: "Pumpkin",
+  1961: "Easter egg",
+  1963: "Banana",
+  1965: "Cabbage",
+  1969: "Spinach roll",
+  1973: "Chocolate bar",
+  1982: "Tomato",
+  1985: "Cheese",
+  1993: "Jug of wine",
+  2003: "Stew",
+  2011: "Curry",
+  2102: "Lemon",
+  2104: "Lemon chunks",
+  2106: "Lemon slices",
+  2108: "Orange",
+  2110: "Orange chunks",
+  2112: "Orange slices",
+  2116: "Pineapple chunks",
+  2118: "Pineapple ring",
+  2120: "Lime",
+  2122: "Lime chunks",
+  2124: "Lime slices",
+  2126: "Dwellberries",
+  2128: "Equa leaves",
+  2140: "Cooked chicken",
+  2142: "Cooked meat",
+  2149: "Lava eel",
+  2152: "Toad's legs",
+  2162: "King worm",
+  2185: "Chocolate bomb",
+  2187: "Tangled toad's legs",
+  2191: "Worm hole",
+  2195: "Veg ball",
+  2205: "Worm crunchies",
+  2209: "Chocchip crunchies",
+  2213: "Spicy crunchies",
+  2217: "Toad crunchies",
+  2219: "Premade w'm batta",
+  2221: "Premade t'd batta",
+  2223: "Premade c+t batta",
+  2225: "Premade fr't batta",
+  2227: "Premade veg batta",
+  2229: "Premade choc bomb",
+  2231: "Premade ttl",
+  2233: "Premade worm hole",
+  2235: "Premade veg ball",
+  2237: "Premade w'm crun'",
+  2239: "Premade ch' crunch",
+  2241: "Premade s'y crunch",
+  2243: "Premade t'd crunch",
+  2253: "Worm batta",
+  2255: "Toad batta",
+  2259: "Cheese+tom batta",
+  2277: "Fruit batta",
+  2281: "Vegetable batta",
+  2289: "Plain pizza",
+  2291: "1/2 plain pizza",
+  2293: "Meat pizza",
+  2295: "1/2 meat pizza",
+  2297: "Anchovy pizza",
+  2299: "1/2 anchovy pizza",
+  2301: "Pineapple pizza",
+  2303: "1/2 pineapple pizza",
+  2309: "Bread",
+  2323: "Apple pie",
+  2325: "Redberry pie",
+  2327: "Meat pie",
+  2331: "Half a meat pie",
+  2333: "Half a redberry pie",
+  2335: "Half an apple pie",
+  2343: "Cooked oomlie wrap",
+  2428: "Attack potion(4)",
+  2430: "Restore potion(4)",
+  2432: "Defence potion(4)",
   2434: "Prayer potion(4)",
+  2436: "Super attack(4)",
+  2440: "Super strength(4)",
+  2442: "Super defence(4)",
   2444: "Ranging potion(4)",
+  2446: "Antipoison(4)",
+  2448: "Superantipoison(4)",
+  2450: "Zamorak brew(4)",
   2452: "Antifire potion(4)",
   2454: "Antifire potion(3)",
   2456: "Antifire potion(2)",
   2458: "Antifire potion(1)",
+  2878: "Cooked chompy",
+  3008: "Energy potion(4)",
+  3010: "Energy potion(3)",
+  3012: "Energy potion(2)",
+  3014: "Energy potion(1)",
+  3016: "Super energy(4)",
+  3018: "Super energy(3)",
+  3020: "Super energy(2)",
+  3022: "Super energy(1)",
   3024: "Super restore(4)",
   3026: "Super restore(3)",
   3028: "Super restore(2)",
   3030: "Super restore(1)",
+  3040: "Magic potion(4)",
+  3042: "Magic potion(3)",
+  3044: "Magic potion(2)",
+  3046: "Magic potion(1)",
   3144: "Cooked karambwan",
+  3162: "Sliced banana",
+  3228: "Cooked rabbit",
+  4012: "Monkey nuts",
+  4014: "Monkey bar",
+  4016: "Banana stew",
   4417: "Guthix rest(4)",
   4419: "Guthix rest(3)",
   4421: "Guthix rest(2)",
   4423: "Guthix rest(1)",
+  4485: "White pearl",
+  4517: "Giant frog legs",
+  5943: "Antidote+(4)",
+  5945: "Antidote+(3)",
+  5947: "Antidote+(2)",
+  5949: "Antidote+(1)",
   5952: "Antidote++(4)",
   5954: "Antidote++(3)",
   5956: "Antidote++(2)",
   5958: "Antidote++(1)",
+  5972: "Papaya fruit",
+  6311: "Gout tuber",
+  6469: "White tree fruit",
   6685: "Saradomin brew(4)",
   6687: "Saradomin brew(3)",
   6689: "Saradomin brew(2)",
   6691: "Saradomin brew(1)",
+  6701: "Baked potato",
+  6703: "Potato with butter",
+  6705: "Potato with cheese",
+  6794: "Choc-ice",
+  6883: "Peach",
+  6961: "Baguette",
+  6962: "Triangle sandwich",
+  6963: "Roll",
+  6965: "Square sandwich",
+  7054: "Chilli potato",
+  7056: "Egg potato",
+  7058: "Mushroom potato",
+  7060: "Tuna potato",
+  7178: "Garden pie",
+  7180: "Half a garden pie",
+  7188: "Fish pie",
+  7190: "Half a fish pie",
+  7198: "Admiral pie",
+  7200: "Half an admiral pie",
+  7208: "Wild pie",
+  7210: "Half a wild pie",
+  7218: "Summer pie",
+  7220: "Half a summer pie",
+  7223: "Roast rabbit",
   7510: "Dwarven rock cake",
+  7530: "Cooked fishcake",
+  7568: "Cooked jubbly",
+  7572: "Red banana",
+  7573: "Tchiki monkey nuts",
+  7574: "Sliced red banana",
+  7579: "Stuffed snake",
+  7934: "Field ration",
+  7943: "Fresh monkfish",
+  7946: "Monkfish",
+  9052: "Locust meat",
+  9739: "Combat potion(4)",
+  9741: "Combat potion(3)",
+  9743: "Combat potion(2)",
+  9745: "Combat potion(1)",
+  9980: "Roast bird meat",
+  9988: "Roast beast meat",
+  10136: "Rainbow fish",
   10925: "Sanfew serum(4)",
   10927: "Sanfew serum(3)",
   10929: "Sanfew serum(2)",
   10931: "Sanfew serum(1)",
+  10962: "Frogburger",
+  10963: "Coated frogs' legs",
+  10964: "Bat shish",
+  10965: "Fingers",
+  10966: "Grubs à la mode",
+  10967: "Roast frog",
+  10968: "Mushrooms",
+  10969: "Fillets",
+  10970: "Loach",
+  10971: "Eel sushi",
+  11324: "Roe",
+  11326: "Caviar",
+  11936: "Dark crab",
   11951: "Extended antifire(4)",
   11953: "Extended antifire(3)",
   11955: "Extended antifire(2)",
@@ -8239,6 +8494,58 @@ var CONSUMABLE_ITEM_NAMES = {
   12917: "Anti-venom+(2)",
   12919: "Anti-venom+(1)",
   13441: "Anglerfish",
+  19659: "Half a botanical pie",
+  19662: "Botanical pie",
+  20856: "Pysk fish (0)",
+  20858: "Suphi fish (1)",
+  20860: "Leckish fish (2)",
+  20862: "Brawk fish (3)",
+  20864: "Mycil fish (4)",
+  20866: "Roqed fish (5)",
+  20868: "Kyren fish (6)",
+  20871: "Guanic bat (0)",
+  20873: "Prael bat (1)",
+  20875: "Giral bat (2)",
+  20877: "Phluxia bat (3)",
+  20879: "Kryket bat (4)",
+  20881: "Murng bat (5)",
+  20883: "Psykk bat (6)",
+  20913: "Elder (-)(1)",
+  20914: "Elder (-)(2)",
+  20915: "Elder (-)(3)",
+  20916: "Elder (-)(4)",
+  20917: "Elder potion (1)",
+  20918: "Elder potion (2)",
+  20919: "Elder potion (3)",
+  20920: "Elder potion (4)",
+  20921: "Elder (+)(1)",
+  20922: "Elder (+)(2)",
+  20923: "Elder (+)(3)",
+  20924: "Elder (+)(4)",
+  20925: "Twisted (-)(1)",
+  20926: "Twisted (-)(2)",
+  20927: "Twisted (-)(3)",
+  20928: "Twisted (-)(4)",
+  20929: "Twisted potion (1)",
+  20930: "Twisted potion (2)",
+  20931: "Twisted potion (3)",
+  20932: "Twisted potion (4)",
+  20933: "Twisted (+)(1)",
+  20934: "Twisted (+)(2)",
+  20935: "Twisted (+)(3)",
+  20936: "Twisted (+)(4)",
+  20937: "Kodai (-)(1)",
+  20938: "Kodai (-)(2)",
+  20939: "Kodai (-)(3)",
+  20940: "Kodai (-)(4)",
+  20941: "Kodai potion (1)",
+  20942: "Kodai potion (2)",
+  20943: "Kodai potion (3)",
+  20944: "Kodai potion (4)",
+  20945: "Kodai (+)(1)",
+  20946: "Kodai (+)(2)",
+  20947: "Kodai (+)(3)",
+  20948: "Kodai (+)(4)",
   // The Chambers of Xeric's potions (engine/consumables.js); CACHE names.
   20957: "Revitalisation (+)(1)",
   20958: "Revitalisation (+)(2)",
@@ -8272,6 +8579,8 @@ var CONSUMABLE_ITEM_NAMES = {
   20994: "Overload (+)(2)",
   20995: "Overload (+)(3)",
   20996: "Overload (+)(4)",
+  21687: "Half a mushroom pie",
+  21690: "Mushroom pie",
   21978: "Super antifire potion(4)",
   21981: "Super antifire potion(3)",
   21984: "Super antifire potion(2)",
@@ -8281,30 +8590,75 @@ var CONSUMABLE_ITEM_NAMES = {
   22212: "Extended super antifire(3)",
   22215: "Extended super antifire(2)",
   22218: "Extended super antifire(1)",
+  22449: "Battlemage potion(4)",
+  22452: "Battlemage potion(3)",
+  22455: "Battlemage potion(2)",
+  22458: "Battlemage potion(1)",
   22461: "Bastion potion(4)",
   22464: "Bastion potion(3)",
   22467: "Bastion potion(2)",
   22470: "Bastion potion(1)",
+  22792: "Half a dragonfruit pie",
+  22795: "Dragonfruit pie",
+  22929: "Dragonfruit",
   23685: "Divine super combat potion(4)",
   23688: "Divine super combat potion(3)",
   23691: "Divine super combat potion(2)",
   23694: "Divine super combat potion(1)",
+  23697: "Divine super attack potion(4)",
+  23700: "Divine super attack potion(3)",
+  23703: "Divine super attack potion(2)",
+  23706: "Divine super attack potion(1)",
+  23709: "Divine super strength potion(4)",
+  23712: "Divine super strength potion(3)",
+  23715: "Divine super strength potion(2)",
+  23718: "Divine super strength potion(1)",
+  23721: "Divine super defence potion(4)",
+  23724: "Divine super defence potion(3)",
+  23727: "Divine super defence potion(2)",
+  23730: "Divine super defence potion(1)",
   23733: "Divine ranging potion(4)",
   23736: "Divine ranging potion(3)",
   23739: "Divine ranging potion(2)",
   23742: "Divine ranging potion(1)",
+  23745: "Divine magic potion(4)",
+  23748: "Divine magic potion(3)",
+  23751: "Divine magic potion(2)",
+  23754: "Divine magic potion(1)",
   23874: "Paddlefish",
   23882: "Egniol potion (1)",
   23883: "Egniol potion (2)",
   23884: "Egniol potion (3)",
   23885: "Egniol potion (4)",
+  24623: "Divine battlemage potion(4)",
+  24626: "Divine battlemage potion(3)",
+  24629: "Divine battlemage potion(2)",
+  24632: "Divine battlemage potion(1)",
+  24635: "Divine bastion potion(4)",
+  24638: "Divine bastion potion(3)",
+  24641: "Divine bastion potion(2)",
+  24644: "Divine bastion potion(1)",
+  24785: "Cooked mystery meat",
+  25631: "Steak sandwich",
   25958: "Corrupted paddlefish",
+  26340: "Ancient brew(4)",
+  26342: "Ancient brew(3)",
+  26344: "Ancient brew(2)",
+  26346: "Ancient brew(1)",
   27629: "Forgotten brew(4)",
   27632: "Forgotten brew(3)",
   27635: "Forgotten brew(2)",
   27638: "Forgotten brew(1)",
   27641: "Saturated heart",
+  29128: "Cooked wild kebbit",
+  29131: "Cooked barb-tailed kebbit",
+  29134: "Cooked dashing kebbit",
+  29137: "Cooked pyre fox",
+  29140: "Cooked sunlight antelope",
   29143: "Cooked moonlight antelope",
+  29146: "Cooked larupia",
+  29149: "Cooked graahk",
+  29152: "Cooked kyatt",
   29183: "Snowy knight mix(2)",
   29186: "Ruby harvest mix(2)",
   29201: "Snowy knight mix(1)",
@@ -8320,6 +8674,10 @@ var CONSUMABLE_ITEM_NAMES = {
   30878: "Surge potion(3)",
   30881: "Surge potion(2)",
   30884: "Surge potion(1)",
+  30937: "Caerula berries",
+  31128: "Blueberry muffin",
+  31556: "Swordtip squid",
+  31564: "Jumbo squid",
   31614: "Extreme energy potion(4)",
   31617: "Extreme energy potion(3)",
   31620: "Extreme energy potion(2)",
@@ -8332,6 +8690,14 @@ var CONSUMABLE_ITEM_NAMES = {
   31653: "Armadyl brew(3)",
   31656: "Armadyl brew(2)",
   31659: "Armadyl brew(1)",
+  31689: "Red crab meat",
+  31695: "Blue crab meat",
+  31703: "Rainbow crab meat",
+  32312: "Giant krill",
+  32328: "Yellowfin",
+  32336: "Halibut",
+  32352: "Marlin",
+  33109: "Cooked t-bone steak",
 };
 var hde = [
   ...nde.map(({ id: h2, name: name }) => ({
@@ -13438,6 +13804,42 @@ var ResultSprites = ({ listRef: listRef, items: items }) => {
   });
 };
 var SHOW_UNVERIFIED_KEY = "osrs-slot-picker-show-unverified";
+// The setup's bank mode: a screen of its own over the setup window, the items in a grid on one side and the inventory
+// on the other. A left click on an item withdraws as many as the quantity chosen along the grid's foot and a right
+// click offers each quantity, as the game's bank does; each one withdrawn goes to the next empty inventory slot. A
+// click on an inventory item puts it back. The worn equipment stands on the left: a shift-click on an item of the
+// bank wears it, a shift-click on an inventory item wears it and puts what was worn in its place, and a click on a
+// worn item takes it off. It is the inventory picker's own search, tabs and catalogue.
+var BANK_QUANTITY_KEY = "osrs-setup-bank-quantity";
+var BANK_X_KEY = "osrs-setup-bank-x";
+var BANK_QUANTITIES = ["1", "5", "10", "X", "All"];
+var BANK_SHOWN = 200;
+// What the fights' loadouts hold (EQUIPMENT_PRESETS: every fight's presets): worn, carried, their ammunition and the
+// runes of their pouches. Bank mode shows these first in each tab.
+var loadoutItemIdsOf = (loadout, ids) => {
+  const add = (id) => {
+    if (typeof id === "number") {
+      ids.add(id);
+      ids.add(getCanonicalEquipmentId(id));
+    }
+  };
+  for (const id of Object.values(loadout.equipment ?? {})) add(id);
+  for (const held of loadout.inventory ?? []) add(held?.id);
+  const supplies = loadout.supplies ?? {};
+  for (const held of [supplies.equippedAmmo, supplies.quiverAmmo, supplies.blowpipe, ...(supplies.runePouch?.slots ?? [])]) add(held?.id);
+  return ids;
+};
+var presetItemIds = null;
+var getPresetItemIds = () => {
+  if (presetItemIds === null) {
+    presetItemIds = new Set();
+    for (const presets of Object.values(EQUIPMENT_PRESETS)) {
+      for (const preset of Object.values(presets)) loadoutItemIdsOf(preset, presetItemIds);
+    }
+  }
+  return presetItemIds;
+};
+var bankCount = (quantity, x) => (quantity === "All" ? 28 : quantity === "X" ? x : Number(quantity));
 var SlotPickerPopover = ({
   anchor: anchor,
   dialogLabel: dialogLabel,
@@ -13448,6 +13850,7 @@ var SlotPickerPopover = ({
   currentItemId: currentItemId,
   emptyIcon: emptyIcon,
   showItemEffectsNote: ha = true,
+  bank: bank,
   onChoose: onChoose,
   onDismiss: onDismiss,
 }) => {
@@ -13595,6 +13998,25 @@ var SlotPickerPopover = ({
   const [hh, hi] = (0, React.useState)("all");
   const [hj, hk] = (0, React.useState)(null);
   const [hl, hm] = (0, React.useState)(() => bO(SHOW_UNVERIFIED_KEY) ?? false);
+  const [bankQuantity, setBankQuantity] = (0, React.useState)(() => {
+    const stored = bO(BANK_QUANTITY_KEY);
+    return BANK_QUANTITIES.includes(stored) ? stored : "1";
+  });
+  const [bankX, setBankX] = (0, React.useState)(() => {
+    const stored = Number(bO(BANK_X_KEY));
+    return Number.isInteger(stored) && stored >= 1 && stored <= 28 ? stored : 14;
+  });
+  const [bankMenu, setBankMenu] = (0, React.useState)(null);
+  const [bankHover, setBankHover] = (0, React.useState)(null);
+  const chooseBankQuantity = (quantity) => {
+    setBankQuantity(quantity);
+    aj(BANK_QUANTITY_KEY, quantity);
+  };
+  // A stack (a rune) is one slot however many are asked for.
+  const withdraw = (item, quantity) => {
+    setBankMenu(null);
+    bank.onWithdraw(item.itemId, item.stacks ? 1 : bankCount(quantity, bankX), item.stacks);
+  };
   const ho = (0, React.useId)();
   const hp = ho + "-list";
   const hr = (hN) => ho + "-option-" + hN;
@@ -13741,7 +14163,11 @@ var SlotPickerPopover = ({
             !hN.verified &&
             hN.name.toLowerCase().includes(hx),
         ).length;
-  const hE = hC.slice(0, 40);
+  // Bank mode: what the loadouts hold comes first, under a heading of its own.
+  const bankFirst = bank ? hC.filter(bank.inLoadouts) : [];
+  const hE = bank
+    ? [...bankFirst, ...hC.filter((item) => !bank.inLoadouts(item)).slice(0, Math.max(40, BANK_SHOWN - bankFirst.length))]
+    : hC.slice(0, 40);
   const hF =
     undefined === currentItemId
       ? undefined
@@ -13754,6 +14180,7 @@ var SlotPickerPopover = ({
     itemId: hN.id,
     unverified: !hN.verified,
     notes: hN.verified ? ahe(hN.id) : undefined,
+    stacks: hN.category === "runes",
   }));
   const hK =
     null === hj
@@ -13773,7 +14200,7 @@ var SlotPickerPopover = ({
   }, [hK]);
   (0, React.useLayoutEffect)(() => {
     const current13 = hs.current;
-    if (!current13 || !anchor) {
+    if (!current13 || !anchor || bank) {
       return;
     }
     const hO = () => {
@@ -13858,6 +14285,9 @@ var SlotPickerPopover = ({
     };
   }, [anchor, hI.length, hl, hx, hh]);
   (0, React.useEffect)(() => {
+    if (bank) {
+      return;
+    }
     const hO = (hP) => {
       const target2 = hP.target;
       if (target2 instanceof Node) {
@@ -13868,7 +14298,7 @@ var SlotPickerPopover = ({
     };
     window.addEventListener("mousedown", hO);
     return () => window.removeEventListener("mousedown", hO);
-  }, [anchor, onDismiss]);
+  }, [anchor, onDismiss, bank !== undefined]);
   const hL = (hN) => {
     if (0 !== hI.length) {
       hk((hO) => {
@@ -13885,17 +14315,31 @@ var SlotPickerPopover = ({
       });
     }
   };
+  const bankBackdrop = (screen) =>
+    bank
+      ? (0, jsxRuntime.jsx)("div", {
+          className: "setup-bank-backdrop",
+          onMouseDown: (event) => {
+            if (event.target === event.currentTarget) onDismiss(true);
+          },
+          children: screen,
+        })
+      : screen;
   return (0, gn.createPortal)(
-    (0, jsxRuntime.jsxs)("div", {
+    bankBackdrop((0, jsxRuntime.jsxs)("div", {
       ref: hs,
-      className: "slot-picker",
-      ...sheet.popover,
+      className: "slot-picker" + (bank ? " slot-picker--bank" : ""),
+      ...(bank ? { "aria-modal": "true" } : sheet.popover),
       role: "dialog",
       "aria-label": dialogLabel,
       onKeyDown: (hN) => {
         if ("Escape" === hN.key) {
           hN.preventDefault();
-          onDismiss(true);
+          if (bankMenu) {
+            setBankMenu(null);
+          } else {
+            onDismiss(true);
+          }
         } else if ("Tab" === hN.key) {
           ((hP) => {
             const hQ = Array.from(
@@ -13926,13 +14370,120 @@ var SlotPickerPopover = ({
             const hQ = hK === -1 ? undefined : hI[hK];
             if (hQ !== undefined) {
               hP.preventDefault();
+              if (bank) {
+                withdraw(hQ, bankQuantity);
+                return;
+              }
               onChoose(hQ.itemId);
               onDismiss(true);
             }
           })(hN);
         }
       },
-      children: [
+      children: ((parts) =>
+        bank
+          ? [
+              (0, jsxRuntime.jsxs)(
+                "div",
+                {
+                  className: "setup-bank__equipment",
+                  children: [
+                    (0, jsxRuntime.jsx)("h3", { className: "section-label", children: "Equipment" }),
+                    bank.equipment,
+                    (0, jsxRuntime.jsx)("button", {
+                      type: "button",
+                      className: "setup-bank__button",
+                      disabled: !bank.wearsAnything,
+                      onClick: bank.onDepositWorn,
+                      children: "Deposit worn items",
+                    }),
+                    (0, jsxRuntime.jsx)("p", {
+                      className: "setup-bank__hint",
+                      children: "Shift-click an item to wear it. Click a worn item to take it off.",
+                    }),
+                    bank.supplies &&
+                      (0, jsxRuntime.jsxs)("div", {
+                        className: "loadout-supplies setup-bank__supplies",
+                        children: bank.supplies,
+                      }),
+                  ],
+                },
+                "equipment",
+              ),
+              (0, jsxRuntime.jsx)("div", { className: "setup-bank__items", children: parts }, "items"),
+              (0, jsxRuntime.jsxs)(
+                "div",
+                {
+                  className: "setup-bank__inventory",
+                  children: [
+                    (0, jsxRuntime.jsx)("h3", { className: "section-label", children: "Inventory" }),
+                    (0, jsxRuntime.jsx)("div", {
+                      className: "inventory-grid setup-bank__grid" + (bank.drag.carrying !== null ? " inventory-grid--carrying" : ""),
+                      role: "group",
+                      "aria-label": "Bank mode inventory",
+                      ref: bank.drag.gridRef,
+                      children: bank.slots.map((held, index) =>
+                        (0, jsxRuntime.jsx)(
+                          "button",
+                          {
+                            type: "button",
+                            className:
+                              "inventory-slot" +
+                              (held ? " inventory-slot--filled" : "") +
+                              (bank.drag.carrying === index ? " inventory-slot--carried" : "") +
+                              (bank.drag.carrying !== null && bank.drag.over === index && bank.drag.carrying !== index ? " inventory-slot--drop" : ""),
+                            ...bank.drag.slotProps(index),
+                            "aria-label": "Inventory slot " + (index + 1) + ": " + (held ? held.name : "empty"),
+                            title: held ? held.name : undefined,
+                            onClick: (event) =>
+                              held &&
+                              (event.shiftKey ? bank.onWearFromInventory(index) : bank.onDeposit(index, bankCount(bankQuantity, bankX))),
+                            onContextMenu: (event) => {
+                              event.preventDefault();
+                              if (held) bank.onDeposit(index, 1);
+                            },
+                            children: held && (0, jsxRuntime.jsx)(gt, { src: dm(held.id), alt: "", style: Khe }),
+                          },
+                          index,
+                        ),
+                      ),
+                    }),
+                    (0, jsxRuntime.jsx)("button", {
+                      type: "button",
+                      className: "setup-bank__button",
+                      disabled: bank.emptySlots === 28,
+                      onClick: bank.onDepositInventory,
+                      children: "Deposit inventory",
+                    }),
+                    bank.drag.carrying !== null &&
+                      bank.slots[bank.drag.carrying] &&
+                      (0, jsxRuntime.jsx)("div", {
+                        className: "inventory-drag-ghost",
+                        ref: bank.drag.ghostRef,
+                        "aria-hidden": "true",
+                        children: (0, jsxRuntime.jsx)(gt, { src: dm(bank.slots[bank.drag.carrying].id), alt: "", style: Khe }),
+                      }),
+                    (0, jsxRuntime.jsx)("p", {
+                      className: "setup-bank__hint",
+                      children:
+                        (bankCount(bankQuantity, bankX) > 1
+                          ? "Click an item here to put back " +
+                            (bankQuantity === "All" ? "all" : "up to " + bankCount(bankQuantity, bankX)) +
+                            " of it; right-click puts back one."
+                          : "Click an item here to put it back.") + " Drag one to another slot to swap them.",
+                    }),
+                    (0, jsxRuntime.jsx)("button", {
+                      type: "button",
+                      className: "setup-bank__done",
+                      onClick: () => onDismiss(true),
+                      children: "Done",
+                    }),
+                  ],
+                },
+                "inventory",
+              ),
+            ]
+          : parts)([
         (0, jsxRuntime.jsxs)("div", {
           className: "slot-picker__heading",
           children: [
@@ -13942,7 +14493,7 @@ var SlotPickerPopover = ({
             (0, jsxRuntime.jsx)("button", {
               type: "button",
               className: "slot-picker__close",
-              "aria-label": "Close item picker",
+              "aria-label": bank ? "Close bank mode" : "Close item picker",
               onClick: () => onDismiss(true),
               children: (0, jsxRuntime.jsx)("svg", {
                 width: "12",
@@ -13959,7 +14510,7 @@ var SlotPickerPopover = ({
             }),
           ],
         }),
-        (0, jsxRuntime.jsxs)("fieldset", {
+        !bank && (0, jsxRuntime.jsxs)("fieldset", {
           className: "slot-picker__current",
           "aria-label": "Current item",
           children: [
@@ -14060,12 +14611,24 @@ var SlotPickerPopover = ({
           className: "slot-picker__results",
           children: [
             (0, jsxRuntime.jsx)("div", {
-              className: "slot-picker__list",
+              className: "slot-picker__list" + (bank ? " slot-picker__list--bank" : ""),
               role: "listbox",
               "aria-label": listLabel,
               id: hp,
               ref: hu,
-              children: hI.map((hN, hO) => {
+              children: ((options) => {
+                if (!bank || bankFirst.length === 0) {
+                  return options;
+                }
+                const heading = (text, key) =>
+                  (0, jsxRuntime.jsx)("div", { className: "section-label slot-picker__bank-section", role: "presentation", children: text }, key);
+                return [
+                  heading("In loadouts", "section-loadouts"),
+                  ...options.slice(0, bankFirst.length),
+                  options.length > bankFirst.length && heading("Everything else", "section-rest"),
+                  ...options.slice(bankFirst.length),
+                ];
+              })(hI.map((hN, hO) => {
                 const hP = {
                   LHJvh: function (hS, hT) {
                     return hS(hT);
@@ -14085,11 +14648,34 @@ var SlotPickerPopover = ({
                       "slot-picker__option" +
                       (hQ ? " slot-picker__option--selected" : "") +
                       (hR ? " slot-picker__option--active" : ""),
-                    onClick: () => {
+                    ...(bank
+                      ? {
+                          title: hN.name,
+                          "aria-label": hN.name + (hN.unverified ? ", unverified" : ""),
+                          onMouseEnter: () => setBankHover(hN.itemId),
+                          onMouseLeave: () => setBankHover((hovered) => (hovered === hN.itemId ? null : hovered)),
+                          onContextMenu: (event) => {
+                            event.preventDefault();
+                            const box = hs.current.getBoundingClientRect();
+                            const scale = box.width / hs.current.offsetWidth || 1;
+                            setBankMenu({ item: hN, left: (event.clientX - box.left) / scale, top: (event.clientY - box.top) / scale });
+                          },
+                        }
+                      : {}),
+                    onClick: (event) => {
+                      if (bank) {
+                        if (event.shiftKey) {
+                          setBankMenu(null);
+                          bank.onWear(hN.itemId);
+                        } else {
+                          withdraw(hN, bankQuantity);
+                        }
+                        return;
+                      }
                       hP.LHJvh(onChoose, hN.itemId);
                       hP.LHJvh(onDismiss, true);
                     },
-                    children: [
+                    children: bank ? (0, jsxRuntime.jsx)(gt, { src: dm(hN.itemId), alt: "", style: _he }) : [
                       (0, jsxRuntime.jsx)("span", {
                         className: "slot-picker__icon",
                         "aria-hidden": "true",
@@ -14119,14 +14705,100 @@ var SlotPickerPopover = ({
                   },
                   hN.key,
                 );
-              }),
+              })),
             }),
-            (0, jsxRuntime.jsx)(ResultSprites, {
+            !bank && (0, jsxRuntime.jsx)(ResultSprites, {
               listRef: hu,
               items: hE,
             }),
           ],
         }),
+        bank &&
+          (0, jsxRuntime.jsx)("p", {
+            className: "slot-picker__bank-status",
+            "aria-live": "polite",
+            children: (() => {
+              const shown = hI.find((item) => item.itemId === bankHover) ?? (hK === -1 ? undefined : hI[hK]);
+              const room = bank.emptySlots === 0 ? "The inventory is full." : bank.emptySlots + (bank.emptySlots === 1 ? " empty slot." : " empty slots.");
+              if (shown) {
+                return shown.name + (shown.unverified ? " (unverified)" : "") + (shown.notes ? ". " + shown.notes.join(" ") : "") + ". " + room;
+              }
+              return room;
+            })(),
+          }),
+        bank &&
+          (0, jsxRuntime.jsxs)("fieldset", {
+            className: "slot-picker__filters slot-picker__quantities",
+            "aria-label": "Quantity a click withdraws",
+            children: [
+              (0, jsxRuntime.jsx)("span", { className: "slot-picker__quantities-label", "aria-hidden": "true", children: "Quantity" }),
+              ...BANK_QUANTITIES.map((quantity) =>
+                (0, jsxRuntime.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    "aria-pressed": bankQuantity === quantity,
+                    "aria-label": "Withdraw " + (quantity === "X" ? bankX : quantity),
+                    onClick: () => chooseBankQuantity(quantity),
+                    children: quantity === "X" ? "X: " + bankX : quantity,
+                  },
+                  quantity,
+                ),
+              ),
+              (0, jsxRuntime.jsx)("input", {
+                className: "slot-picker__bank-x",
+                type: "number",
+                min: 1,
+                max: 28,
+                value: bankX,
+                "aria-label": "X: how many Withdraw-X takes",
+                onChange: (event) => {
+                  const value = Math.max(1, Math.min(28, Math.floor(Number(event.currentTarget.value)) || 1));
+                  setBankX(value);
+                  aj(BANK_X_KEY, value);
+                  chooseBankQuantity("X");
+                },
+              }),
+            ],
+          }),
+        bank &&
+          bankMenu &&
+          (0, jsxRuntime.jsxs)("div", {
+            className: "slot-picker__bank-menu",
+            role: "menu",
+            "aria-label": bankMenu.item.name,
+            style: { left: bankMenu.left, top: bankMenu.top },
+            onMouseLeave: () => setBankMenu(null),
+            children: [
+              (0, jsxRuntime.jsx)("span", { className: "slot-picker__bank-menu-title", children: bankMenu.item.name }),
+              bank.canWear(bankMenu.item.itemId) &&
+                (0, jsxRuntime.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    role: "menuitem",
+                    onClick: () => {
+                      setBankMenu(null);
+                      bank.onWear(bankMenu.item.itemId);
+                    },
+                    children: "Wear",
+                  },
+                  "wear",
+                ),
+              ...BANK_QUANTITIES.map((quantity) =>
+                (0, jsxRuntime.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    role: "menuitem",
+                    onClick: () => withdraw(bankMenu.item, quantity),
+                    children: "Withdraw-" + (quantity === "X" ? bankX : quantity),
+                  },
+                  quantity,
+                ),
+              ),
+            ],
+          }),
         (0, jsxRuntime.jsxs)("div", {
           className: "slot-picker__notes",
           children: [
@@ -14156,7 +14828,7 @@ var SlotPickerPopover = ({
                   hE.length +
                   " of " +
                   hC.length.toLocaleString() +
-                  " shown. Type to narrow.",
+                  " shown. " + (bank ? "Search or pick a tab to narrow." : "Type to narrow."),
               }),
           ],
         }),
@@ -14203,8 +14875,8 @@ var SlotPickerPopover = ({
                 }),
             ],
           }),
-      ],
-    }),
+      ]),
+    })),
     document.body,
   );
 };
@@ -14326,6 +14998,7 @@ function slotKey(h2) {
       return "inventory:" + h2.index;
     case "ammo":
     case "quiverAmmo":
+    case "bank":
       return h2.kind;
   }
 }
@@ -14340,6 +15013,7 @@ function epe(h2) {
     case "quiverAmmo":
       return h2.kind;
     case "inventory":
+    case "bank":
       return null;
   }
 }
@@ -14370,19 +15044,20 @@ var SETUP_SPELLBOOK_LABELS = {
   ...spellbookLabels,
   ancient: "Ancient",
 };
-var SpellbookSelector = ({ spellbook: spellbook, onSelect: onSelect }) =>
+// `group` tells two selectors on the page apart (the setup window's and bank mode's): radios of one name are one group.
+var SpellbookSelector = ({ spellbook: spellbook, onSelect: onSelect, group: group = "" }) =>
   (0, jsxRuntime.jsxs)("div", {
     className: "spellbook-row",
     children: [
       (0, jsxRuntime.jsx)("span", {
         className: "section-label",
-        id: "spellbook-group-label",
+        id: "spellbook-group-label" + group,
         children: "Spellbook",
       }),
       (0, jsxRuntime.jsx)("div", {
         className: "spellbook-options",
         role: "radiogroup",
-        "aria-labelledby": "spellbook-group-label",
+        "aria-labelledby": "spellbook-group-label" + group,
         children: gj.map((h4) => {
           const h6 = h4 === spellbook;
           return (0, jsxRuntime.jsxs)(
@@ -14393,7 +15068,7 @@ var SpellbookSelector = ({ spellbook: spellbook, onSelect: onSelect }) =>
               children: [
                 (0, jsxRuntime.jsx)("input", {
                   type: "radio",
-                  name: "encounter-spellbook",
+                  name: "encounter-spellbook" + group,
                   value: h4,
                   checked: h6,
                   onChange: () => onSelect(h4),
@@ -15217,7 +15892,8 @@ var EncounterLoadoutSection = ({
   const iN = i5[0];
   const iO = iN ? (unmetByKey.get(iN[0]) ?? {}) : {};
   const iP = Object.keys(iM).length > 0 ? iM : iv ? iO : selectedUnmet;
-  const iQ = (function ({
+  // The inventory's drag to swap two slots: once for the setup window's grid and once for bank mode's.
+  const useInventoryDrag = function ({
     canLift: canLift,
     contentsKey: contentsKey,
     onSwap: onSwap,
@@ -15525,7 +16201,8 @@ var EncounterLoadoutSection = ({
         [jm, jh, startDrag],
       ),
     };
-  })({
+  };
+  const inventoryDragOptions = {
     canLift: (iX) => hm[iX] != null,
     contentsKey: hm
       .map((iX) => (iX ? iX.id + "x" + (iX.quantity ?? "") : ""))
@@ -15544,8 +16221,9 @@ var EncounterLoadoutSection = ({
         inventory: iZ,
       });
     },
-    onLift: () => hO(null),
-  });
+  };
+  const iQ = useInventoryDrag({ ...inventoryDragOptions, onLift: () => hO(null) });
+  const bankDrag = useInventoryDrag({ ...inventoryDragOptions, onLift: undefined });
   const iR = iQ.carrying === null ? null : (hm[iQ.carrying] ?? null);
   const iT = (iX) => {
     i1({
@@ -15611,10 +16289,123 @@ var EncounterLoadoutSection = ({
         : ib.supplies,
     });
   };
+  // The bank's withdrawal: so many of the item, each into the next empty slot, as far as there are empty slots. A
+  // stack is not withdrawn twice.
+  const withdrawToInventory = (itemId, count, stacks) => {
+    const next = Array.from({ length: 28 }, (_, index) => hm[index] ?? null);
+    if (stacks && next.some((held) => held?.id === itemId)) {
+      return;
+    }
+    let left = count;
+    for (let index = 0; index < next.length && left > 0; index++) {
+      if (next[index] === null) {
+        next[index] = { id: itemId };
+        left--;
+      }
+    }
+    if (left === count) {
+      return;
+    }
+    i0();
+    const pouch = cde(itemId);
+    if (pouch) {
+      hQ(null);
+    }
+    i1({
+      ...ib,
+      inventory: next,
+      supplies: pouch ? { ...ib.supplies, runePouch: dde(next, ib.supplies.runePouch) } : ib.supplies,
+    });
+  };
+  // Bank mode's wearing. The slot an item is worn in: the slot whose picker offers it.
+  const wornSlotOf = (itemId) =>
+    Gce().some((item) => item.id === itemId) ? "ammo" : Object.keys(Vhe).find((slot) => Jce(slot).some((item) => item.id === itemId));
+  const withWorn = (equipment, slot, itemId) => {
+    const next = { ...equipment, [slot]: itemId };
+    // As setGearSlot: a two-handed weapon and a shield do not go together.
+    if (slot === "weapon" && rce(next.weapon)) delete next.shield;
+    if (slot === "shield" && rce(next.weapon)) delete next.weapon;
+    return next;
+  };
+  const wearFromBank = (itemId) => {
+    const slot = wornSlotOf(itemId);
+    if (slot === undefined) return;
+    if (slot === "ammo") {
+      iT(itemId);
+      return;
+    }
+    i0();
+    i1({ ...ib, equipment: withWorn(encounterEquipment, slot, itemId) });
+  };
+  // Bank mode's two deposit buttons, as the game's bank has: the whole inventory, and everything worn with its
+  // ammunition.
+  // Bank mode's putting back: the item clicked and, with a quantity over one chosen, so many more of the same item,
+  // from the top of the inventory down, as the game's bank deposits by its quantity.
+  const depositFromInventory = (index, count) => {
+    const itemId = hm[index]?.id;
+    if (itemId === undefined) return;
+    const next = Array.from({ length: 28 }, (_, at) => hm[at] ?? null);
+    next[index] = null;
+    let left = count - 1;
+    for (let at = 0; at < next.length && left > 0; at++) {
+      if (next[at]?.id === itemId) {
+        next[at] = null;
+        left--;
+      }
+    }
+    const pouch = cde(itemId);
+    i0();
+    if (pouch) hQ(null);
+    i1({
+      ...ib,
+      inventory: next,
+      supplies: pouch ? { ...ib.supplies, runePouch: dde(next, ib.supplies.runePouch) } : ib.supplies,
+    });
+  };
+  const depositInventory = () => {
+    const next = Array.from({ length: 28 }, () => null);
+    const pouch = hm.some((held) => held && cde(held.id));
+    i0();
+    if (pouch) hQ(null);
+    i1({
+      ...ib,
+      inventory: next,
+      supplies: pouch ? { ...ib.supplies, runePouch: dde(next, ib.supplies.runePouch) } : ib.supplies,
+    });
+  };
+  const depositWorn = () => {
+    i0();
+    i1({
+      ...ib,
+      equipment: {},
+      supplies: ib.supplies ? { ...ib.supplies, equippedAmmo: tpe(undefined), quiverAmmo: tpe(undefined) } : ib.supplies,
+    });
+  };
+  // From the inventory: the item is worn and what was worn in its slot takes its place, as in the game.
+  const wearFromInventory = (index) => {
+    const itemId = hm[index]?.id;
+    const slot = itemId === undefined ? undefined : wornSlotOf(itemId);
+    if (slot === undefined || slot === "ammo") return;
+    const next = Array.from({ length: 28 }, (_, at) => hm[at] ?? null);
+    const was = encounterEquipment[slot];
+    next[index] = was === undefined ? null : { id: was };
+    const worn = withWorn(encounterEquipment, slot, itemId);
+    // What a two-handed weapon pushes out of the other hand goes to the inventory, as in the game; with no room
+    // for it nothing is worn.
+    const otherHand = slot === "weapon" ? "shield" : slot === "shield" ? "weapon" : undefined;
+    const pushedOut = otherHand !== undefined && worn[otherHand] === undefined ? encounterEquipment[otherHand] : undefined;
+    if (pushedOut !== undefined) {
+      const free = next.findIndex((entry) => entry === null);
+      if (free < 0) return;
+      next[free] = { id: pushedOut };
+    }
+    i0();
+    i1({ ...ib, equipment: worn, inventory: next });
+  };
   // A right click on a slot of the setup empties it, as its picker's Clear does, without opening the picker. An
-  // open picker closes: the slot it edits may be the one emptied.
+  // open picker closes: the slot it edits may be the one emptied. Bank mode stays: it edits no one slot.
   const clearSetupSlot = (target) => {
-    hO(null);
+    if (hN?.target.kind !== "bank") hO(null);
     switch (target.kind) {
       case "gear":
         if (encounterEquipment[target.slot] !== undefined) setGearSlot(target.slot, undefined);
@@ -15630,6 +16421,83 @@ var EncounterLoadoutSection = ({
         return;
     }
   };
+  // The spellbook's selector and the rune pouch's row: in the setup window, and in bank mode, which choosing a pouch
+  // slot does not close. The row under an open bank mode shows no tray: the tray is bank mode's.
+  const suppliesControls = (inBank) => [
+                (0, jsxRuntime.jsx)(SpellbookSelector, {
+                  group: inBank ? "-bank" : "",
+                  spellbook: supplies.spellbook,
+                  onSelect: (iX) => {
+                    if (
+                      !onLoadoutChange ||
+                      !supplies ||
+                      supplies.spellbook === iX
+                    ) {
+                      return;
+                    }
+                    hU();
+                    i0();
+                    const iY = supplies.selectedSpell
+                      ? getSpellDefinition(supplies.selectedSpell)?.spellbook
+                      : undefined;
+                    onLoadoutChange({
+                      equipment: encounterEquipment,
+                      inventory: hm,
+                      supplies: {
+                        ...supplies,
+                        spellbook: iX,
+                        selectedSpell:
+                          iY === iX ? supplies.selectedSpell : null,
+                      },
+                    });
+                  },
+                }),
+                supplies.runePouch &&
+                  (0, jsxRuntime.jsx)(RunePouchRow, {
+                    runePouch: supplies.runePouch,
+                    openSlotIndex: inBank || hN?.target.kind !== "bank" ? hP : null,
+                    onSelectSlot: (iX) => {
+                      if (!inBank) hO(null);
+                      hQ(iX);
+                    },
+                    onChooseRune: (iX, iY) => {
+                      const iZ = {
+                        wxRBU: function (j0) {
+                          return j0();
+                        },
+                        yfQVC: function (j0, j1) {
+                          return j0(j1);
+                        },
+                        ycUbz: function (j0, j1, j2, j3) {
+                          return j0(j1, j2, j3);
+                        },
+                      };
+                      ((j0, j1) => {
+                        const runePouch2 = ib.supplies.runePouch;
+                        if (runePouch2) {
+                          i0();
+                          iZ.yfQVC(i1, {
+                            ...ib,
+                            supplies: {
+                              ...ib.supplies,
+                              runePouch: iZ.ycUbz(
+                                withRunePouchSlot,
+                                runePouch2,
+                                j0,
+                                j1 === undefined
+                                  ? null
+                                  : {
+                                      id: j1,
+                                    },
+                              ),
+                            },
+                          });
+                        }
+                      })(iX, iY);
+                      hQ(null);
+                    },
+                  }),
+              ];
   const iW = (iX) =>
     (iX === undefined ? undefined : (gde(iX)?.name ?? tce(iX)?.name)) ??
     "Unsupported item";
@@ -15681,6 +16549,17 @@ var EncounterLoadoutSection = ({
             onClick: () => hl((iX) => !iX),
             children: hk ? "Done" : "Change",
           }),
+          inventory &&
+            onLoadoutChange &&
+            (0, jsxRuntime.jsx)("button", {
+              type: "button",
+              className: "loadout-summary-bank",
+              tabIndex: -1,
+              "aria-haspopup": "dialog",
+              onMouseDown: (iX) => iX.preventDefault(),
+              onClick: (event) => hY({ kind: "bank" }, event.currentTarget),
+              children: "Bank mode",
+            }),
           (0, jsxRuntime.jsx)("button", {
             type: "button",
             className: "loadout-summary-edit",
@@ -16012,9 +16891,20 @@ var EncounterLoadoutSection = ({
                 (0, jsxRuntime.jsxs)("div", {
                   className: "loadout-inventory-column",
                   children: [
-                    (0, jsxRuntime.jsx)("h3", {
-                      className: "section-label loadout-grid-heading",
-                      children: "Inventory",
+                    (0, jsxRuntime.jsxs)("h3", {
+                      className: "section-label loadout-grid-heading loadout-grid-heading--bank",
+                      children: [
+                        "Inventory",
+                        onLoadoutChange &&
+                          (0, jsxRuntime.jsx)("button", {
+                            type: "button",
+                            className: "loadout-bank-button",
+                            "aria-pressed": hN?.target.kind === "bank",
+                            "aria-haspopup": "dialog",
+                            onClick: (event) => hY({ kind: "bank" }, event.currentTarget),
+                            children: "Bank mode",
+                          }),
+                      ],
                     }),
                     (0, jsxRuntime.jsx)("div", {
                       className:
@@ -16138,7 +17028,7 @@ var EncounterLoadoutSection = ({
                 children: [
                   "Select a slot to change it; right-click to empty it.",
                   inventory
-                    ? " Drag an item to another slot to swap them."
+                    ? " Drag an item to another slot to swap them. Bank mode adds several of an item at once."
                     : "",
                 ],
               }),
@@ -16147,80 +17037,7 @@ var EncounterLoadoutSection = ({
           hj.CeHLf(supplies, onLoadoutChange) &&
             (0, jsxRuntime.jsxs)("div", {
               className: "loadout-supplies",
-              children: [
-                (0, jsxRuntime.jsx)(SpellbookSelector, {
-                  spellbook: supplies.spellbook,
-                  onSelect: (iX) => {
-                    if (
-                      !onLoadoutChange ||
-                      !supplies ||
-                      supplies.spellbook === iX
-                    ) {
-                      return;
-                    }
-                    hU();
-                    i0();
-                    const iY = supplies.selectedSpell
-                      ? getSpellDefinition(supplies.selectedSpell)?.spellbook
-                      : undefined;
-                    onLoadoutChange({
-                      equipment: encounterEquipment,
-                      inventory: hm,
-                      supplies: {
-                        ...supplies,
-                        spellbook: iX,
-                        selectedSpell:
-                          iY === iX ? supplies.selectedSpell : null,
-                      },
-                    });
-                  },
-                }),
-                supplies.runePouch &&
-                  (0, jsxRuntime.jsx)(RunePouchRow, {
-                    runePouch: supplies.runePouch,
-                    openSlotIndex: hP,
-                    onSelectSlot: (iX) => {
-                      hO(null);
-                      hQ(iX);
-                    },
-                    onChooseRune: (iX, iY) => {
-                      const iZ = {
-                        wxRBU: function (j0) {
-                          return j0();
-                        },
-                        yfQVC: function (j0, j1) {
-                          return j0(j1);
-                        },
-                        ycUbz: function (j0, j1, j2, j3) {
-                          return j0(j1, j2, j3);
-                        },
-                      };
-                      ((j0, j1) => {
-                        const runePouch2 = ib.supplies.runePouch;
-                        if (runePouch2) {
-                          i0();
-                          iZ.yfQVC(i1, {
-                            ...ib,
-                            supplies: {
-                              ...ib.supplies,
-                              runePouch: iZ.ycUbz(
-                                withRunePouchSlot,
-                                runePouch2,
-                                j0,
-                                j1 === undefined
-                                  ? null
-                                  : {
-                                      id: j1,
-                                    },
-                              ),
-                            },
-                          });
-                        }
-                      })(iX, iY);
-                      hQ(null);
-                    },
-                  }),
-              ],
+              children: suppliesControls(false),
             }),
         ],
       }),
@@ -16294,6 +17111,62 @@ var EncounterLoadoutSection = ({
                 onDismiss: hZ,
               },
               slotKey(target),
+            );
+          case "bank":
+            return (0, jsxRuntime.jsx)(
+              SlotPickerPopover,
+              {
+                anchor: anchor,
+                dialogLabel: "Bank mode",
+                searchLabel: "Search supported inventory items",
+                listLabel: "Bank items",
+                catalogNoun: "inventory item",
+                catalog: buildCatalog().items,
+                currentItemId: undefined,
+                bank: {
+                  slots: Array.from({ length: 28 }, (_, index) => (hm[index] ? { id: hm[index].id, name: iW(hm[index].id) } : null)),
+                  emptySlots: Array.from({ length: 28 }, (_, index) => hm[index] ?? null).filter((held) => held === null).length,
+                  onWithdraw: withdrawToInventory,
+                  onDeposit: depositFromInventory,
+                  onDepositInventory: depositInventory,
+                  onDepositWorn: depositWorn,
+                  wearsAnything:
+                    Object.values(encounterEquipment).some((worn) => worn !== undefined) ||
+                    supplies?.equippedAmmo?.id !== undefined ||
+                    supplies?.quiverAmmo?.id !== undefined,
+                  canWear: (itemId) => wornSlotOf(itemId) !== undefined,
+                  onWear: wearFromBank,
+                  onWearFromInventory: wearFromInventory,
+                  drag: bankDrag,
+                  inLoadouts: (() => {
+                    // Every fight's presets, and the player's own saved ones for this fight.
+                    const own = new Set();
+                    for (const preset of hx) loadoutItemIdsOf(preset.loadout ?? {}, own);
+                    const presets = getPresetItemIds();
+                    const seen = (id) => presets.has(id) || own.has(id);
+                    return (item) => seen(item.id) || (item.canonicalId !== undefined && seen(item.canonicalId));
+                  })(),
+                  supplies: supplies && onLoadoutChange ? suppliesControls(true) : null,
+                  equipment: (() => {
+                    const takeOff = (slot) =>
+                      clearSetupSlot(slot === "ammo" ? { kind: "ammo" } : slot === "quiverAmmo" ? { kind: "quiverAmmo" } : { kind: "gear", slot });
+                    return (0, jsxRuntime.jsx)(EquipmentSettings, {
+                      playerConfig: ia,
+                      ammo: {
+                        worn: supplies?.equippedAmmo?.id,
+                        quiver: ho ? { stored: supplies?.quiverAmmo?.id } : undefined,
+                      },
+                      selectedSlot: null,
+                      onEquipmentSlotClick: takeOff,
+                      onEquipmentSlotClear: takeOff,
+                      cellProps: () => ({}),
+                    });
+                  })(),
+                },
+                onChoose: () => {},
+                onDismiss: hZ,
+              },
+              "bank",
             );
           case "inventory":
             return (0, jsxRuntime.jsx)(

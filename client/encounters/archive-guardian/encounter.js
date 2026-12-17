@@ -917,3 +917,5 @@ export const archiveGuardianDefinition = {
 };
 export { archiveGuardianDefinition as definition };
 export const order = 86;
+// Its stats and grounded hitpoints for the sandbox's entry of it (sandbox.js): it is not in the monster table.
+export { bossStats as archiveGuardianStats, groundedHitpoints as archiveGuardianHitpoints };

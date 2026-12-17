@@ -391,9 +391,9 @@ test("awakened: the enrage, its pathfinder, its orbs and its rocks", { skip }, a
   assert.deepEqual([4, 6, 7, 8].map((gone) => run.at.get(hit + gone).npcs.get("abyssal-pathfinder")), [[38, 41], [38, 41], [38, 40], [38, 39]]);
 });
 
-test("awakened: an orb goes through the right prayer three tiles from the pathfinder's middle, not two", { skip }, async () => {
-  // Beside it by so many tiles; then 2 behind it, where its next step, which counts, leaves the player 3 away.
-  for (const [away, behind, hurt] of [[2, 0, false], [3, 0, true], [0, 2, true], [0, 1, false]]) {
+test("awakened: an orb goes through the right prayer four tiles from the pathfinder's middle, not three (WIKI: a 7 x 7)", { skip }, async () => {
+  // Beside it by so many tiles; then 3 behind it, where its next step, which counts, leaves the player 4 away.
+  for (const [away, behind, hurt] of [[3, 0, false], [4, 0, true], [0, 3, true], [0, 2, false]]) {
     const run = await fight({
       ticks: 60,
       seed: 9,
