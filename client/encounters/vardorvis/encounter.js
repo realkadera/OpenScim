@@ -12,19 +12,26 @@
 //
 // Sources, beside the usual: OBS here is rsprox recordings 3285 and 3344 as
 // RSPSApp/tsps reads them (its docs/vardorvis.md, data/vardorvis.json). Its
-// choice of special ("fitted", not recorded) is not taken over.
+// choice of special ("fitted", not recorded) is not taken over. OBS 12/03 is
+// fourteen Awakened fights recorded with the Outside plugin on 2026-12-03
+// (13 deaths, one kill, 1,400 to 0 hitpoints), the source of the Awakened
+// version's numbers below.
 // Ids are the cache's; their names are from its gameval index.
 import { getMonsterFormulaStats } from "../../engine/monsterStats.js";
 import { createSeededRandom } from "../../engine/random.js";
 import { isCorrectProtectionPrayer } from "../../engine/damage.js";
 import { CollisionFlag, createCollisionMap } from "../../engine/collision.js";
 import { getArenaCollisionMap } from "../../engine/arena.js";
+import { areFootprintsOverlapping } from "../../engine/attackRange.js";
+import { canNpcActAtTick, isNpcHeldInPlace } from "../../engine/npcState.js";
+import { createOccupancyStepCheck } from "../../engine/occupancy.js";
 import { clearPlayerAttackTarget } from "../../engine/playerAttack/launch.js";
 import { rollNpcAttack, isNpcInAttackRange } from "../shared/npcAttack.js";
-import { getNpcPursuitMoves } from "../shared/npcMovement.js";
+import { canFootprintStepInArena, getNpcPursuitMoves } from "../shared/npcMovement.js";
 import { buildNpcProjectileVisual, healNpc } from "../shared/npcHelpers.js";
 import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import { vardorvisCombatAchievements } from "./combatAchievements.js";
+import { vardorvisLoadouts } from "./loadouts.js";
 
 export const vardorvisKind = "vardorvis";
 export const vardorvisAwakenedKind = "vardorvis_awakened";
@@ -81,7 +88,18 @@ const attackTicks = 5; // WIKI, OBS
 const firstAttackTicks = 1; // OBS: his first slot, after the first hit on him
 const slashDelayTicks = 1; // OBS: a slash lands a tick later
 const runSteps = 2; // OBS: he runs
-const meleePrayerReduction = { type: "reduce", value: 0.25 }; // WIKI: a quarter through Protect from Melee
+// WIKI: "he is able to chase after players with routefinding". A search over
+// his 2 x 2's south-west tile, its neighbours in the order of the player's
+// pathfinder (engine/playerMovement.js), to the nearest tile he reaches his
+// target from. The arena has 121 tiles; the limit only ends a search that
+// cannot. inferred.
+const routeNeighbours = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]];
+const routeSearchLimit = 1024;
+// WIKI: "Voidwaker's special attack will always hit a 0 when used to initiate
+// the fight". The play-tester's report (2026-12-03): no ranged or magic
+// attack hurts him as the first hit. So a ranged or magic attack before the
+// fight has begun is a miss; it still begins the fight.
+const openerMissStyles = new Set(["range", "magic"]);
 const throwTicks = 3; // OBS: tendrils rise, wind up a tick later, throw 3 ticks after rising
 const axeSteps = [2, 2, 2, 1]; // OBS: tiles a tick
 const axePrayerReduction = { type: "reduce", value: 0.5 }; // WIKI
@@ -106,19 +124,30 @@ const headDisableTicks = 3; // WIKI, OBS
 const dartRules = { firstTicks: 30, cooldownTicks: 30, chance: 0.6 };
 // OBS: where a dart lands him, as offsets from the player of his 2 x 2's
 // south-west tile: west, east, north, south; each dart takes the side
-// opposite the last (RSPSApp's table; the three darts logged agree).
+// opposite the last (RSPSApp's table; the three darts logged agree). OBS
+// 12/03: the first dart of a set crosses the player, to the side opposite the
+// one he stands on along the axis he is further off on; where that side is off
+// the floor, to the side opposite him across the other axis (154 of 157 first
+// darts; the other three with the player under him).
 const dartSides = [[[-2, -1], [-2, 0]], [[1, -1], [1, 0]], [[-1, 1], [0, 1]], [[-1, -2], [0, -2]]];
 const oppositeSide = [1, 0, 3, 2];
-// OBS: the cracks of a dart, as offsets from the player, with their delays in
-// cycles. The first dart of a set cracks one half of a 3 x 5 zigzag round the
-// player, his own tile in it; the second the other half (three sets logged).
-// A third cracks 3 tiles of the 5 x 5 (one logged: which ones is inferred).
-// With the player on the edge of the floor, a dart cracks one tile, the one
-// next to him towards the middle (two logged).
+// OBS: the cracks of a dart, with their delays in cycles, as [across, along]
+// offsets from the player: `along` in the direction he darts, `across` the
+// other axis, its sign as on the map. The first dart of a set cracks one half
+// of a 3 x 5 zigzag round the player, his own tile in it; the second the other
+// half. The zigzag lies along his dart: RSPSApp's three sets were darts to the
+// north and south; OBS 12/03, 119 of 125 first darts and 40 of 64 second ones
+// crack just this, turned to the dart (most of the rest one tile more, beside a
+// player who stepped on that tick). A third cracks 3 tiles of the 5 x 5
+// (OBS 12/03: one to three; which ones is inferred). With the player on the
+// edge of the floor, a dart cracks one tile, the one next to him towards the
+// middle (two logged; OBS 12/03, 22).
 const dartCracks = [
   [[1, -2, 3], [-1, -1, 3], [0, 0, 6], [1, 1, 9], [-1, 2, 12]],
-  [[1, 2, 3], [-1, 1, 3], [1, -1, 9], [-1, -2, 12]],
+  [[1, -2, 3], [-1, -1, 3], [1, 1, 9], [-1, 2, 12]],
 ];
+// [dx, dy] of an [across, along] offset, for a dart to the side `side` lands him on.
+const dartFrame = [([p, a]) => [-a, p], ([p, a]) => [a, p], ([p, a]) => [p, a], ([p, a]) => [p, -a]];
 const thirdDartCracks = 3;
 // OBS: the barrier rises from the south-east corner both ways round, 2
 // cycles a tile from 30; its tendrils go short, tall, short, medium, ...
@@ -180,16 +209,19 @@ const barrierTiles = (() => {
 
 // What differs between the two versions.
 // https://oldschool.runescape.wiki/w/Vardorvis/Strategies (Awakened mode)
-// Nothing of the awakened fight is logged yet: its numbers are the WIKI's, and
-// where the WIKI gives none, the post-quest one scaled to his hitpoints
-// (inferred).
+// The awakened numbers are OBS 12/03 where it has them, else the WIKI's, else
+// the post-quest one scaled to his hitpoints (inferred).
 export const versions = {
   postQuest: {
     tableVersion: "Post-quest", // TABLE
     maxHp: 700, // WIKI, TABLE
     combatXpBonus: 55, // WIKI, percent; client/data/combatXpBonus.js keeps it too
+    meleePrayerReduction: { type: "reduce", value: 0.25 }, // WIKI: a quarter through Protect from Melee
     enrageHp: 231, // WIKI, OBS: a third
     specialsHp: 570, // WIKI: head, darts and strangle below this
+    // The head after an axe set, darts on a chance (below), a strangle in
+    // place of a set (strangle): not the awakened version's slots.
+    slots: null,
     // WIKI: Strength 270 to 360 and Defence 215 to 145 in step with his lost
     // hitpoints. With his +10 strength bonus that is the max hit of 32 to 43
     // (WIKI), so the engine's formula gives it.
@@ -218,38 +250,69 @@ export const versions = {
     tableVersion: "Awakened", // TABLE: 1400 hitpoints, Attack 420
     maxHp: 1400, // WIKI, TABLE
     combatXpBonus: 95, // WIKI, percent
-    enrageHp: 462, // WIKI: four axes below 462, a third
-    specialsHp: 1140, // inferred: the post-quest 570 of 700
+    // OBS 12/03: under Protect from Melee 685 slashes did 0 to 5 (at most 4
+    // above 1,050 hitpoints), a tenth of his max hit of 46 to 61.
+    meleePrayerReduction: { type: "reduce", value: 0.1 },
+    // The play-tester (2026-12-03): his enrage starts at 25%. OBS 12/03: below
+    // about 350 a head comes on every slot (slots, below).
+    enrageHp: 350,
+    specialsHp: 1140, // OBS 12/03: the first head at 1,129 or less (14 of 14); 570 of 700 scaled
     // WIKI: Strength 391 to 522 and Defence 268 to 181. With his +10 strength
     // bonus the formula gives the WIKI's max hit of 46 to 61.
     strength: [391, 522],
     defence: [268, 181],
-    // WIKI: "Swinging Axes spawn on par with normal mode enrage speed for the
-    // entire fight". The first set as in the post-quest fight: inferred.
-    axeClock: { first: 14, every: 8, enraged: 8 },
-    // WIKI: two if he has lost less than 20 hitpoints, three from 462 to 1380
-    // "with a possibility of a fourth" (60%, as the post-quest third: inferred),
-    // four below 462.
-    axeCount: (hp, random) => (hp > 1380 ? 2 : hp >= 462 ? (random() < 0.6 ? 4 : 3) : 4),
-    // WIKI: up to 96. The floor is the post-quest 24 of 35, scaled: inferred.
-    axeDamage: [66, 96],
+    // OBS 12/03: the first set 9 ticks after the first hit on him (14 of 14),
+    // then one every 8 to the end (WIKI: "on par with normal mode enrage speed
+    // for the entire fight").
+    axeClock: { first: 9, every: 8, enraged: 8 },
+    // OBS 12/03, 471 sets: three above 1,050 hitpoints (98 of 98, WIKI: two
+    // above 1,380, never seen), a fourth 40% of the time from 700 (54 of 135),
+    // 87% below (189 of 217). WIKI: "four axes are guaranteed" below 462; the
+    // recordings have 22 sets of three below it.
+    axeCount: (hp, random) => (hp > 1380 ? 2 : hp > 1050 ? 3 : random() < (hp >= 700 ? 0.4 : 0.87) ? 4 : 3),
+    // OBS 12/03: unprayed 26 to 96 (11 cuts), under Protect from Melee 12 to
+    // 48 (10): the WIKI's 96 halved; the floor is the post-quest 24.
+    axeDamage: [24, 96],
     // WIKI: "Swinging Axes will deal damage upon appearing. This will not cause
     // a bleed", and the player stands by the pillars, not the edges. Read as:
-    // a tendril cuts whoever stands in its 3 x 3 as it rises (inferred).
+    // a tendril cuts whoever stands in its 3 x 3 as it rises (inferred; OBS
+    // 12/03: 35 to 44 with no bleed, three times).
     risingTendrilHits: true,
-    bleedDamage: 5, // WIKI
-    spikeDamage: [32, 40], // WIKI: up to 40; the floor is the post-quest 20 of 25, scaled: inferred
-    strangleWindowTicks: 3, // WIKI
-    strangleDamage: [24, 40], // WIKI "~40"; the floor as the post-quest one: inferred
-    // inferred: the post-quest 500 and 130 of 700.
-    dartCount: (hp) => (hp > 1000 ? 1 : hp > 260 ? 2 : 3),
-    // WIKI: the head "may use a magic attack" (as often as the ranged one:
-    // inferred); below half his hitpoints it launches a magic and a ranged
-    // projectile 1 tick apart, in a random order.
-    magicHeadChance: 0.5,
+    // WIKI, OBS 12/03: 43 of 61 bleed hits. The other 17 did 3, all after a
+    // cut of less than 30; not modelled.
+    bleedDamage: 5,
+    spikeDamage: [29, 40], // OBS 12/03: 29 to 40, nine spikes; WIKI: up to 40
+    strangleWindowTicks: 3, // WIKI, OBS 12/03: the tendrils tighten 3 ticks after the hold (9 of 9)
+    strangleDamage: [29, 31], // OBS 12/03: 29 seven times, 31 once (49 once); WIKI "~40"
+    // OBS 12/03, 133 sets: one above 933 hitpoints (two thirds), two to 210,
+    // three below (one set of two at 97).
+    dartCount: (hp) => (hp > 933 ? 1 : hp > 210 ? 2 : 3),
+    // WIKI: the head "may use a magic attack" (OBS 12/03: 18 of 75 lone heads
+    // were magic); below half his hitpoints it launches a magic and a ranged
+    // projectile 1 tick apart, in a random order (OBS 12/03: below 700, two
+    // heads rise a tick apart, one of each, magic first 86 times of 167).
+    magicHeadChance: 18 / 75,
     headPairsBelowHp: 700,
+    // OBS 12/03: his specials keep time with his slots, the 5-tick swings
+    // (a slash, or a crack when the player is out of his reach).
+    // - Darts after every 5 slots, from his first: 26 ticks after the first
+    //   hit (14 of 14), then 26 or so to the end; a dart is not a slot, a
+    //   strangle counts as two (25 of 25 strangles fit).
+    // - A head on every third slot from 1,140 hitpoints, every second below
+    //   700, every slot below the enrage (enrageHp).
+    // - A strangle is decided as an axe set rises (never within 3 sets of the
+    //   last: 14 of 40 gaps are 3 sets, the rest 4 to 14, about a third a set),
+    //   takes the place of the next set, and comes on the first slot after it
+    //   falls due. No head comes in between (the play-tester: "Prayer attacks
+    //   stopped way ahead of captcha attack even in enrage"), and none rises
+    //   with it. His next slot is 8 ticks after it (52 of 52), and is a head
+    //   (15 of 16 slashes there); a dart that fell due meanwhile goes first
+    //   (36 of the 52).
+    slots: { dartAfter: 5, strangleAfterSets: 3, strangleChance: 1 / 3, afterStrangleTicks: 8 },
   },
 };
+// How many slots apart his heads are (versions, slots).
+const headEvery = (version, hp) => (hp >= version.headPairsBelowHp ? 3 : hp >= version.enrageHp ? 2 : 1);
 
 function plainActor(id, npcTypeId, size, position, idle) {
   return {
@@ -291,6 +354,10 @@ class VardorvisEncounter {
     this.held = null; // { start, holdTick, failTick, spores, endTick }
     this.strangles = 0;
     this.lastSetWasStrangle = false;
+    // The awakened version's count of his slots (versions, slots): since the
+    // last dart and the last head or strangle, axe sets since the last
+    // strangle; a strangle decided for the next set; a head on the next slot.
+    if (this.version.slots) this.slotCount = { sinceDart: 0, sinceSpecial: 0, setsSinceStrangle: this.version.slots.strangleAfterSets, strangleNext: false, headNext: false };
     this.setBarrier(false);
   }
   getSeeds() {
@@ -397,7 +464,12 @@ class VardorvisEncounter {
     }
     this.heads = this.heads.filter((h) => h.impactTick > context.tick);
     if (boss?.alive && this.nextAxesTick !== null && context.tick >= this.nextAxesTick) {
-      if (boss.vitals.hp < this.version.specialsHp && !this.lastSetWasStrangle && this.random() < strangle.chance) {
+      // The awakened version decided it as the set before rose (raiseTendrils).
+      const strangling = this.version.slots
+        ? this.slotCount.strangleNext
+        : boss.vitals.hp < this.version.specialsHp && !this.lastSetWasStrangle && this.random() < strangle.chance;
+      if (strangling) {
+        if (this.version.slots) Object.assign(this.slotCount, { strangleNext: false, setsSinceStrangle: 0 });
         this.strangleDue = true;
         this.nextAxesTick = null;
         this.lastSetWasStrangle = true;
@@ -431,11 +503,13 @@ class VardorvisEncounter {
       if (this.fightStart === null) return [];
       // A dart glides him beside the player (OBS); it is decided here, before his turn, so that he lands first.
       if (!this.darts && context.tick >= npc.combat.nextActionTick && this.wantsDart(npc, context.tick)) {
-        this.darts = { left: this.version.dartCount(npc.vitals.hp), index: 0, side: Math.floor(this.random() * 4), tick: context.tick };
+        const order = this.crossingSides(npc, context.world.getPlayer());
+        this.darts = { left: this.version.dartCount(npc.vitals.hp), index: 0, side: order[0], order, tick: context.tick };
         this.lastDartTick = context.tick;
+        if (this.version.slots) this.slotCount.sinceDart = 0;
       }
       if (this.darts?.tick === context.tick) {
-        const landing = this.dartLandingFor(this.darts.side, context.world.getPlayer().position, npc.position);
+        const landing = this.dartLandingFor(this.darts.side, context.world.getPlayer().position, this.darts.index === 0 ? this.darts.order : undefined);
         if (landing) this.darts.side = landing.side;
         return landing ? [{ npcId: npc.id, path: [landing.tile] }] : [];
       }
@@ -456,14 +530,21 @@ class VardorvisEncounter {
           return [{ npcId: npc.id, path: [landing.tile] }];
         }
       }
-      // He runs: two pursuit steps a tick.
+      // He runs: two steps a tick, along his route (routeTowards). From under
+      // his target he steps out as any monster does.
+      const target = npc.combat.targetId === null ? undefined : context.world.actors.get(npc.combat.targetId);
       const path = [];
-      let at = npc;
-      for (let n = 0; n < runSteps; n++) {
-        const step = getNpcPursuitMoves(at, { ...context, random: this.random })[0]?.path[0];
-        if (!step) break;
-        path.push(step);
-        at = { ...npc, position: step };
+      if (target && areFootprintsOverlapping(npc, target)) {
+        let at = npc;
+        for (let n = 0; n < runSteps; n++) {
+          const step = getNpcPursuitMoves(at, { ...context, random: this.random })[0]?.path[0];
+          if (!step) break;
+          path.push(step);
+          at = { ...npc, position: step };
+        }
+      } else if (target?.alive && !isNpcInAttackRange(npc, target, 1) && canNpcActAtTick(npc, context.tick)
+        && !context.world.getPlayers().some((each) => isNpcHeldInPlace(npc, each, context.tick))) {
+        path.push(...this.routeTowards(npc, target, context));
       }
       this.stuckTicks = !inReach && path.length === 0 ? this.stuckTicks + 1 : 0;
       return path.length ? [{ npcId: npc.id, path }] : [];
@@ -475,6 +556,41 @@ class VardorvisEncounter {
     const [x, y] = npc.position;
     const path = Array.from({ length }, (_, n) => [x + axe.dir[0] * (n + 1), y + axe.dir[1] * (n + 1)]);
     return [{ npcId: npc.id, path }];
+  }
+  // His route to the nearest tile he reaches `target` from (routeNeighbours):
+  // its first steps, as many as he runs; none when there is no such tile.
+  routeTowards(npc, target, context) {
+    const isStepUnblocked = createOccupancyStepCheck(context.world.occupancy);
+    const canStep = (from, to) => canFootprintStepInArena(from, to, { width: npc.size, height: npc.size })
+      && (npc.passThruNpcs === true || isStepUnblocked(from, to, npc.size));
+    const cameFrom = new Map([[key(npc.position), null]]);
+    const queue = [npc.position];
+    for (let n = 0; n < queue.length && n < routeSearchLimit; n++) {
+      const at = queue[n];
+      if (n > 0 && isNpcInAttackRange({ ...npc, position: at }, target, 1)) {
+        const route = [];
+        for (let tile = at; tile; tile = cameFrom.get(key(tile))) route.unshift(tile);
+        return route.slice(1, 1 + runSteps);
+      }
+      for (const [dx, dy] of routeNeighbours) {
+        const next = [at[0] + dx, at[1] + dy];
+        if (cameFrom.has(key(next)) || !canStep(at, next)) continue;
+        cameFrom.set(key(next), at);
+        queue.push(next);
+      }
+    }
+    return [];
+  }
+  // The sides of the player (dartSides) a set of darts may first land him on,
+  // in order: opposite him along the axis he is further off on (east-west on a
+  // tie), opposite him across the other, then the other two (OBS 12/03, dartSides).
+  crossingSides(boss, player) {
+    const dx = boss.position[0] + boss.size / 2 - (player.position[0] + 0.5);
+    const dy = boss.position[1] + boss.size / 2 - (player.position[1] + 0.5);
+    const across = dx > 0 ? 0 : 1, along = dy > 0 ? 3 : 2;
+    return Math.abs(dx) >= Math.abs(dy)
+      ? [across, along, oppositeSide[along], oppositeSide[across]]
+      : [along, across, oppositeSide[across], oppositeSide[along]];
   }
   processNpcTick(npc, context) {
     const idle = { environmentalDamages: [] };
@@ -497,26 +613,43 @@ class VardorvisEncounter {
     }
     if (context.tick < npc.combat.nextActionTick) return idle;
     npc.combat.nextActionTick = context.tick + attackTicks;
+    const { slots } = this.version;
+    if (slots) {
+      this.slotCount.sinceDart++;
+      this.slotCount.sinceSpecial++;
+    }
     // OBS: a slot he cannot reach the player on puts a crack under him instead.
     if (!isNpcInAttackRange(npc, player, 1)) {
       emitInfernoNpcAttack(context, { actor: npc, target: player, clipId: "attack", kind: "vardorvis_crack", impactDelayTicks: eruptTicks });
       this.crack(context, [[...player.position, 0]]);
       return idle;
     }
-    if (this.isHeadDue(npc, context.tick)) {
-      this.headDueTick = null;
+    // OBS: the strangle comes on a slot; its slash lands as any other. No
+    // head rises with it (versions).
+    const strangling = this.strangleDue;
+    if (!strangling && (slots ? this.isSlotHeadDue(npc) : this.isHeadDue(npc, context.tick))) {
+      if (slots) {
+        this.slotCount.sinceSpecial = 0;
+        this.slotCount.headNext = false;
+      } else this.headDueTick = null;
       this.raiseHead(npc, context);
     }
     const attack = rollNpcAttack({
       attacker: npc, target: player, random: this.random,
       plan: { formulaStyle: "melee_slash", damageType: "melee", attackKind: "melee_slash", impactDelayTicks: slashDelayTicks, sourceDeathPolicy: "cancel-before-impact" },
     });
-    // OBS: the strangle comes on a slot; its slash lands as any other.
-    const strangling = this.strangleDue;
-    if (strangling) this.startStrangle(context);
+    if (strangling) {
+      this.startStrangle(context);
+      if (slots) {
+        this.slotCount.sinceDart++; // it counts as two (versions, slots)
+        this.slotCount.sinceSpecial = 0;
+        this.slotCount.headNext = true;
+        npc.combat.nextActionTick = context.tick + slots.afterStrangleTicks;
+      }
+    }
     emitInfernoNpcAttack(context, { actor: npc, target: player, clipId: strangling ? "strangleStart" : "attack", kind: strangling ? "vardorvis_strangle" : "vardorvis_melee", impactDelayTicks: slashDelayTicks });
     npc.combat.lastAttackTick = context.tick;
-    return { environmentalDamages: [], npcAttacks: [{ ...attack, prayerReduction: meleePrayerReduction }] };
+    return { environmentalDamages: [], npcAttacks: [{ ...attack, prayerReduction: this.version.meleePrayerReduction }] };
   }
 
   // --- the specials ----------------------------------------------------
@@ -545,20 +678,42 @@ class VardorvisEncounter {
         { actorId: actor.id, clipId: "windup", delayCycles: 30 }, // OBS: a tick later
       ] });
     }
-    if (this.headDueTick === null && this.random() < headChance) this.headDueTick = context.tick + headRideTicks;
+    const { slots, specialsHp } = this.version;
+    if (!slots) {
+      if (this.headDueTick === null && this.random() < headChance) this.headDueTick = context.tick + headRideTicks;
+      return;
+    }
+    // The awakened strangle, decided as this set rises for the next (versions, slots).
+    const count = this.slotCount;
+    count.setsSinceStrangle++;
+    if (boss.vitals.hp < specialsHp && count.setsSinceStrangle >= slots.strangleAfterSets && !this.strangleDue && this.random() < slots.strangleChance)
+      count.strangleNext = true;
   }
+  // The post-quest head: not while the player is held, nor on the strangle's
+  // slot (processNpcTick); it waits for the next.
   isHeadDue(boss, tick) {
-    return this.headDueTick !== null && tick >= this.headDueTick && boss.vitals.hp < this.version.specialsHp;
+    return this.headDueTick !== null && tick >= this.headDueTick && boss.vitals.hp < this.version.specialsHp && !this.held;
   }
-  // RSPSApp, fitted to recordings: below 570, from 30 ticks into the fight, at
-  // most every 15, not while a head is due, 60% of the time. Inferred.
+  // The awakened head (versions, slots): on the slot after a strangle, else
+  // every headEvery slots; none while a strangle is coming.
+  isSlotHeadDue(boss) {
+    const count = this.slotCount, hp = boss.vitals.hp;
+    if (hp >= this.version.specialsHp || count.strangleNext || this.strangleDue) return false;
+    return count.headNext || count.sinceSpecial >= headEvery(this.version, hp);
+  }
+  // Post-quest, RSPSApp fitted to recordings: below 570, from 30 ticks into
+  // the fight, at most every 15, not while a head is due, 60% of the time.
+  // Inferred. Awakened: every dartAfter slots (versions, slots).
   wantsDart(boss, tick) {
+    const { slots } = this.version;
+    if (slots) return !this.strangleDue && this.slotCount.sinceDart >= slots.dartAfter;
     return boss.vitals.hp < this.version.specialsHp && tick - this.fightStart >= dartRules.firstTicks && tick - this.lastDartTick >= dartRules.cooldownTicks
       && !this.isHeadDue(boss, tick) && this.random() < dartRules.chance;
   }
-  // His 2 x 2 beside the player on `side`, or the side opposite, or the other two; it must stand on the floor.
-  dartLandingFor(side, [px, py]) {
-    for (const s of [side, oppositeSide[side], (side + 2) % 4, oppositeSide[(side + 2) % 4]]) {
+  // His 2 x 2 beside the player on `side`, or the side opposite, or the other
+  // two (or the sides in `order`); it must stand on the floor.
+  dartLandingFor(side, [px, py], order = [side, oppositeSide[side], (side + 2) % 4, oppositeSide[(side + 2) % 4]]) {
+    for (const s of order) {
       const fits = dartSides[s].map(([dx, dy]) => [px + dx, py + dy])
         .filter(([x, y]) => [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]].every(onFloor));
       if (fits.length) return { tile: fits[Math.floor(this.random() * fits.length)], side: s };
@@ -623,7 +778,8 @@ class VardorvisEncounter {
       this.crack(context, [[inward[0], inward[1], 0]]);
       return;
     }
-    let cracks = dartCracks[this.darts.index];
+    const frame = dartFrame[this.darts.side];
+    let cracks = dartCracks[this.darts.index]?.map(([across, along, delay]) => [...frame([across, along]), delay]);
     if (!cracks) {
       const around = [];
       for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) around.push([dx, dy, 3]);
@@ -645,6 +801,8 @@ class VardorvisEncounter {
     return {
       // The version's combat experience bonus: the NPC id is the same in both.
       combatXpBonusOverrides: { [ids.boss]: this.version.combatXpBonus },
+      // openerMissStyles: a miss, which still begins the fight (onPlayerAttackResolved).
+      isPlayerAttackProtected: (style, target) => target?.id === bossActorId && this.fightStart === null && openerMissStyles.has(style),
       onPlayerDamageTaken: (hit) => {
         const boss = this.boss;
         // WIKI: he heals half, rounded down, of what his slashes and specials
@@ -707,7 +865,10 @@ class VardorvisEncounter {
       });
     }
     if (context.tick < held.holdTick) return;
-    if (player?.alive) clearPlayerAttackTarget(player);
+    // The hold stops the player's attack once, as it begins. One chosen during
+    // it stands (OBS, the play-tester: Attack on a menu opened on him before
+    // the spores came up, then the spores clicked away while attacking).
+    if (context.tick === held.holdTick && player?.alive) clearPlayerAttackTarget(player);
     if (held.spores.every((spore) => spore.destroyedTick !== null)) {
       this.letGo(boss, context);
     } else if (context.tick >= held.failTick) {
@@ -781,10 +942,12 @@ export const vardorvisDefinition = {
     fightStartCountdown: false,
     collision: { mode: "auto", seed: playerStart },
     victory: { eyebrow: "Triumphant", title: "VICTORY", narrative: "VARDORVIS DEFEATED", accent: "blood" },
+    // Its gear and inventory (loadouts.js), in both versions.
+    loadouts: vardorvisLoadouts,
     // The awakened fight is a variant kind (client/dt2/bosses.js, awakenedKind); both use the post-quest presets.
     variants: [
       { id: "post_quest", encounterKind: vardorvisKind, name: "Post-quest", subtitle: "700 hitpoints.", available: true, presetsKey: vardorvisKind },
-      { id: "awakened", encounterKind: vardorvisAwakenedKind, name: "Awakened", subtitle: "1,400 hitpoints; harder axes, bleed, spikes and strangle; a magic head. From the wiki, not yet logged.", available: true, presetsKey: vardorvisKind },
+      { id: "awakened", encounterKind: vardorvisAwakenedKind, name: "Awakened", subtitle: "1,400 hitpoints; harder axes, bleed, spikes and strangle; a magic head. From fourteen logged fights.", available: true, presetsKey: vardorvisKind },
     ],
     variantLabel: "Version",
   },
