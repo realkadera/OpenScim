@@ -53,7 +53,7 @@ import { NpcDefinitionRegistry } from "../shared/npcDefinitions.js";
 import { brawlerNpcDefinition, findOpenSpots, getApproachRange } from "./brawler.js";
 import { healNpc } from "../shared/npcHelpers.js";
 import { getSandboxNpcEntry, getSandboxSpecialAttack, sandboxNpcCatalog } from "./catalog.js";
-import { getSandboxArena, sandboxArenas, sandboxKind, sandboxVariantKind } from "./arenas.js";
+import { fixedHostMechanics, getSandboxArena, sandboxArenas, sandboxKind, sandboxVariantKind } from "./arenas.js";
 import { createEmptyScenario, normalizeScenario, playerTeam } from "./scenario.js";
 import { getActiveScenario } from "./activeScenario.js";
 import { holdSandboxForStart, isSandboxHeld } from "./clock.js";
@@ -209,6 +209,11 @@ export class SandboxEncounter {
     this.definitions = new NpcDefinitionRegistry([...(hostDefinitions?.registrations.values() ?? []), this.brawlers, this.obstacleRegistration, this.companions, this.tornadoDefinitions]);
     if (!host) return;
     for (const name of hostHooks) if (host[name]) this[name] = (...args) => host[name](...args);
+    const fixed = fixedHostMechanics[this.arena.id];
+    if (fixed && host.configureRunStart) {
+      // A saved setup can still supply an option that the sandbox hides.
+      this.configureRunStart = (mechanics, context) => host.configureRunStart({ ...mechanics, ...fixed }, context);
+    }
     // The host's engine rules, with the sandbox's (getEngineRules) beside them.
     for (const [name, answerForOwn] of Object.entries(hostNpcHooks)) {
       if (host[name]) this[name] = (npc, ...rest) => (isOwn(npc) ? answerForOwn : host[name](npc, ...rest));
@@ -276,7 +281,9 @@ export class SandboxEncounter {
     return { encounterSeed: this.seed, scenario: structuredClone(this.scenario), ...(this.host ? { host: this.host.getSeeds() } : {}) };
   }
   getDefaultMechanicsConfig() {
-    return this.host?.getDefaultMechanicsConfig() ?? {};
+    const defaults = this.host?.getDefaultMechanicsConfig() ?? {};
+    const fixed = this.host && fixedHostMechanics[this.arena.id];
+    return fixed ? { ...defaults, ...fixed } : defaults;
   }
   getDefaultPlayerStart(mechanics) {
     return [...(this.scenario.options.playerStart ?? this.host?.getDefaultPlayerStart(mechanics) ?? this.arena.playerStart)];
@@ -1202,7 +1209,14 @@ export function buildSandboxDefinition(otherDefinitions) {
   };
   const controlsOf = (arena) => {
     const definition = arena.hostKind && definitionOf(arena.hostKind);
-    return (definition && (definition.variantControls?.[arena.hostKind] ?? definition.controls)) || emptyControls;
+    const controls = (definition && (definition.variantControls?.[arena.hostKind] ?? definition.controls)) || emptyControls;
+    const fixed = fixedHostMechanics[arena.id];
+    if (!fixed) return controls;
+    return {
+      ...controls,
+      defaultMechanicsConfig: { ...controls.defaultMechanicsConfig, ...fixed },
+      mechanicsToggles: controls.mechanicsToggles.filter(({ key }) => !Object.hasOwn(fixed, key)),
+    };
   };
   const sandboxDefinition = {
   kind: sandboxKind,

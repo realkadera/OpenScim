@@ -164,12 +164,16 @@ const spectating = { mode: "ffa", options: { ffaIncludesPlayer: false } };
     Math.random = seededRandom(17);
     const engine = engineModule.createSimulationEngine({
       encounterConfig: {
-        kind: arenaKind, mechanics: { infiniteHealth: true },
+        kind: arenaKind, mechanics: { infiniteHealth: true, ...(arena.id === "corrupted_hunllef" ? { corruptedHunllefRandomStart: true } : {}) },
         options: { scenario: { arena: arena.id, mode: "ffa", meta: { name: "Test" }, options: { bossMechanics: true, ffaIncludesPlayer: false, bossTeam: "1" }, npcs: [{ id: "jag", npc: "colosseum.jaguar", position: jaguarAt[arena.id], team: "2", hp: 3000, maxHit: 1 }] } },
       },
       objTypeLoader, combatSeed: 9,
       inventory: engineModule.createEmptyInventory(), equipment: {}, combatSupplies: engineModule.createEmptyCombatSupplies(), attackStylePerCategory: {},
     });
+    if (arena.id === "corrupted_hunllef") {
+      const { bossStart } = await import("../client/encounters/corrupted-hunllef/encounter.js");
+      assert.deepEqual(engine.worldState.getNpc("corrupted-hunllef").position, bossStart, "host stays on its editor footprint");
+    }
     for (let step = 0; step < 150; step++) engine.advanceTick(engine.getState().playerPosition);
     assert.ok(engine.worldState.getNpc("jag").vitals.hp < 3000, `${arena.id}: the boss hurts the jaguar`);
     assert.equal(engine.getState().damageHistory.filter((hit) => hit.targetId === "player").length, 0, `${arena.id}: and not the player`);

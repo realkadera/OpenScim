@@ -43,7 +43,7 @@ import { openArenaFloor, openArenaMapSquare, openArenaPlayerStart, openArenaScen
 import { araxxorMapSquare, araxxorMapSquareOffsets, playerStart as araxxorPlayerStart } from "../araxxor/encounter.js";
 import { maggotKingMapSquare } from "../maggot-king/encounter.js";
 import { playerStart as maggotKingPlayerStart } from "../maggot-king/ids.js";
-import { hunllefFloorArena, mapSquare as hunllefMapSquare, playerStart as hunllefPlayerStart } from "../corrupted-hunllef/encounter.js";
+import { hunllefFloorArena, mapSquare as hunllefMapSquare, playerStart as hunllefPlayerStart, randomStartKey as hunllefRandomStart } from "../corrupted-hunllef/encounter.js";
 import { alchemicalHydraMapSquare } from "../alchemical-hydra/encounter.js";
 import { playerStart as hydraPlayerStart } from "../alchemical-hydra/ids.js";
 import { buildArena as nightmareDreamArena, phosanisNightmareMapSquare } from "../phosanis-nightmare/encounter.js";
@@ -62,6 +62,11 @@ import { mapSquare as ezekielMapSquare, playerStart as ezekielPlayerStart } from
 
 export const sandboxKind = "sandbox";
 export const sandboxVariantKind = (arenaId) => (arenaId === sandboxArenas[0].id ? sandboxKind : `${sandboxKind}_${arenaId}`);
+
+// Keep the editor's footprint clear of placed monsters, including Crystal Rivalry's second Hunllef.
+export const fixedHostMechanics = {
+  corrupted_hunllef: { [hunllefRandomStart]: false },
+};
 
 export const sandboxArenas = [
   {
