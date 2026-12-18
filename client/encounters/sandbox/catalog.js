@@ -165,6 +165,9 @@ export const sandboxCatalogExclusions = {
   12205: "the Whisperer as she binds the player and walks after them: only drawn for that chase",
   12825: "the healing totem of a Colosseum modifier: it heals and never moves",
   14709: "the Doom of Mokhaiotl burrowed: the Doom himself under the floor, between his shield and his surfacing",
+  15626: "Brutus's stomps and charge are his own encounter's (the tiles beside him, the lane he dashes down): he is fought in his cow field",
+  15628: "Demonic Brutus's ghosts, phases and orbs are his own encounter's: he is fought in his cow field",
+  15629: "Demonic Brutus's ghost: part of his specials",
 };
 
 export const sandboxNpcCatalog = curatedNpcCatalog;
