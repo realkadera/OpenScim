@@ -1,0 +1,17 @@
+{
+ "ticks": 49,
+ "outcome": "victory",
+ "final": "7f68ca35e84c0da6beb27bfbae5426693a586e6b6be70e794d3ccdd02a068686",
+ "perTick": "68a216ab45 e5d3a62f7e 6b78cfda5b 509c1d76f2 cb47badf13 ab5b0103d3 63c1dd16d1 eef81e091a 1be94593de b547a778db 7238f544e1 3ce0f90692 39cf50fea7 a333b07c96 60b0ccb53f 5d3fb47d8e f8bea2354c 59eb576559 6968300c36 038a5666f8 8cbbe4d5c1 9e68071c78 04496b00bf 763a0fcbe9 fd4bbedaf9 84bc832921 b02293f3ae ea0e5cb851 3843df83a4 a6acdcf9e2 9267ce3441 3c452284c4 af1083d345 9900b3d59a 29db99a515 5a52b1d214 c445f76603 1f1cfab5a2 0c1bcadaca 2105c39b70 0c1ba03865 45b6757c2f 7f17134733 be0008daea 17c3fd017a c4302a5d96 f1813a867d bf673e3eab 98463542fc dfa5c3f3b3",
+ "unseededRandomCalls": {
+  "setup": 1,
+  "ticks": 0,
+  "rebuild": 1
+ },
+ "replayRebuild": {
+  "frame": 24,
+  "digest": "55507506232154cf",
+  "final": "78db011a3649b5dd",
+  "endsLikeLiveRun": true
+ }
+}
