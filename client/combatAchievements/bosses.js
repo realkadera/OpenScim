@@ -16,6 +16,8 @@ export const combatAchievementBosses = [
   { monster: "Mad Angel", kinds: ["mad_angel"] },
   { monster: "Maggot King", kinds: ["maggot_king"] },
   { monster: "Phosani's Nightmare", kinds: ["phosanis_nightmare"] },
+  // Only the final room is simulated. A clear here cannot award a full raid task.
+  { monster: "Tombs of Amascut", kinds: ["wardens"], shared: false },
   { monster: "Scurrius", kinds: ["scurrius"] },
   { monster: "Vardorvis", kinds: ["vardorvis", "vardorvis_awakened"], awakened: "vardorvis_awakened" },
   { monster: "Vorkath", kinds: ["vorkath"] },

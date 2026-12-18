@@ -77,7 +77,10 @@ function resolveSpecialAttackEnergyCost(definition, player, deps) {
     player: player,
     world: deps.world,
   });
-  return undefined === energyCostMultiplier ? energyCost : Math.max(0, Math.floor(energyCost * energyCostMultiplier));
+  if (undefined === energyCostMultiplier) return energyCost;
+  const cost = energyCost * energyCostMultiplier;
+  // WIKI Liquid adrenaline: half-percent costs are spent exactly.
+  return Math.max(0, deps.encounterRules.specialAttacks.fractionalCost ? cost : Math.floor(cost));
 }
 // The special switched on is an instant attack the player has the energy for, at the cost the attack spends.
 function isInstantAttackSpecialReady(player, deps) {

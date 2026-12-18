@@ -1036,7 +1036,9 @@ var rockCakeGuzzleConsumable = {
     },
   ],
 };
-function getConsumableDefinition(itemId, option = "default") {
+function getConsumableDefinition(itemId, option = "default", encounterItems) {
+  const local = encounterItems?.[itemId];
+  if (local && (option === "default" || option === local.action)) return local;
   switch (option) {
     case "default":
       return consumableDefinitionByItemId[itemId];
@@ -1062,7 +1064,7 @@ var prepotEffectOpSet = new Set([
 ]);
 // An effect of another op is drunk before the fight when it says so (`prepot: true`: an overload's timer, not its hits).
 function isPrepotEffect(effect) {
-  return prepotEffectOpSet.has(effect.op) || effect.prepot === true;
+  return effect.prepot ?? prepotEffectOpSet.has(effect.op);
 }
 function filterPrepotEffects(effects) {
   return effects.filter(isPrepotEffect);
@@ -1439,6 +1441,11 @@ function applyConsumableEffect(effect, playerState, effectModifiers) {
       return addPlayerHpCapped(playerState, healAmount, effectModifiers?.blockOverheal ? playerState.maxHP : playerState.maxHP + healAmount);
     }
     case "overheal_formula": {
+      if (effect.fill) {
+        const bonus = effectModifiers?.blockOverheal ? 0 : scalePercentPlusFlat(playerState.stats[effect.scaleStat].max, effect.percent, effect.flat);
+        const cap = playerState.maxHP + bonus;
+        return addPlayerHpCapped(playerState, scaleByOptionalMultiplier(Math.max(0, cap - playerState.playerHP), effectModifiers?.healing), cap);
+      }
       const healAmount = scaleByOptionalMultiplier(
         scalePercentPlusFlat(playerState.stats[effect.scaleStat].max, effect.percent, effect.flat),
         effectModifiers?.healing,
@@ -1447,8 +1454,12 @@ function applyConsumableEffect(effect, playerState, effectModifiers) {
     }
     case "delayed_heal":
       return applyDelayedHeal(playerState, scaleByOptionalMultiplier(effect.amount, effectModifiers?.healing), effect.delayTicks, effect.group, effect.curesPoison, effect.restoresRun);
-    case "boost_formula":
-      return applyBoostFormula(playerState, effect.stat, scalePercentPlusFlat(playerState.stats[effect.scaleStat].max, effect.percent, effect.flat));
+    case "boost_formula": {
+      const amount = scalePercentPlusFlat(playerState.stats[effect.scaleStat].max, effect.percent, effect.flat);
+      if (!effect.fromBase) return applyBoostFormula(playerState, effect.stat, amount);
+      const { current, max } = playerState.stats[effect.stat];
+      return { ...playerState, stats: withStatCurrentLevel(playerState.stats, effect.stat, Math.max(current, max + amount)) };
+    }
     case "divine_decay_lock":
       return {
         ...playerState,
@@ -1476,6 +1487,12 @@ function applyConsumableEffect(effect, playerState, effectModifiers) {
         effect.overBasePercent,
       );
     case "restore_prayer":
+      if (effect.fill) {
+        const { points, maxPoints } = playerState.prayerState;
+        const cap = maxPoints + scalePercentPlusFlat(maxPoints, effect.percent, effect.flat);
+        const gain = scaleByOptionalMultiplier(Math.max(0, cap - points), effectModifiers?.prayerRestore);
+        return { ...playerState, prayerState: { ...playerState.prayerState, points: points + gain } };
+      }
       return applyRestorePrayerFormula(playerState, scaleByOptionalMultiplier(effect.amount, effectModifiers?.prayerRestore));
     case "restore_all_stats":
       return applyRestoreAllStats(playerState, effect.formula);
