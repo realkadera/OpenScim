@@ -165,6 +165,18 @@ export const sandboxCatalogExclusions = {
   12205: "the Whisperer as she binds the player and walks after them: only drawn for that chase",
   12825: "the healing totem of a Colosseum modifier: it heals and never moves",
   14709: "the Doom of Mokhaiotl burrowed: the Doom himself under the floor, between his shield and his surfacing",
+  7851: "Dusk of the Grotesque Guardians, whom nothing harms while Dawn fights: the two change forms by each other's hitpoints, with the roof's rocks, lightning, spheres and prison: they are fought on their own roof",
+  7882: "Dusk of the Grotesque Guardians, alone: as above",
+  7855: "Dusk of the Grotesque Guardians, through the lightning: only drawn while it lasts, and cannot be attacked",
+  7883: "Dusk of the Grotesque Guardians, guarding Dawn: as his first form",
+  7886: "Dusk of the Grotesque Guardians, turning to take Dawn's essence: only drawn for the 6 ticks of it",
+  7887: "Dusk of the Grotesque Guardians, taking Dawn's essence: only drawn while he does, and cannot be attacked",
+  7888: "Dusk of the Grotesque Guardians, his last form: as his first form",
+  7889: "Dusk of the Grotesque Guardians, dead: only drawn as he crumbles",
+  7852: "Dawn of the Grotesque Guardians flies, out of melee's reach but a halberd's, and leaves and returns by the hitpoints of the two: as Dusk",
+  7853: "Dawn leaving and returning: only drawn as she does, and cannot be attacked",
+  7884: "Dawn, returned: as her first form",
+  7885: "Dawn, dead: only drawn as she crumbles",
 };
 
 export const sandboxNpcCatalog = curatedNpcCatalog;

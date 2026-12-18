@@ -1,7 +1,22 @@
 // The combat achievement tasks of the bosses client/combatAchievements/bosses.js names (WIKI: Combat
 // Achievements/All tasks, its `combat_achievement` bucket), written by tools/fetch-combat-achievements.mjs from
-// tools/combat-achievements/tasks.json, which has every task: do not edit by hand. 167 of 655 tasks.
+// tools/combat-achievements/tasks.json, which has every task: do not edit by hand. 182 of 655 tasks.
 export const combatAchievementTasks = [
+  {"gameId":82,"name":"Grotesque Guardians Adept","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians 25 times.","tier":"hard","type":"Kill Count"},
+  {"gameId":83,"name":"Grotesque Guardians Veteran","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians 50 times.","tier":"elite","type":"Kill Count"},
+  {"gameId":84,"name":"Don't Look at the Eclipse","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians without taking damage from Dusk's blinding attack.","tier":"hard","type":"Mechanical"},
+  {"gameId":85,"name":"Prison Break","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians without taking damage from Dusk's prison attack.","tier":"hard","type":"Mechanical"},
+  {"gameId":86,"name":"Granite Footwork","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians without taking damage from Dawn's rockfall attack.","tier":"hard","type":"Mechanical"},
+  {"gameId":87,"name":"Heal No More","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians without letting Dawn receive any healing from her orbs.","tier":"hard","type":"Mechanical"},
+  {"gameId":88,"name":"Static Awareness","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians without being hit by any lightning attacks.","tier":"hard","type":"Mechanical"},
+  {"gameId":89,"name":"Done before Dusk","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians before Dusk uses his prison attack for a second time.","tier":"elite","type":"Mechanical"},
+  {"gameId":90,"name":"Perfect Grotesque Guardians","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians whilst completing the \"Don't look at the eclipse\", \"Prison Break\", \"Granite Footwork\", \"Heal no more\", \"Static Awareness\" and \"Done before dusk\" tasks.","tier":"elite","type":"Perfection"},
+  {"gameId":91,"name":"Perfect Grotesque Guardians II","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians 5 times in a row without leaving the instance, whilst completing the Perfect Grotesque Guardians task every time.","tier":"master","type":"Perfection"},
+  {"gameId":92,"name":"Grotesque Guardians Speed-Trialist","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians in less than 2 minutes.","tier":"elite","type":"Speed"},
+  {"gameId":93,"name":"Grotesque Guardians Speed-Chaser","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians in less than 1:40 minutes.","tier":"master","type":"Speed"},
+  {"gameId":94,"name":"Grotesque Guardians Speed-Runner","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians in less than 1:20 minutes.","tier":"grandmaster","type":"Speed"},
+  {"gameId":95,"name":"From Dusk...","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians 10 times without leaving the instance.","tier":"elite","type":"Stamina"},
+  {"gameId":96,"name":"... 'til Dawn","monster":"Grotesque Guardians","description":"Kill the Grotesque Guardians 20 times without leaving the instance.","tier":"master","type":"Stamina"},
   {"gameId":98,"name":"Corrupted Gauntlet Veteran","monster":"Corrupted Hunllef","description":"Complete the Corrupted Gauntlet 5 times.","tier":"elite","type":"Kill Count"},
   {"gameId":99,"name":"Corrupted Gauntlet Master","monster":"Corrupted Hunllef","description":"Complete the Corrupted Gauntlet 10 times.","tier":"master","type":"Kill Count"},
   {"gameId":100,"name":"Corrupted Gauntlet Grandmaster","monster":"Corrupted Hunllef","description":"Complete the Corrupted Gauntlet 50 times.","tier":"grandmaster","type":"Kill Count"},

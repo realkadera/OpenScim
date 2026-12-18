@@ -12,6 +12,7 @@ export const combatAchievementBosses = [
   { monster: "Corrupted Hunllef", kinds: ["corrupted_hunllef"] },
   { monster: "Doom of Mokhaiotl", kinds: ["doom_of_mokhaiotl", "doom_of_mokhaiotl_deep"] },
   { monster: "Duke Sucellus", kinds: ["duke_sucellus", "duke_sucellus_awakened"], awakened: "duke_sucellus_awakened" },
+  { monster: "Grotesque Guardians", kinds: ["grotesque_guardians"] },
   { monster: "Leviathan", kinds: ["leviathan", "leviathan_awakened"], awakened: "leviathan_awakened" },
   { monster: "Mad Angel", kinds: ["mad_angel"] },
   { monster: "Maggot King", kinds: ["maggot_king"] },
