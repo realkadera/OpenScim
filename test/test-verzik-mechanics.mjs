@@ -1,0 +1,679 @@
+// Edge cases for Verzik that the scripted kills don't guarantee.
+import assert from "node:assert/strict";
+import { loadEnvironment } from "../tools/determinism/harness.mjs";
+
+const { registry } = await loadEnvironment();
+const { isArenaTileWalkable } = await import("../client/engine/arena.js");
+const { computePlayerStepToTile } = await import("../client/engine/playerMovement.js");
+const { runThrallTurn } = await import("../client/engine/thralls.js");
+const { CombatSystem } = await import("../client/engine/CombatSystem.js");
+
+function room(phase, encounterSeed = 7) {
+  const fight = registry.factories.get("verzik")();
+  fight.startPhase = phase;
+  fight.reset({ encounterSeed });
+  const boss = fight.boss(phase);
+  const npcs = new Map([[boss.id, boss]]);
+  const players = ["player", "player:1"].map((id) => ({ id, alive: true, equipment: {}, position: [32, 19] }));
+  const events = [];
+  const context = {
+    players,
+    world: { getNpc: (id) => npcs.get(id), pendingHits: [] },
+    tickEvents: { emit: (event) => events.push(event) },
+    spawnNpc: (actor) => npcs.set(actor.id, actor),
+    despawnNpc: (id) => npcs.delete(id),
+    teleportPlayer: (position, facing, id) => { players.find((player) => player.id === id).position = [...position]; },
+  };
+  fight.context = context;
+  return { fight, boss, context, players, npcs, events };
+}
+
+// OBS: Molgoatkirby and Horselord, https://www.youtube.com/watch?v=-93cSJgLZn0&t=1163s
+// through 20:13. The same pillar survives 373 damage. The bars are estimates from video.
+{
+  const { fight, context, players, npcs } = room("p1");
+  for (const [id, pillar] of fight.pillars) context.spawnNpc(fight.pillarActor(id, pillar));
+  fight.resolveHazards({ ...context, tick: 1 });
+  const id = "verzik-pillar-2";
+  const pillar = fight.pillars.get(id);
+  const actor = npcs.get(id);
+  const bars = [];
+  for (const hit of [50, 51, 49, 51, 54, 58, 60]) {
+    fight.damagePillar(context, id, hit);
+    assert.ok(pillar.standing);
+    const { hp, maxHp } = actor.vitals;
+    // RuneLite OpponentInfoOverlay: server ratio on a 30-unit health bar.
+    bars.push(1 + Math.floor(29 * hp / maxHp));
+  }
+  assert.deepEqual(bars, [26, 22, 18, 14, 10, 6, 1]);
+  players[1].alive = false;
+  fight.resolveHazards({ ...context, tick: 2 });
+  assert.deepEqual(actor.vitals, { hp: 10, maxHp: 383 }); // inferred duo HP stays fixed
+  fight.damagePillar(context, id, 40); // synthetic follow-up, after the recorded sequence
+  assert.equal(pillar.standing, false);
+  assert.ok(!npcs.has(id) && npcs.has(id + "-falling"));
+}
+
+// OBS: Outside frog_ntoad fqqgQsCDUqnwO-ajNgSr9A, 2383 and 2397. The same
+// 110-cycle pillar shot lands in three or four ticks. Inferred launch trigger.
+for (const action of ["player", "thrall", "old attack", "other target", "click", "same tick"]) {
+  const { fight, context, boss, players: [a, b], events } = room("p1");
+  fight.arenaSet = true;
+  fight.refreshArena();
+  for (const [id, pillar] of fight.pillars) context.spawnNpc(fight.pillarActor(id, pillar));
+  a.position = [26, 29];
+  b.position = [27, 29]; // OBS: exposed, 125 cycles and four ticks even on an early pillar hit.
+  const launch = fight.nextAttackAt;
+  const tick = launch - 1;
+  b.attackTarget = boss.id;
+  if (action === "thrall") {
+    b.thrall = { id: "ghost", spellName: "Resurrect Greater Ghost", position: [30, 34], nextAttackTick: tick, expiresTick: launch + 1 };
+    runThrallTurn(b, {
+      ...context, tick, random: () => 0,
+      combatSystem: { queuePendingHit: (world, hit) => world.pendingHits.push(hit) },
+    });
+    assert.equal(context.world.pendingHits[0].rolledDamage, 0);
+  } else if (action !== "click") {
+    fight.onPlayerAttackStarted({
+      sourceId: b.id, targetId: action === "other target" ? "other" : boss.id,
+      tick: action === "old attack" ? tick - 1 : action === "same tick" ? launch : tick,
+    });
+  }
+  fight.processPostTick({ ...context, tick });
+  context.world.pendingHits.length = 0;
+  fight.processNpcTick(boss, { ...context, tick: launch });
+  const flights = events.flatMap((event) => event.projectiles ?? []).filter((p) => p.spotAnimId === 1580);
+  assert.deepEqual(flights.map((p) => p.endDelayCycles), [125, 110], action);
+  const early = action === "player" || action === "thrall";
+  const pillar = context.world.getNpc("verzik-pillar-2");
+  assert.deepEqual(fight.resolveHazards({ ...context, tick: launch + 3 }), []);
+  assert.equal(pillar.vitals.hp < pillar.vitals.maxHp, early, action);
+  const direct = fight.resolveHazards({ ...context, tick: launch + 4 });
+  assert.equal(direct[0].targetPlayerId, b.id);
+  assert.equal(events.filter((e) => e.type === "hitsplat_spawned" && e.targetId === pillar.id).length, 1);
+}
+
+// OBS: the 185-cycle pillar shot takes seven ticks. An earlier attack must not shorten it.
+{
+  const { fight, context, boss, players: [a, b] } = room("p1");
+  const id = "verzik-pillar-1";
+  context.spawnNpc(fight.pillarActor(id, fight.pillars.get(id)));
+  a.position = [26, 23];
+  b.alive = false;
+  fight.pillarHiding = () => id;
+  const tick = fight.nextAttackAt;
+  fight.onPlayerAttackStarted({ targetId: boss.id, tick: tick - 1 });
+  fight.processNpcTick(boss, { ...context, tick });
+  assert.deepEqual(fight.tasks.map((task) => task.tick), [tick + 7]);
+}
+
+// WIKI: Maximum damage cap. Rolls at or below the cap stand. Larger hits can
+// reroll all the way down to zero. The Dawnbringer ignores both limits.
+{
+  const { fight, boss } = room("p1");
+  for (const [style, cap] of [["melee", 10], ["range", 3], ["magic", 3]]) {
+    const hit = (damage) => fight.playerHit(damage, {}, boss, { style });
+    for (let n = 0; n <= cap; n++) assert.equal(hit(n), n);
+    const rolls = Array.from({ length: 200 }, () => hit(cap + 1));
+    assert.equal(Math.min(...rolls), 0);
+    assert.equal(Math.max(...rolls), cap);
+  }
+  assert.equal(fight.playerHit(15, {}, boss, { style: "magic", weaponId: 22516 }), 15);
+}
+
+// OBS: lightning can bounce 9 tiles. The upper bound is inferred.
+for (const [distance, bounces] of [[9, true], [10, false]]) {
+  const { fight, context, players: [a, b], events } = room("p2");
+  b.position = [a.position[0] + distance, a.position[1]];
+  fight.lightningLands(context, a.id, 1);
+  assert.equal(events.some((event) => event.projectiles?.some((p) => p.target.actorId === b.id)), bounces);
+  assert.deepEqual(fight.flush()[0].baseDamage, bounces ? [3, 7] : [45, 50]); // inferred terminal range
+}
+
+// WIKI: insulated boots cap both early stops and fourth hits at 25.
+for (const [slot, bounce] of [["feet", 1], ["boots", 4]]) {
+  const { fight, context, players: [a, b] } = room("p2");
+  a.equipment[slot] = 7159; // CACHE: insulated boots
+  b.position = [42, 19]; // Out of range, but still alive.
+  fight.lightningLands(context, a.id, bounce);
+  assert.deepEqual(fight.flush()[0].baseDamage, [0, 25]);
+  assert.equal(fight.tasks.length, 0);
+}
+
+// WIKI: a Normal team's last survivor loses the cap. A true solo retains it.
+for (const solo of [true, false]) {
+  const { fight, context, players: [a, b] } = room("p2");
+  a.equipment.boots = 7159; // CACHE: insulated boots
+  if (solo) {
+    delete context.players;
+    context.world.getPlayer = () => a;
+  } else b.alive = false;
+  fight.lightningLands(context, a.id, 1);
+  assert.deepEqual(fight.flush()[0].baseDamage, solo ? [0, 25] : [45, 50]);
+}
+
+// OBS: Outside vaerric 7C85Sw_r89sClSngCsxwUw 2166. Inferred: skip only the
+// immediate sender, even when that leaves no other player in a duo.
+for (const distance of [null, 9, 10]) {
+  const { fight, context, players: [a, b], events } = room("p2");
+  a.position = [22, 19];
+  b.position = [25, 19];
+  fight.lightningLands(context, a.id, 1);
+  const advance = () => {
+    fight.now = fight.tasks[0].tick;
+    fight.runTasks(context);
+  };
+  const targets = () => events.flatMap((e) => e.projectiles ?? []).map((p) => p.target.actorId);
+  assert.deepEqual(targets(), [b.id]);
+  fight.flush();
+  if (distance !== null) context.players.push({ ...a, id: "third", position: [25 + distance, 19] });
+  advance();
+  if (distance === 9) {
+    assert.deepEqual(targets(), [b.id, "third"]);
+    a.position = [33, 19];
+    advance();
+    assert.deepEqual(targets(), [b.id, "third", a.id]);
+    advance();
+    assert.equal(targets().length, 3);
+  } else {
+    assert.deepEqual(targets(), [b.id]);
+  }
+  assert.deepEqual(fight.flush().at(-1).baseDamage, [45, 50]); // inferred for both stop reasons
+  assert.equal(fight.tasks.length, 0);
+}
+
+// OBS: the south and west pushes, and re-entry before her next attack.
+{
+  const { fight, context, boss, players: [a, b] } = room("p3");
+  fight.arenaSet = true;
+  boss.position = [29, 21];
+  a.position = [34, 21];
+  b.position = [30, 22];
+  fight.throwWebsSpecial(boss, context);
+  assert.deepEqual(a.position, [32, 20]);
+  assert.deepEqual(b.position, [28, 24]);
+  assert.equal(boss.untargetable, false);
+  fight.now = 30;
+  fight.tickPhase3(context);
+  assert.equal(isArenaTileWalkable(32, 24), false);
+  assert.ok(computePlayerStepToTile(a.position, [32, 28]).stepTiles.every(([x, y]) => y < 21 || x < 29 || x > 35));
+  fight.now = 31;
+  fight.tickPhase3(context);
+  assert.equal(isArenaTileWalkable(32, 24), true);
+  assert.deepEqual(computePlayerStepToTile(a.position, [32, 28]).stepTiles[0], [32, 21]);
+  fight.throwWebsSpecial(boss, context);
+  fight.onNpcDefeated({ npcId: boss.id, tick: fight.now }, context, "encounter-owned");
+  assert.equal(isArenaTileWalkable(32, 24), true);
+}
+
+// OBS: first Normal casts 2296 east, 2832 west, 2157 diagonal and 4016 one step.
+// Inferred side centres. A skipped +3 must still queue the +4 player.
+for (const [start, column] of [[[26, 22], 45], [[32, 21], 20], [[31, 23], null], [[28, 21], null], [[29, 24], null]]) {
+  const { fight, context, boss, players: [a, b], events } = room("p3");
+  boss.position = start;
+  b.alive = false;
+  fight.throwWebsSpecial(boss, context);
+  while (!fight.special.castAt && fight.now < 10) {
+    fight.now++;
+    const [step] = fight.moveNpc(boss, context);
+    if (step) boss.position = step.path[0];
+    fight.websTurn(boss, context);
+  }
+  const cast = fight.special.castAt;
+  assert.ok(cast);
+  const volleys = () => events.flatMap((e) => e.projectiles ?? []);
+  fight.now = cast + 3;
+  fight.runTasks(context);
+  assert.equal(volleys().length, column ? 3 : 0);
+  if (column) {
+    assert.ok([21, 24, 27].some((y) => volleys().every(({ target: { position: [u, v] } }) =>
+      u >= column - 3 && u <= column + 2 && v >= y - 3 && v <= y + 2 && isArenaTileWalkable(u, v))));
+  }
+  a.position = [32, 30];
+  fight.now++;
+  fight.runTasks(context);
+  assert.equal(volleys().length, column ? 6 : 3);
+  assert.ok(volleys().slice(-3).every((p) => p.target.position[1] >= 27 && p.target.position[1] <= 32));
+}
+
+// OBS: regular webs have a target event one tick early. The centred opener picks at
+// launch. Inferred: replace a dead target with a survivor.
+for (const dies of [false, true]) {
+  const { fight, context, boss, players: [a, b], events } = room("p3");
+  boss.position = [29, 21];
+  a.position = [23, 24];
+  b.position = [32, 18];
+  const picks = [];
+  fight.pickWebPlayer = (living) => {
+    picks.push(fight.now);
+    return picks.length === 2 ? b : living.find((p) => p.id === a.id);
+  };
+  fight.throwWebsSpecial(boss, context);
+  const advance = (tick) => {
+    fight.now = context.tick = tick;
+    fight.runTasks(context);
+  };
+  const checkVolley = ([x, y]) => {
+    const shots = events.at(-1).projectiles;
+    assert.equal(shots.length, 3);
+    for (const { target: { position: [tx, ty] } } of shots) {
+      assert.ok(tx >= x - 3 && tx <= x + 2 && ty >= y - 3 && ty <= y + 2);
+    }
+  };
+  advance(2);
+  assert.deepEqual(picks, []);
+  advance(3);
+  assert.deepEqual(picks, [3, 3]);
+  checkVolley(a.position);
+  // Replace the player object so a cached object or tile would both fail.
+  const moved = { ...b, alive: !dies, position: [42, 24] };
+  context.players = [moved, a];
+  advance(4);
+  checkVolley(dies ? a.position : moved.position);
+  assert.deepEqual(picks, dies ? [3, 3, 4, 4] : [3, 3, 4]);
+  advance(5);
+  checkVolley(a.position);
+}
+
+// WIKI: Aranea boots protect against a snap once every 8 ticks, individually.
+{
+  const { fight, context, players: [a, b] } = room("p3");
+  a.equipment.boots = 29806;
+  b.equipment.feet = 33202; // CACHE: alternate Aranea boots id
+  const snap = (tick) => {
+    fight.now = tick;
+    fight.held.clear();
+    fight.webs.set("32,19", { id: "web", position: [32, 19], until: tick });
+    fight.tickWebs(context);
+    assert.equal(fight.moveDisplacedPlayer(a), false);
+    return fight.flush().map((hit) => hit.targetPlayerId);
+  };
+  b.position = [33, 19];
+  assert.deepEqual(snap(1), []);
+  b.position = [32, 19];
+  assert.deepEqual(snap(8), [a.id]);
+  assert.deepEqual(snap(9), [b.id]);
+  a.equipment.boots = null;
+  assert.deepEqual(snap(17), [a.id]);
+}
+
+// Initial tornadoes can move immediately. Test both sides
+// of the inferred 2:1 boundary and its ties in all four quadrants.
+{
+  const { fight, context, players: [a], npcs } = room("p3");
+  fight.spawnTornado(context, a.id, [32, 24]);
+  const [id] = fight.tornadoes.keys();
+  const tornado = npcs.get(id);
+  for (const [dx, dy, sx, sy] of [
+    [4, 1, 1, 0], [3, 2, 1, 1], [1, -4, 0, -1], [-2, -3, -1, -1],
+    [2, 1, 1, 0], [-2, 1, -1, 1], [-2, -1, -1, 0], [2, -1, 1, -1],
+    [1, 2, 1, 1], [-1, 2, 0, 1], [-1, -2, -1, -1], [1, -2, 0, -1],
+  ]) {
+    a.position = [32 + dx, 24 + dy];
+    assert.deepEqual(fight.moveNpc(tornado, context), [{ npcId: id, path: [[32 + sx, 24 + sy]] }]);
+  }
+  a.position = [...tornado.position];
+  assert.deepEqual(fight.moveNpc(tornado, context), []);
+}
+
+// OBS: later tornadoes appeared 3–5 tiles from the owner's pre-movement tile.
+// Move the owner during the 16-tick wait and leave a teammate in the spawn area.
+for (const survives of [true, false]) {
+  const { fight, context, players: [a, b], npcs } = room("p3");
+  fight.arenaSet = true;
+  fight.refreshArena();
+  b.vitals = { hp: 80 };
+  fight.spawnTornado(context, b.id, [...b.position]);
+  fight.tickTornadoes(context);
+  fight.now = 15;
+  fight.runTasks(context);
+  assert.equal(fight.tornadoes.size, 0);
+  b.position = [46, 34];
+  a.position = [41, 29];
+  b.alive = survives;
+  fight.now = 16;
+  fight.runTasks(context);
+  assert.equal(fight.tornadoes.size, survives ? 1 : 0);
+  if (survives) {
+    const [[id, state]] = fight.tornadoes;
+    assert.equal(state.playerId, b.id);
+    const tile = npcs.get(id).position;
+    assert.ok(isArenaTileWalkable(...tile));
+    assert.notDeepEqual(tile, a.position);
+    const distance = Math.max(Math.abs(tile[0] - 46), Math.abs(tile[1] - 34));
+    assert.ok(distance >= 3 && distance <= 5);
+    // OBS: respawns wait one tick, then chase the owner's updated tile.
+    fight.now++;
+    assert.deepEqual(fight.moveNpc(npcs.get(id), context), []);
+    b.position = [tile[0] - 3, tile[1]];
+    fight.now++;
+    assert.deepEqual(fight.moveNpc(npcs.get(id), context), [{ npcId: id, path: [[tile[0] - 1, tile[1]]] }]);
+  }
+}
+
+// OBS: a tornado stops on its owner's death and disappears 9 ticks later.
+{
+  const { fight, context, boss, players: [a], npcs } = room("p3");
+  boss.vitals.hp = 500;
+  fight.spawnTornado(context, a.id, [32, 20]);
+  const [id] = fight.tornadoes.keys();
+  a.alive = false;
+  fight.processPostTick({ ...context, tick: 10 });
+  assert.deepEqual(fight.moveNpc(npcs.get(id), context), []);
+  fight.now = 18;
+  fight.tickTornadoes(context);
+  assert.ok(npcs.has(id));
+  fight.now = 19;
+  fight.tickTornadoes(context);
+  assert.equal(npcs.has(id), false);
+  assert.equal(boss.vitals.hp, 500);
+  assert.equal(fight.tasks.length, 0);
+}
+
+// OBS: Outside frog_ntoad 80I7v8t4ijOzU-2DWOKsnQ 3115 and 3187.
+// A rounded half-step would clip her footprint on both passes.
+for (const [from, to] of [
+  [[35, 28], [33, 24]],
+  [[27, 28], [34, 27]],
+]) {
+  const { fight, context, players: [a, b], events } = room("p2");
+  a.position = from;
+  b.position = to;
+  fight.lightningLands(context, a.id, 1);
+  const bolt = events.flatMap((event) => event.projectiles ?? [])[0];
+  assert.equal(bolt.target.actorId, b.id);
+  assert.ok(!events.some((event) => event.verzikSounds?.some((sound) => sound.id === 1583)));
+}
+
+// OBS: Outside vaerric AAOXjw1zqyps-L3U742qag 2018 and frog_ntoad KAUvfhCgGPOTTbe9FE8i0Q
+// 2537. Teammate positions are fixtures chosen to cross the recorded intercept tiles.
+for (const [from, to, tile, delay] of [
+  [[28, 26], [36, 26], [31, 26], 2],
+  [[39, 23], [31, 27], [33, 26], 4],
+  // OBS: Outside vaerric 0ks3rsjcUn9A4HBXk3-XKw 3632 and OnFhNXJHV2QEK7RJzsyhzQ 2245.
+  [[30, 26], [34, 22], [31, 25], 1],
+  [[26, 22], [35, 27], [32, 25], 4],
+]) {
+  const { fight, context, boss, players: [a, b], events } = room("p2");
+  a.position = from;
+  b.position = to;
+  boss.vitals.hp = 100;
+  fight.lightningLands(context, a.id, 1);
+  const bolt = events.flatMap((e) => e.projectiles ?? [])[0];
+  assert.deepEqual(bolt.target, { kind: "tile", position: tile });
+  assert.equal(bolt.endDelayCycles, delay * 30);
+  const sound = events.flatMap((e) => e.verzikSounds ?? []).find((s) => s.id === 1583);
+  assert.deepEqual(sound.position, tile);
+  assert.equal(sound.delayCycles, delay * 30);
+  fight.now = delay - 1;
+  fight.runTasks(context);
+  assert.equal(boss.vitals.hp, 100);
+  fight.now++;
+  fight.runTasks(context);
+  assert.ok(boss.vitals.hp >= 80 && boss.vitals.hp <= 85);
+}
+
+// OBS: https://www.youtube.com/watch?v=-93cSJgLZn0&t=1493s, Verzik dies during flight.
+// The end of P3 cancels the impact, even with both players together.
+{
+  const { fight, boss, context, players: [a], events } = room("p3");
+  fight.throwGreenBall(context, [37, 25], a, [a.id]);
+  fight.onNpcDefeated({ npcId: boss.id, tick: 6 }, context, "encounter-owned");
+  fight.now = 8;
+  fight.runTasks(context);
+  assert.equal(events.flatMap((e) => e.projectiles ?? []).length, 1);
+  assert.deepEqual(events.flatMap((e) => e.graphics ?? []), []);
+  assert.deepEqual(fight.flush(), []);
+  assert.equal(fight.tasks.length, 0);
+}
+
+// OBS: Outside vaerric o5v2UdneiSgAXW_7x4J0_g 2410, 2418 and 2425.
+// The pass uses the positions at impact. Inferred: the ball ends after both players receive it.
+{
+  const { fight, context, players: [a, b], events } = room("p3");
+  a.position = [38, 30];
+  b.position = [41, 26];
+  fight.throwGreenBall(context, [37, 25], a, [a.id]);
+  const shots = () => events.flatMap((e) => e.projectiles ?? []);
+  assert.equal(shots()[0].endDelayCycles, 242);
+  a.position = [39, 28];
+  fight.now = 8;
+  fight.runTasks(context);
+  const pass = shots()[1];
+  assert.deepEqual(events.flatMap((e) => e.graphics ?? []), [fight.onActor(1599, a, 0, 100)]);
+  assert.equal(pass.target.actorId, b.id);
+  assert.deepEqual([pass.startDelayCycles, pass.endDelayCycles, pass.startHeight, pass.endHeight, pass.slope], [0, 205, 100, 100, 50]);
+  assert.equal(fight.tasks[0].tick, 15);
+  const hits = fight.flush();
+  assert.deepEqual(hits.map((hit) => hit.targetPlayerId), [a.id]);
+  assert.ok(hits[0].baseDamage >= 5 && hits[0].baseDamage <= 10); // inferred
+  fight.now = 15;
+  fight.runTasks(context);
+  assert.equal(shots().length, 2);
+  assert.equal(events.flatMap((e) => e.graphics ?? []).length, 1);
+  assert.deepEqual(fight.flush(), []);
+}
+
+// OBS: Outside vaerric 7C85Sw_r89sClSngCsxwUw 2496 and -vXSjf7SwfFTpto44Hv37A
+// 2774. Inferred: one shared 5-10 roll also hits adjacent bystanders.
+{
+  const rolls = new Set();
+  for (let seed = 1; seed <= 64; seed++) {
+    const { fight, context, players: [a, b] } = room("p3", seed);
+    a.position = [36, 29];
+    b.position = [40, 29];
+    fight.throwGreenBall(context, [37, 25], a, [a.id]);
+    b.position = [37, 29];
+    context.players.push(
+      { ...a, id: "diagonal", position: [35, 28] },
+      { ...a, id: "outside", position: [38, 29] },
+      { ...a, id: "dead", alive: false },
+    );
+    fight.now = 8;
+    fight.runTasks(context);
+    const hits = fight.flush();
+    assert.deepEqual(hits.map((hit) => hit.targetPlayerId), [a.id, b.id, "diagonal"]);
+    for (const hit of hits) {
+      assert.equal(hit.source, "Verzik Vitur's green ball");
+      assert.equal(hit.attackType, "typeless");
+      assert.equal(hit.baseDamage, hits[0].baseDamage);
+    }
+    rolls.add(hits[0].baseDamage);
+  }
+  assert.deepEqual(rolls, new Set([5, 6, 7, 8, 9, 10]));
+}
+
+// Inferred: losing a teammate before the first impact still causes an explosion.
+// After a pass, the ball dissipates if every survivor has received it.
+for (const passed of [false, true]) {
+  const { fight, context, players: [a, b] } = room("p3");
+  a.vitals = b.vitals = { maxHp: 99 };
+  fight.throwGreenBall(context, [37, 25], a, [a.id]);
+  if (passed) {
+    fight.now = 8;
+    fight.runTasks(context);
+    assert.equal(fight.flush().length, 2);
+    a.alive = false;
+  } else b.alive = false;
+  fight.now = passed ? 15 : 8;
+  fight.runTasks(context);
+  assert.deepEqual(fight.flush().map((hit) => hit.baseDamage), passed ? [] : [74]);
+  assert.equal(fight.tasks.length, 0);
+}
+
+// Inferred: three tiles is outside the passing range. The opening hit still resolves at tick eight.
+{
+  const { fight, context, players: [a, b], events } = room("p3");
+  a.position = [38, 30];
+  a.vitals = { maxHp: 99 };
+  b.position = [41, 30];
+  fight.throwGreenBall(context, [37, 25], a, [a.id]);
+  fight.now = 8;
+  fight.runTasks(context);
+  assert.equal(events.flatMap((e) => e.projectiles ?? []).length, 1);
+  assert.deepEqual(events.flatMap((e) => e.graphics ?? []), [fight.onActor(1600, a)]); // OBS: explosion only
+  assert.deepEqual(fight.flush().map((hit) => hit.baseDamage), [74]); // WIKI: 75% of 99
+}
+
+// OBS: Outside vaerric -vXSjf7SwfFTpto44Hv37A 2725. This seed draws both eastern pools.
+{
+  const { fight, context, boss } = room("p3", 60490);
+  fight.yellows(boss, context);
+  assert.deepEqual(fight.pools, [[42, 32], [43, 33]]);
+}
+
+// OBS: Outside vaerric Wn6fybKKdTByz_shIQruCg 2213, inside her footprint.
+// This seed selects west for the first owner and east for the second.
+{
+  const { fight, context, boss, players: [a, b], npcs } = room("p3", 633);
+  fight.arenaSet = true;
+  fight.refreshArena();
+  boss.position = [26, 23];
+  a.position = [32, 22];
+  b.position = [37, 27];
+  fight.enrage(boss, context);
+  const positions = new Map([...fight.tornadoes].map(([id, state]) => [state.playerId, npcs.get(id).position]));
+  assert.deepEqual(positions.get(a.id), [28, 29]);
+  assert.ok(positions.get(b.id)[0] > b.position[0]);
+}
+
+// Inferred: initial origins are 3–8 tiles away. A blocked side must still
+// yield a legal tile. This seed draws a delayed first turn for the whole wave.
+for (const [x, y] of [[18, 15], [46, 34], [32, 24]]) {
+  const { fight, context, boss, players: [a, b], npcs } = room("p3");
+  fight.arenaSet = true;
+  fight.refreshArena();
+  a.position = [x, y];
+  b.position = [x === 18 ? x + 4 : x - 4, y];
+  const candidates = fight.tornadoTiles(context.players, a.position, 3, 8);
+  assert.ok(!candidates.some(([u, v]) => u === b.position[0] && v === b.position[1]));
+  fight.enrage(boss, context);
+  assert.equal(fight.tornadoes.size, 2);
+  for (const [id, state] of fight.tornadoes) {
+    const tornado = npcs.get(id);
+    const [u, v] = tornado.position;
+    const owner = fight.player(state.playerId, context);
+    const distance = Math.max(Math.abs(u - owner.position[0]), Math.abs(v - owner.position[1]));
+    assert.ok(distance >= 3 && distance <= 8);
+    assert.ok(isArenaTileWalkable(u, v));
+    assert.equal(state.firstMoveAt, fight.now + 1);
+    assert.deepEqual(fight.moveNpc(tornado, context), []);
+    fight.now++;
+    assert.equal(fight.moveNpc(tornado, context).length, 1);
+    fight.now--;
+  }
+}
+
+// Both seeds roll accurate attacks at the top of the damage range.
+// OBS: no swings on the first attack, or when moving from under or out of range.
+for (const [previousY, opening, swing] of [[21, false, true], [21, true, false], [20, false, false], [22, false, false]]) {
+  const { fight, context, boss, players: [a, b], events } = room("p3");
+  b.alive = false;
+  a.position = [32, 20];
+  a.kind = "player";
+  a.stats = Object.fromEntries(["attack", "strength", "defence", "ranged", "magic"].map((key) => [key, { current: 99 }]));
+  a.equipmentStats = { defenceMagic: 0, defenceRanged: 0 };
+  boss.previousPosition = [29, previousY];
+  boss.position = [29, 21];
+  fight.lastStyle = opening ? null : "magic";
+  fight.tankId = a.id;
+  fight.now = fight.nextAttackAt;
+  fight.turnPhase3(boss, context);
+  assert.equal(events.some(e => e.animations?.some(clip => clip.clipId === "melee")), swing);
+}
+
+// WIKI: 33 before enrage, 34 enraged. Inferred ranged exception from
+// Outside vaerric JaO3N3mzb0D-8fwLP5zF_g 2646.
+for (const [seed, style, enragedCap] of [[2086, "magic", 34], [3821, "range", 35]]) {
+  for (const enraged of [false, true]) {
+    const { fight, context, boss, players: [a, b] } = room("p3", seed);
+    b.alive = false;
+    a.kind = "player";
+    a.stats = Object.fromEntries(["attack", "strength", "defence", "ranged", "magic"].map((key) => [key, { current: 99 }]));
+    a.equipmentStats = { defenceMagic: 0, defenceRanged: 0 };
+    fight.tankId = a.id;
+    fight.enraged = enraged;
+    fight.now = fight.nextAttackAt;
+    fight.turnPhase3(boss, context);
+    assert.equal(fight.lastStyle, style);
+    fight.now = fight.tasks[0].tick;
+    fight.runTasks(context);
+    assert.equal(fight.flush()[0].baseDamage, enraged ? enragedCap : 33);
+  }
+}
+
+// OBS: Outside frog_ntoad fqqgQsCDUqnwO-ajNgSr9A 3081-3082. Separated players
+// make each volley unambiguous. Both players can be targeted, including consecutive repeats.
+{
+  const { fight, context, boss, players: [a, b], events } = room("p3");
+  boss.position = [29, 21];
+  a.position = [42, 22];
+  b.position = [28, 24];
+  const targets = [];
+  for (let i = 0; i < 12; i++) {
+    fight.throwWebs(context);
+    const shots = events.at(-1).projectiles;
+    assert.equal(shots.length, 3);
+    const sides = new Set(shots.map((p) => p.target.position[0] > 35));
+    assert.equal(sides.size, 1);
+    targets.push([...sides][0]);
+  }
+  assert.equal(new Set(targets).size, 2);
+  assert.ok(targets.some((target, i) => i > 0 && target === targets[i - 1]));
+}
+
+// WIKI: Perfect Verzik permits correctly protected P3 autos. OBS: the engine
+// resolves prayer before notifying the encounter. Zero damage never fails the task.
+for (const style of ["magic", "ranged"]) {
+  const { fight } = room("p3");
+  const { onPlayerDamageTaken } = fight.getEngineRules();
+  const source = "Verzik Vitur's " + style + " attack";
+  onPlayerDamageTaken({ source, effectiveDamage: 0, prayedCorrectly: false });
+  onPlayerDamageTaken({ source, effectiveDamage: 5, prayedCorrectly: true });
+  assert.equal(fight.getSnapshot().state.unprayedAutos, 0);
+  onPlayerDamageTaken({ source, effectiveDamage: 5, prayedCorrectly: false });
+  assert.equal(fight.getSnapshot().state.unprayedAutos, 1);
+  onPlayerDamageTaken({ source: "Nylocas explosion", effectiveDamage: 5 });
+  fight.reset({ encounterSeed: 7 });
+  const { unprayedAutos, nylocasDamage, verzikDamage } = fight.getSnapshot().state;
+  assert.deepEqual([unprayedAutos, nylocasDamage, verzikDamage], [0, false, false]);
+}
+
+// WIKI: a poisoned weapon's hit bursts the Athanatos. The weapon is the one the hit was launched with: a thrall's
+// hit (queued with the player as its source, and no weapon) does not poison it when a poisoned dagger is equipped
+// before it lands, and the player's own hit from that dagger still does when it is swapped away before landing.
+for (const launcher of ["thrall", "player"]) {
+  const { fight } = room("p2");
+  const crab = {
+    id: "verzik-athanatos-1", kind: "npc", npcTypeId: 8384, alive: true, position: [30, 30], size: 3,
+    vitals: { hp: 50, maxHp: 50 }, formulaStats: { levels: { defence: 1, magic: 1 }, defensive: {} },
+  };
+  const whip = 4151, poisonedDagger = 5698; // Abyssal whip, Dragon dagger(p++)
+  const player = {
+    id: "player", kind: "player", alive: true, position: [30, 26], vitals: { hp: 99, maxHp: 99 },
+    equipment: { weapon: launcher === "thrall" ? whip : poisonedDagger }, attackTarget: crab.id,
+  };
+  const world = { tick: 10, actors: new Map([[player.id, player], [crab.id, crab]]), pendingHits: [], nextHitSequence: 0, getNpc: (id) => (id === crab.id ? crab : undefined) };
+  fight.athanatos = { id: crab.id, nextHealAt: Infinity };
+  fight.context = { world, tickEvents: { emit() {} } };
+  const combat = new CombatSystem();
+  if (launcher === "thrall") {
+    player.thrall = { id: "ghost", spellName: "Resurrect Greater Ghost", position: [30, 28], nextAttackTick: 10, expiresTick: 100 };
+    runThrallTurn(player, { world, tick: 10, random: () => 0.5, combatSystem: combat, tickEvents: { emit() {} } });
+  } else {
+    combat.queuePendingHit(world, {
+      sourceId: player.id, targetId: crab.id, style: "melee", attackKind: "melee_stab", launchTick: 10, impactTick: 11,
+      rolledDamage: 2, accuracySucceeded: true, weaponId: poisonedDagger,
+    }, { source: player, target: crab });
+  }
+  assert.equal(world.pendingHits.length, 1, launcher);
+  player.equipment.weapon = launcher === "thrall" ? poisonedDagger : whip; // swapped before the hit lands
+  world.tick = world.pendingHits[0].impactTick;
+  const landed = [];
+  combat.resolvePendingHits(world, {
+    events: { setCurrentTick() {}, emit: (event) => event.type === "hit_applied" && landed.push(event.damage) },
+    playerDamageOnNpc: (damage, { attacker, target, attack }) => fight.playerHit(damage, attacker, target, attack),
+  }, "npc");
+  assert.equal(fight.athanatos.poisoned === true, launcher === "player", launcher);
+  assert.deepEqual(landed, launcher === "thrall" ? [2] : [0], launcher);
+}
