@@ -38,9 +38,12 @@ try {
     });
   }
 
-  await page.goto(origin + "/duke-sucellus/");
-  await page.waitForFunction(() => window.engine && window.scene, null, { timeout: 60000 });
-  await page.locator(".loading-screen").waitFor({ state: "hidden", timeout: 60000 });
+  // Navigation, engine creation and WebGL startup have separate deadlines.
+  const startup = { timeout: 180_000, polling: 250 };
+  await page.goto(origin + "/duke-sucellus/", { waitUntil: "commit", timeout: startup.timeout });
+  await page.waitForFunction(() => !!window.engine, null, startup);
+  await page.waitForFunction(() => !!window.scene, null, startup);
+  await page.locator(".loading-screen").waitFor({ state: "hidden", timeout: startup.timeout });
   assert.equal(new URL(page.url()).pathname, "/duke-sucellus/");
   await page.waitForFunction(() => scene.isTerrainLoaded() && scene.isPlayerLoaded() && scene.isNpcLoaded() && scene.npcInstanceManager.instanceRegistry.size > 0, null, { timeout: 60000 });
   await page.waitForFunction(() => scene.isNpcTypeLoaded(12191) && scene.isNpcTypeLoaded(12167), null, { timeout: 60000 });
@@ -63,15 +66,12 @@ try {
   // roused as they get there; a staff and a thrall, which reach him from afar, do
   // not hurt him asleep. He wakes two ticks after, can be attacked from the next
   // and attacks at the fifth.
-  const loaded = async () => {
-    await page.waitForFunction(() => window.engine && window.scene, null, { timeout: 60000 });
-    await page.locator(".loading-screen").waitFor({ state: "hidden", timeout: 60000 });
-    await page.waitForFunction(() => scene.isTerrainLoaded() && scene.isPlayerLoaded() && scene.isNpcTypeLoaded(12191) && scene.isNpcTypeLoaded(12167), null, { timeout: 60000 });
-  };
   const rouse = (weapon) => page.evaluate((weapon) => {
     const player = engine.player(), duke = engine.worldState.getNpc("duke-sucellus");
     const wakeTick = () => engine.getEncounterSnapshot().state.wakeTick;
-    engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: true });
+    const mechanics = engine.mechanicsConfig;
+    const equipment = { ...player.equipment };
+    engine.setMechanicsConfig({ ...mechanics, infiniteHealth: true });
     player.equipment.weapon = weapon;
     delete player.equipment.shield;
     player.thrall = { id: "thrall", spellName: "Resurrect Greater Skeleton", npcTypeId: 10883, size: 1, position: [31, 47], previousPosition: [31, 47], facing: 0, spawnTick: 0, expiresTick: 100000, nextAttackTick: 0 };
@@ -86,12 +86,16 @@ try {
       if (attacked === null && engine.getPlayerAttackCooldown(player.id, now) > 0) attacked = now - roused;
       if (struck === null && engine.encounter.slams.length > 0) struck = now - roused;
     }
-    return { from, ran: roused - began, tile, wakes: wakeTick() - roused, hp, attacked, struck };
+    const wakes = wakeTick() - roused;
+    // These are synchronous engine checks. Reset before the next animation
+    // frame so the scene never renders a partially played trial.
+    engine.setMechanicsConfig(mechanics);
+    engine.reset();
+    engine.setEquipment(equipment);
+    return { from, ran: roused - began, tile, wakes, hp, attacked, struck };
   }, weapon);
   for (const weapon of [22325, 27275]) { // a scythe, a Tumeken's shadow
     assert.deepEqual(await rouse(weapon), { from: "31,40", ran: 6, tile: "31,51", wakes: 2, hp: 485, attacked: 3, struck: 7 }, `with weapon ${weapon}`);
-    await page.reload();
-    await loaded();
   }
 
   // A click that is taken back on the way leaves him asleep, the player walking
@@ -106,11 +110,11 @@ try {
     const before = walk(player.position, 3);
     engine.queueAttackTarget(null);
     const at = walk([31, 51], 10), diagonal = walk([27, 51], 10);
+    engine.reset();
+    engine.setEquipment(player.equipment);
     return { before, at, diagonal };
   });
   assert.deepEqual(left, { before: "31,46 null", at: "31,51 null", diagonal: "27,51 null" });
-  await page.reload();
-  await loaded();
 
   // Asleep, however long the player stays, and drawn as the sleeping type.
   const drawnType = () => page.evaluate(() => [...scene.npcInstanceManager.instanceRegistry.values()].find((npc) => [12167, 12191].includes(npc.npcTypeId)).npcTypeId);
