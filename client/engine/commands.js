@@ -53,8 +53,8 @@ export function createCommandRunner(engine) {
         }
       }
       engine.advanceTick(slot0Target ?? engine.getState().playerPosition);
-      // As the application does: a click is dropped while the input is locked.
-      if (engine.isLastTickInputLocked()) slot0Target = null;
+      // As the application does: a click is dropped while the input is locked, or when the encounter moved him.
+      if (engine.isWalkTargetDropped()) slot0Target = null;
     },
   };
 }

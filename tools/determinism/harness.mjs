@@ -349,15 +349,15 @@ export async function runScenario(scenario, { onTick, onRecorded, wantText } = {
       for (const [action, playerId] of otherActions) engine.injectAction(action, playerId);
       const input = target ?? engine.getState().playerPosition;
       const before = engine.currentTick;
-      if (!engine.isTutorialPaused()) engine.advanceTick(input); // the application does not tick while the tutorial has paused the run
-      if (engine.isLastTickInputLocked()) target = null; // the application drops the clicked tile while input is locked
-      if (engine.currentTick === before) {
-        continue; // no tick passes during the intro, a pause, after a death or after a victory; the script may still restart
-      }
-      // A multi-player run's frame also has the other players' inputs (replay.js, applyReplayFrame).
+      // A multi-player run's frame also has the other players' inputs (replay.js, applyReplayFrame), read before the tick, which may drop a walk.
       const others = scenario.players
         ? Object.fromEntries(scenario.players.map(({ id }) => [id, { actions: otherActions.filter(([, playerId]) => playerId === id).map(([action]) => action), walkTarget: engine.getWalkTarget(id) }]))
         : undefined;
+      if (!engine.isTutorialPaused()) engine.advanceTick(input); // the application does not tick while the tutorial has paused the run
+      if (engine.isWalkTargetDropped()) target = null; // the application drops the clicked tile while input is locked, or when the encounter moved the player
+      if (engine.currentTick === before) {
+        continue; // no tick passes during the intro, a pause, after a death or after a victory; the script may still restart
+      }
       frames.push({ input, actions, ...(others ? { others } : {}), events: engine.getLastTickEvents(), state: engine.getState() });
       texts.push(tickText(engine, skip));
       onTick?.(tick, engine, texts.at(-1));

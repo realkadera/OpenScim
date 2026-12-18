@@ -60,4 +60,23 @@ export const scenarios = [
       if (tick === 8) api.moveTo(34, 34, "player:1");
     },
   },
+  {
+    // Two players walking are thrown elsewhere, before their step on tick 3 and after it on tick 10, and once as they
+    // stand, on tick 5: they stay where they land until the next click, on ticks 7 and 14
+    // (test/test-teleport-drops-walk.mjs).
+    name: "fixture/thrown-while-walking",
+    kind: KIND,
+    seed: 5,
+    ticks: 18,
+    ...rangedGear,
+    players: [{ id: "player:1", start: [33, 37], ...meleeGear }],
+    script(tick, api) {
+      const walk = (first, second) => (api.moveTo(...first), api.moveTo(...second, "player:1"));
+      const toss = (when, first, second) => command(api, { encounter: KIND, type: "throw-players", when, tiles: { player: first, "player:1": second } });
+      if (tick === 1 || tick === 7 || tick === 14) walk([24, 37], [39, 37]);
+      if (tick === 3) toss("hazards", [31, 38], [33, 38]);
+      if (tick === 5) toss("hazards", [32, 37], [34, 37]);
+      if (tick === 10) toss("postTick", [31, 39], [33, 39]);
+    },
+  },
 ];

@@ -188,7 +188,7 @@ export class VoidPhase {
     context.tickEvents.emit({ type: "ocellus_arena_split" });
     // inferred: a player on an arm as it falls is put on the nearest island (the recordings have none there).
     const player = context.world.getPlayer();
-    if (player.alive && !this.standable(player.position)) context.teleportPlayer(this.nearestIslandTile(player.position));
+    if (player.alive && !this.standable(player.position)) context.teleportPlayer(this.nearestIslandTile(player.position), undefined, undefined, { keepWalk: true });
   }
   islandForHim(context) {
     const own = islandOf(context.world.getPlayer().position);
@@ -231,7 +231,7 @@ export class VoidPhase {
     this.thresholdsPassed = 3;
     this.updateArena();
     this.appear(context, last);
-    context.teleportPlayer([33, 30]);
+    context.teleportPlayer([33, 30], undefined, undefined, { keepWalk: true });
   }
   startCycle(context) {
     this.step = 0;

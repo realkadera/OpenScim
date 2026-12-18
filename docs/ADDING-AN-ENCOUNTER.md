@@ -783,7 +783,10 @@ Without touching a bundle, an encounter gets:
   `{ inventoryIndex, itemId, option }`, on the tick it is used (the
   Whisperer's Blackstone fragment). A tick without one has no `itemUses`;
 - how close the player walks to a target (`approachRange`), and moving the
-  player itself (`moveDisplacedPlayer`, `context.teleportPlayer`);
+  player itself (`moveDisplacedPlayer`, after which the player walks on to the
+  clicked tile, and `context.teleportPlayer`, which drops it unless its fourth
+  argument is `{ keepWalk: true }`, for an encounter that sees to the clicked
+  tile itself);
 - restarts, replays of the player's inputs, the victory screen, the death
   screen;
 - the default scene, visual events, an audio layer of its own (sections 5

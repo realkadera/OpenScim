@@ -191,7 +191,8 @@ is dead, the intro is showing or the encounter is won. In order:
    player had ordered picked up is taken if he stands on its tile; the
    player moves unless his input is locked (toward his target NPC while it
    is out of range or he stands under it, without a target toward the
-   clicked tile; `moveDisplacedPlayer` may move him instead), then attacks
+   clicked tile, which `context.teleportPlayer` drops; `moveDisplacedPlayer`
+   may move him instead), then attacks
    if able (`performPlayerAutoAttack`);
 7. a soulreaper stack decays; `encounter.processPostTick`; run energy,
    defeats (`onNpcDefeated`), a timed protection prayer expires, dead NPCs

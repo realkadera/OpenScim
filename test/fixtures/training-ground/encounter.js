@@ -131,10 +131,18 @@ class TrainingGroundEncounter {
   }
   // Every tick before the NPCs act, and after the player has: damage to
   // apply to the player, as a list.
-  resolveHazards() {
+  // The "throw-players" command's: every player put on his tile, before his step ("hazards") or after it ("postTick").
+  throwPlayers(when, context) {
+    if (this.thrown?.when !== when) return;
+    for (const [playerId, tile] of Object.entries(this.thrown.tiles)) context.teleportPlayer(tile, 0, playerId === "player" ? undefined : playerId);
+    delete this.thrown;
+  }
+  resolveHazards(context) {
+    this.throwPlayers("hazards", context);
     return [];
   }
   processPostTick(context) {
+    this.throwPlayers("postTick", context);
     if (this.outcome.phase === "resolving" && context.tick >= this.outcome.completionTick) this.outcome = { ...this.outcome, phase: "victory" };
     return [];
   }
@@ -168,6 +176,10 @@ class TrainingGroundEncounter {
   // A debug action of the controls below. Returns the tick events to emit
   // (none here) when the command was run, and nothing when it was not.
   executeCommand(command, context) {
+    if (command.type === "throw-players") {
+      this.thrown = { when: command.when, tiles: command.tiles };
+      return { gameEvents: [] };
+    }
     if (command.type !== healPartnerCommand.type) return null;
     const partner = context.world.getNpc(partnerActorId);
     if (!partner?.alive) return null;

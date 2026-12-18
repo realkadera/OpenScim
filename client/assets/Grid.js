@@ -21236,7 +21236,7 @@ function useSimulationWiring({
       fF.current.reset();
       gL();
       fD(hH);
-      fE.current = hH;
+      fE.current = hE.isWalkTargetDropped() ? null : hH;
       fy.current = _ae(hF.inventory);
       fz.current = hF.playerCombatSupplies;
       fw.current = hF.playerEquipment;
@@ -22260,7 +22260,7 @@ function useSimulationWiring({
         if (lobbyFollower) {
           lobbyFollower.facing = lobbyFace;
         }
-        if (current44.isLastTickInputLocked()) {
+        if (current44.isWalkTargetDropped()) {
           fE.current = null;
         }
         const state12 = current44.getState();

@@ -191,7 +191,7 @@ export class CursePhase {
       const d = Math.max(Math.abs(x - player.position[0]), Math.abs(y - player.position[1]));
       if (!best || d < best.d) best = { tile: [x, y], d };
     }
-    if (best) context.teleportPlayer(best.tile);
+    if (best) context.teleportPlayer(best.tile, undefined, undefined, { keepWalk: true });
   }
 
   // --- Soul Siphon and its fragment -----------------------------------------------------

@@ -24,7 +24,9 @@ const engine = {
   setBossHp: () => assert.fail("a practice tool reaches the engine"),
   queueProtectionPrayer: () => assert.fail("an input reaches the engine"),
   currentTick: 7,
+  isWalkTargetDropped: () => dropped,
 };
+let dropped = false;
 let alive = true;
 const sent = [];
 let drained = 0;
@@ -69,4 +71,12 @@ assert.deepEqual(ui.getLastTickEvents(), [], "the second tick had no events");
 events = [{ type: "hitsplat_spawned", targetId: "player:1" }, { type: "visual", graphics: [{ actorId: "player" }] }];
 ui.advanceTick([30, 37]);
 assert.deepEqual(ui.getLastTickEvents(), [{ type: "hitsplat_spawned", targetId: "player" }, { type: "visual", graphics: [{ actorId: "player:0" }] }], "the local player's events are on the scene's own model");
+// A walk the run dropped (the encounter moved him): the same tile clicked again is sent again.
+sent.length = 0;
+ui.clickTile([31, 38]);
+assert.deepEqual(sent, [], "the same tile is no new click");
+dropped = true;
+ui.advanceTick([31, 38]);
+ui.clickTile([31, 38]);
+assert.deepEqual(sent, [{ type: "walk", tile: [31, 38] }], "but is one after his walk was dropped");
 console.log("duo link ok");

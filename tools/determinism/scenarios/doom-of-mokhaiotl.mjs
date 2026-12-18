@@ -161,7 +161,7 @@ export const scenarios = [
     name: "doom/run-delve-1-hands-over",
     kind: KIND,
     seed: 3,
-    ticks: 240,
+    ticks: 300,
     mechanics: { doomDelve: "1", doomRun: "on", infiniteHealth: true },
     ...rangedGear,
     script(tick, api) {
