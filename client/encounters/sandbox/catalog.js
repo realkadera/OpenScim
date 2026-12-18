@@ -165,6 +165,10 @@ export const sandboxCatalogExclusions = {
   12205: "the Whisperer as she binds the player and walks after them: only drawn for that chase",
   12825: "the healing totem of a Colosseum modifier: it heals and never moves",
   14709: "the Doom of Mokhaiotl burrowed: the Doom himself under the floor, between his shield and his surfacing",
+  7554: "the Great Olm's head is a loc in the wall of its chamber, drawn from the encounter, with a placeholder model as an NPC: it is fought in its own chamber",
+  7555: "the Great Olm's left claw: as its head",
+  7553: "the Great Olm's right claw: as its head",
+  7558: "the Great Olm's flame wall: a fire to douse, not a monster",
 };
 
 export const sandboxNpcCatalog = curatedNpcCatalog;

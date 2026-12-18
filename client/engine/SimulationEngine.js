@@ -2026,6 +2026,11 @@ var SimulationEngine = class {
       : undefined;
     // Optional; read here, after the NPCs, so that a freeze landed this tick holds this tick's step.
     const movementLocked = resolveValueOrCallback(encounterRules?.playerMovementLocked, this.buildRulesContext()) === true;
+    // A displacement can consume the current destination after inputs were
+    // processed. Tell the caller to drop it without locking next tick's inputs.
+    if (movementLocked && encounterRules?.clearWalkTarget?.(this.buildRulesContext())) {
+      this.lastTickInputLocked = true;
+    }
     if (inputLocked || movementLocked) {
       playerStep = {
         position: [...player.position],
