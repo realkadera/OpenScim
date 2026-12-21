@@ -201,9 +201,10 @@ export const versions = {
     meleeHit: [50, 72],
     meleePrayedHit: [37, 52],
     volleyEvery: () => volleyTicks, // WIKI: an attack speed of 10; inferred: all through (no recording of it)
-    // WIKI: five, two of one style and three of the other; from the second special the middle three turned over;
-    // after the seventh, the style every shot.
-    volley: (completed) => (completed >= 7 ? [0, 1, 0, 1, 0] : completed >= 2 ? [0, 1, 1, 0, 0] : [0, 0, 0, 1, 1]),
+    // WIKI: five, two of one style and then three of the other (R-R-M-M-M; its example had R-R-R-M-M until 18
+    // December 2026, put right after a player checked it in the game); from the second special one, two and two
+    // (R-M-M-R-R); after the seventh, the style every shot.
+    volley: (completed) => (completed >= 7 ? [0, 1, 0, 1, 0] : completed >= 2 ? [0, 1, 1, 0, 0] : [0, 0, 1, 1, 1]),
     plusFromSpecials: 4, // WIKI
     xTentacles: 7, // WIKI: "seven tentacles", "all but one random area": the corners and sides but one
     tentacleDamage: 30, // WIKI: and 30% sanity

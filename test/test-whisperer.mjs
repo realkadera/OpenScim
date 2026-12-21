@@ -288,12 +288,14 @@ const gaps = (list) => list.slice(1).map((value, n) => value - list[n]);
 }
 
 {
-  // Awakened: five shots a volley, two of one style and three of the other before her second special (WIKI).
+  // Awakened: five shots a volley, two of one style and then three of the other before her second special
+  // (WIKI: R-R-M-M-M, as corrected 18 December 2026).
   const ticks = await ticksOf("awakened-volleys");
   const shots = when(ticks, (tick) => tick.shots.length).slice(0, 5).map((n) => ticks[n].shots[0]);
   assert.equal(shots.length, 5);
-  assert.deepEqual([...new Set(shots)].map((style) => shots.filter((s) => s === style).length).sort(), [2, 3]);
-  assert.equal(shots[0], shots[1]);
+  assert.equal(new Set(shots.slice(0, 2)).size, 1, `the first two of one style (${shots})`);
+  assert.equal(new Set(shots.slice(2)).size, 1, `the last three of one style (${shots})`);
+  assert.notEqual(shots[1], shots[2], `the two styles (${shots})`);
 }
 
 {
