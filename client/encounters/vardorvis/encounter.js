@@ -19,12 +19,16 @@ import { createSeededRandom } from "../../engine/random.js";
 import { isCorrectProtectionPrayer } from "../../engine/damage.js";
 import { CollisionFlag, createCollisionMap } from "../../engine/collision.js";
 import { getArenaCollisionMap } from "../../engine/arena.js";
+import { areFootprintsOverlapping } from "../../engine/attackRange.js";
+import { canNpcActAtTick, isNpcHeldInPlace } from "../../engine/npcState.js";
+import { createOccupancyStepCheck } from "../../engine/occupancy.js";
 import { clearPlayerAttackTarget } from "../../engine/playerAttack/launch.js";
 import { rollNpcAttack, isNpcInAttackRange } from "../shared/npcAttack.js";
-import { getNpcPursuitMoves } from "../shared/npcMovement.js";
+import { canFootprintStepInArena, getNpcPursuitMoves } from "../shared/npcMovement.js";
 import { buildNpcProjectileVisual, healNpc } from "../shared/npcHelpers.js";
 import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import { vardorvisCombatAchievements } from "./combatAchievements.js";
+import { vardorvisLoadouts } from "./loadouts.js";
 import { readVardorvisTakeover, vardorvisKindOf } from "./takeover.js";
 
 export const vardorvisKind = "vardorvis";
@@ -82,6 +86,13 @@ const attackTicks = 5; // WIKI, OBS
 const firstAttackTicks = 1; // OBS: his first slot, after the first hit on him
 const slashDelayTicks = 1; // OBS: a slash lands a tick later
 const runSteps = 2; // OBS: he runs
+// WIKI: "he is able to chase after players with routefinding". A search over
+// his 2 x 2's south-west tile, its neighbours in the order of the player's
+// pathfinder (engine/playerMovement.js), to the nearest tile he reaches his
+// target from. The arena has 121 tiles; the limit only ends a search that
+// cannot. inferred.
+const routeNeighbours = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]];
+const routeSearchLimit = 1024;
 const meleePrayerReduction = { type: "reduce", value: 0.25 }; // WIKI: a quarter through Protect from Melee
 const throwTicks = 3; // OBS: tendrils rise, wind up a tick later, throw 3 ticks after rising
 const axeSteps = [2, 2, 2, 1]; // OBS: tiles a tick
@@ -533,7 +544,7 @@ class VardorvisEncounter {
       // ground) or may instead launch a crack under the player". OBS: out of
       // reach with a free way to the player, he cracks (two of two). So he
       // darts when he is stuck: out of reach on a slot after two ticks in
-      // which he could not step towards the player (behind a pillar).
+      // which he had no route to the player (routeTowards) or was held.
       // Inferred: no catch-up dart has been logged yet.
       const player = context.world.getPlayer();
       const inReach = player && isNpcInAttackRange(npc, player, 1);
@@ -545,14 +556,21 @@ class VardorvisEncounter {
           return [{ npcId: npc.id, path: [landing.tile] }];
         }
       }
-      // He runs: two pursuit steps a tick.
+      // He runs: two steps a tick, along his route (routeTowards). From under
+      // his target he steps out as any monster does.
+      const target = npc.combat.targetId === null ? undefined : context.world.actors.get(npc.combat.targetId);
       const path = [];
-      let at = npc;
-      for (let n = 0; n < runSteps; n++) {
-        const step = getNpcPursuitMoves(at, { ...context, random: this.random })[0]?.path[0];
-        if (!step) break;
-        path.push(step);
-        at = { ...npc, position: step };
+      if (target && areFootprintsOverlapping(npc, target)) {
+        let at = npc;
+        for (let n = 0; n < runSteps; n++) {
+          const step = getNpcPursuitMoves(at, { ...context, random: this.random })[0]?.path[0];
+          if (!step) break;
+          path.push(step);
+          at = { ...npc, position: step };
+        }
+      } else if (target?.alive && !isNpcInAttackRange(npc, target, 1) && canNpcActAtTick(npc, context.tick)
+        && !context.world.getPlayers().some((each) => isNpcHeldInPlace(npc, each, context.tick))) {
+        path.push(...this.routeTowards(npc, target, context));
       }
       this.stuckTicks = !inReach && path.length === 0 ? this.stuckTicks + 1 : 0;
       return path.length ? [{ npcId: npc.id, path }] : [];
@@ -564,6 +582,30 @@ class VardorvisEncounter {
     const [x, y] = npc.position;
     const path = Array.from({ length }, (_, n) => [x + axe.dir[0] * (n + 1), y + axe.dir[1] * (n + 1)]);
     return [{ npcId: npc.id, path }];
+  }
+  // His route to the nearest tile he reaches `target` from (routeNeighbours):
+  // its first steps, as many as he runs; none when there is no such tile.
+  routeTowards(npc, target, context) {
+    const isStepUnblocked = createOccupancyStepCheck(context.world.occupancy);
+    const canStep = (from, to) => canFootprintStepInArena(from, to, { width: npc.size, height: npc.size })
+      && (npc.passThruNpcs === true || isStepUnblocked(from, to, npc.size));
+    const cameFrom = new Map([[key(npc.position), null]]);
+    const queue = [npc.position];
+    for (let n = 0; n < queue.length && n < routeSearchLimit; n++) {
+      const at = queue[n];
+      if (n > 0 && isNpcInAttackRange({ ...npc, position: at }, target, 1)) {
+        const route = [];
+        for (let tile = at; tile; tile = cameFrom.get(key(tile))) route.unshift(tile);
+        return route.slice(1, 1 + runSteps);
+      }
+      for (const [dx, dy] of routeNeighbours) {
+        const next = [at[0] + dx, at[1] + dy];
+        if (cameFrom.has(key(next)) || !canStep(at, next)) continue;
+        cameFrom.set(key(next), at);
+        queue.push(next);
+      }
+    }
+    return [];
   }
   processNpcTick(npc, context) {
     const idle = { environmentalDamages: [] };
@@ -880,6 +922,8 @@ export const vardorvisDefinition = {
     fightStartCountdown: false,
     collision: { mode: "auto", seed: playerStart },
     victory: { eyebrow: "Triumphant", title: "VICTORY", narrative: "VARDORVIS DEFEATED", accent: "blood" },
+    // Its gear and inventory (loadouts.js), in both versions.
+    loadouts: vardorvisLoadouts,
     // The awakened fight is a variant kind (client/dt2/bosses.js, awakenedKind); both use the post-quest presets.
     variants: [
       { id: "post_quest", encounterKind: vardorvisKind, name: "Post-quest", subtitle: "700 hitpoints.", available: true, presetsKey: vardorvisKind },
