@@ -88,10 +88,8 @@ const elementOf = (text) => (/fire/i.test(text) ? "fire" : "shadow");
 const pattern = defaultYamaAttackPattern;
 const maxHp = 2500; // YamaEncounter.js, resolveEncounterConfig: the boss's maxHp
 const p3Flares = { chargeTicks: 25, hp: 71 }; // the same: phase 3's flares (OBS: off 25 ticks after they come, 3 of 3)
-// The slot that sees his hitpoints under 67 % of them (phase 1) or 34 % (phase 2) is an ordinary one; he says "Begone" on
-// the next (OBS: 53 transitions in the public kills; 4 went on from 1668 to 1674 and 3 from 835 to 838, none from 1678
-// or 850). The encounter's marks are two thirds and a third (phaseEndHp): a run plays on by them.
-const pastMarkSeen = (hp, phase) => hp * 100 < maxHp * (phase === "p1" ? 67 : 34);
+// The slot that sees his hitpoints under the phase's mark is an ordinary one; he says "Begone" on the next (phaseEndHp).
+const pastMarkSeen = (hp, phase) => hp <= phaseEndHp(maxHp)[phase];
 
 /** Whether a recording is a fight of Yama's: his name in it, or he is in it. */
 export function isYamaRecording(observation) {

@@ -45,7 +45,7 @@ assert.deepEqual([0, 1, 2, 3, 4].map(meteorDamage), [121, 121, 80, 40, 0]); // W
 // OBS: by the distance to his footprint, 5 or more, 4, 3, 2; inferred at 1.
 assert.deepEqual([6, 5, 4, 3, 2, 1].map(glyphFireDamage), [2, 2, 6, 9, 12, 12]);
 assert.deepEqual([6, 5, 4, 3, 2, 1].map(glyphShadowDrain), [1, 1, 5, 6, 8, 8]);
-assert.deepEqual(phaseEndHp(2500), { p1: 1666, p2: 833 });
+assert.deepEqual(phaseEndHp(2500), { p1: 1674, p2: 849 });
 // OBS: solo 1, 723 ticks on the clock, "7:13"; solo 2, 629 ticks, "6:17".
 assert.deepEqual([723, 629, 100].map(fightDuration), ["7:13", "6:17", "1:00"]);
 console.log("yama full fight: ok");
