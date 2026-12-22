@@ -28,7 +28,7 @@ const attacksPerHighJavelin = 5;
 // WIKI: it "ignores prayer". Its damage was not seen: up to 40 is the wiki's
 // strategy page as the first session's data sheet has it, and the least it
 // deals is inferred.
-const highJavelinLandingTicks = 6;
+export const highJavelinLandingTicks = 6;
 /** What the damage of a javelin thrown high names as its source. */
 export const highJavelinSource = "Javelin Colossus";
 const highJavelinDamage = [0, 40];
@@ -78,6 +78,22 @@ export const javelinNpcDefinition = defineNpc({
     return { environmentalDamages: [], npcAttacks: [npcAttack] };
   },
 });
+
+/** Draws the javelins ({ tile, landTick }) that were in the air as a run began (takeover.js), on its first tick. */
+export function drawFallingJavelins(javelins, context) {
+  const graphics = javelins.flatMap(({ tile, landTick }) => {
+    const cyclesSinceThrow = (context.tick - landTick + highJavelinLandingTicks) * 30;
+    return ["shadow", "falling", "blast"].map((name) => ({
+      spotAnimId: highJavelinSpotAnimIds[name],
+      target: { kind: "tile", position: tile },
+      height: 0,
+      delayCycles: Math.max(0, highJavelinGraphicCycles[name === "blast" ? "blast" : "falling"] - cyclesSinceThrow),
+    }));
+  });
+  if (graphics.length > 0) {
+    emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [], graphics });
+  }
+}
 
 /** The state of a javelin colossus that has not attacked yet. */
 export const createJavelinState = () => ({ attacks: 0 });
