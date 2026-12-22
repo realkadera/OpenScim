@@ -1,6 +1,6 @@
 import {specialDrops} from "./special-layouts.js";
-import { thresholds, scaleToaDamage } from "./rules.js";
-import { cyclesPerTick, specialThrow, specialThrowArc, roarWindupTick, roarTicks } from "./timing.js";
+import { thresholds, enrageAt, scaleToaDamage } from "./rules.js";
+import { cyclesPerTick, specialThrow, specialThrowArc, roarWindupTick, roarTicks, waveSpits, spitsBetweenSpecials } from "./timing.js";
 
 const key = ([x, y]) => x + "," + y;
 const distance = (a, b) =>
@@ -146,6 +146,7 @@ export class ZebakPhases {
     this.acidTicks = 0;
     this.active = null;
     this.enraged = false;
+    this.spitsSinceSpecial = Infinity;
   }
   snapshot() {
     return {
@@ -164,21 +165,23 @@ export class ZebakPhases {
     };
   }
   observe(boss) {
-    if (this.enraged) return false;
-    if (boss.vitals.hp * 4 < boss.vitals.maxHp) {
+    if (this.enraged) return;
+    // OBS (18 public recordings): both are judged by his hitpoints in whole per cents, rounded down. He enraged
+    // at 25.99, 25.97 and 25.81 per cent.
+    const percent = Math.floor(boss.vitals.hp * 100 / boss.vitals.maxHp);
+    if (percent <= enrageAt) {
       this.enraged = true;
       this.queue = [];
-      return true;
+      return;
     }
     while (
       this.crossed < thresholds.length &&
-      boss.vitals.hp * 100 <= boss.vitals.maxHp * thresholds[this.crossed]
+      percent <= thresholds[this.crossed]
     ) {
       this.queue.push(this.next);
       this.next = this.next === "roar" ? "waves" : "roar";
       this.crossed++;
     }
-    return false;
   }
   land(p) {
     return this.walkable()?.has(key(p)) ?? false;
@@ -326,13 +329,18 @@ export class ZebakPhases {
           targets.set(key(dest), {from: p, to: dest});
       }
   }
-  canBegin(tick) {
-    return !this.enraged && (!this.active || (
-      this.active.kind === "waves" && tick - this.active.start >= 39
-    ));
+  // The special is behind him: the roar's is cleared as it ends, the waves' lasts on while he spits.
+  pastSpecial(tick) {
+    return !this.active || (this.active.kind === "waves" && tick - this.active.start >= waveSpits.resume);
+  }
+  canBegin(tick, settings) {
+    return !this.enraged && this.pastSpecial(tick) && this.spitsSinceSpecial >= spitsBetweenSpecials(settings.path);
+  }
+  countSpit(tick) {
+    if (this.pastSpecial(tick)) this.spitsSinceSpecial++;
   }
   begin(context, kind, settings, afterBloodSpell = false) {
-    if (!this.canBegin(context.tick)) return;
+    this.spitsSinceSpecial = 0;
     const throwDelay = afterBloodSpell ? specialThrow.delayedByBlood : 0;
     const iteration = this.count[kind]++;
     this.active = {
@@ -447,7 +455,8 @@ export class ZebakPhases {
           );
           if (!jug.step.some(Boolean)) jug.step = null;
           else {
-            jug.remaining = 6;
+            // OBS (18 public recordings, 11 of 11 pushes that met nothing): it rolls 8 tiles.
+            jug.remaining = 8;
             jug.actor.npcTypeId = 11736;
             jug.actor.combat.animations.walk = 6;
           }
@@ -725,11 +734,10 @@ export class ZebakPhases {
     place([x + Math.sign(targetX - x), lane], player.facing);
     return true;
   }
-  // keepWaves: the crests already in the water run on to the far shore (advanceWaveFronts removes them).
-  clearSpecial(context, {keepWaves = false} = {}) {
-    if (!keepWaves) this.waveFronts = [];
+  clearSpecial(context) {
+    this.waveFronts = [];
     this.pendingJug = null;
-    for (const obj of [...this.of("rock"), ...(keepWaves ? [] : this.of("wave")), ...this.of("jug"), ...this.of("broken-jug")])
+    for (const obj of [...this.of("rock"), ...this.of("wave"), ...this.of("jug"), ...this.of("broken-jug")])
       this.remove(context, obj);
     this.active = null;
   }
@@ -752,16 +760,10 @@ export class ZebakPhases {
     const hits = [],
       player = context.world.actors.get("player");
     if (!player?.alive || !boss?.alive) return hits;
-    if (this.observe(boss)) {
-      // Enraged, he starts no more specials and no new crest rises (WIKI, Tombs of Amascut/Strategies: no
-      // roar or wave special once enraged). OBS (Outside recording g5CHq9-iXLG5du59tsp0rg, a full raid of
-      // 2026-11-25, ticks 1970-1971): the boulders were gone the tick after he enraged. inferred, from a
-      // player's report of the game (no recording has a crest in the water as he enrages): the crests
-      // already risen do not vanish but run on to the far shore.
-      this.clearSpecial(context, {keepWaves: true});
-      // The first enraged spit already plays its own growl. The Great Roar
-      // sequence would override the opening of its jaw.
-    }
+    // Enraged, he starts no more specials (WIKI, Tombs of Amascut/Strategies), but the one he is in runs its course.
+    // OBS (two public recordings): enraged 18 ticks into a Great Roar's special, he roared on its 29th and the
+    // boulders and jugs took it; enraged 16 ticks into the Tidal Waves, their crests still rose on the 22nd and 29th.
+    this.observe(boss);
     if (this.active?.throws) this.landThrows(context, settings, context.tick - this.active.start - (this.active.throwDelay ?? 0));
     if (this.active?.acidSpread?.length) {
       const elapsed = context.tick - this.active.start - (this.active.throwDelay ?? 0) - specialThrow.acidLandingTick;

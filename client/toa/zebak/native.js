@@ -1,6 +1,6 @@
 import { withWaveTiles } from "./highlights.js";
 import { configure, soloZebakHitpoints, zebakAutoMaxHit } from "./rules.js";
-import { cyclesPerTick, spitClips, spitTiming, spitSoundCycles, roarWindupTick, roarSpecialRecovery, specialThrow } from "./timing.js";
+import { cyclesPerTick, spitClips, spitTiming, spitSoundCycles, roarWindupTick, roarSpecialRecovery, specialThrow, waveSpits, bloodSpellEvery } from "./timing.js";
 import {CloudMotion} from "./cloud-motion.js";
 
 import { ZebakPhases, phaseModels, acidScene } from "./phases.js";
@@ -239,7 +239,7 @@ export function zebakDefinition({
       this.pendingBloodClouds = new Set();
       this.bloodSpellIndex = 0;
       this.autoCount = 0;
-      this.bloodEvery = 6;
+      this.bloodEvery = bloodSpellEvery.normal;
       this.firstEnragedAttack = false;
       this.bleedStart = null;
       this.bloodTrail = new Map();
@@ -450,25 +450,21 @@ export function zebakDefinition({
         actor.npcTypeId = 11732;
         actor.combat.attackSpeed = this.settings.enragePeriod;
         this.firstEnragedAttack = true;
-        // Keep a shot already due. An interrupted special cannot hold the boss
-        // past the ordinary attack period on entering enrage.
-        this.attackTick = Math.min(this.attackTick, context.tick + this.settings.period);
       }
       if (context.tick < this.attackTick) return result;
       if (this.phases.active) {
         const phase = this.phases.active;
         const elapsed = context.tick - phase.start;
-        // OBS (20261125-160410-Tombs-of-Amascut.jsonl.gz, spits at ticks 163/170/180, 315/322/332 and
-        // 435/442/452, the waves starting on 147, 299 and 419): during the waves he spits 16 and 23 ticks
-        // after they start, and then not before the 33rd. inferred: the same hold at every attack period.
-        const held = elapsed < 16 || (elapsed > 23 && elapsed < 33);
+        const held = elapsed < waveSpits.first || (elapsed > waveSpits.pauseAfter && elapsed < waveSpits.resume);
         if (phase.kind === "roar" ? elapsed >= roarWindupTick(this.settings.period, phase.secondRoar) : held) return result;
       }
-      if (this.phases.queue.length && this.phases.canBegin(context.tick)) {
+      if (this.phases.queue.length && this.phases.canBegin(context.tick, this.settings)) {
         const kind = this.phases.queue.shift();
         // OBS (20261125-160410-Tombs-of-Amascut.jsonl.gz, ticks 147, 360, 419): a blood spell that is due is cast as the special starts.
         const afterBloodSpell = this.castBloodSpell(context, actor);
         this.phases.begin(context, kind, this.settings, afterBloodSpell);
+        this.autoCount = 0;
+        this.bloodEvery = bloodSpellEvery.afterSpecial;
         this.attackTick = context.tick + (kind === "roar" ? roarSpecialRecovery : this.settings.period);
         return result;
       }
@@ -479,7 +475,12 @@ export function zebakDefinition({
       // then every spit from 627.99s onward recovered for two.
       const recovery = enraged && !this.firstEnragedAttack ? this.settings.enragePeriod : this.settings.period;
       this.attackTick = context.tick + recovery;
+      const special = this.phases.active;
+      if (special?.kind === "waves" && context.tick < special.start + waveSpits.resume &&
+        this.attackTick > special.start + waveSpits.pauseAfter)
+        this.attackTick = special.start + waveSpits.resume;
       this.firstEnragedAttack = false;
+      this.phases.countSpit(context.tick);
       this.castBloodSpell(context, actor);
       const melee = onBiteRow(player.position, 1);
       const magic = !melee && this.random() < 0.5;
@@ -534,16 +535,11 @@ export function zebakDefinition({
             spotAnimId, timing: { delay, progress: 0 }, slope, startHeight, endHeight,
           }, timing.arrival);
         const sourcePosition = split.map(v => v + 0.5);
-        const distanceToBurst = Math.hypot(sourcePosition[0] - origin[0], sourcePosition[1] - origin[1]);
         const spitBurstHeight = timing.burstHeight;
-        // Where no slope is recorded: the floor under the burst is 0.9 tiles higher than under the jaw, and
-        // the intact pot is still rising at midflight and levels out at the split.
-        const rise = (spitBurstHeight - mouth.height) / 128 + 0.9;
-        const slope = timing.slopes[0] ?? Math.round(128 / Math.PI * Math.atan2(2 * rise, distanceToBurst));
         const enragedPot = enraged && timing.enragedProjectiles;
         projectiles.push({
           ...flight(magic ? (enragedPot ? 2177 : 2176) : enragedPot ? 2179 : 2178,
-            launchCycle, mouth.height, spitBurstHeight, slope),
+            launchCycle, mouth.height, spitBurstHeight, timing.slopes[0]),
           sourcePosition: origin,
           target: { kind: "tile", position: split },
           endDelayCycles: splitCycle,
@@ -576,15 +572,13 @@ export function zebakDefinition({
       });
       return result;
     }
-    // Every sixth spit he casts a blood spell with it, every eighth once enraged.
+    // Some spits, and some specials, come with a blood spell (bloodSpellEvery).
     // OBS (20261125-160410-Tombs-of-Amascut.jsonl.gz, all ten casts, e.g. ticks 147, 264, 360): both hands show 377 for the clouds
     // as for the barrage, on the tiles 7 east, 6 north and 6 east, 2 north of his south-west tile.
-    // OBS (casts at ticks 604 and 637, enraged from 618): the count to the next cast is that of the form he
-    // had at the last cast. Open: the recorded gaps between casts fit no count through the specials.
     castBloodSpell(context, actor) {
-      if (!this.settings.blood || this.phases.active || ++this.autoCount < this.bloodEvery) return false;
+      if (!this.settings.blood || ++this.autoCount < this.bloodEvery) return false;
       this.autoCount = 0;
-      this.bloodEvery = this.phases.enraged ? 8 : 6;
+      this.bloodEvery = this.phases.enraged ? bloodSpellEvery.enraged : bloodSpellEvery.normal;
       const due = context.tick + 3;
       if (this.bloodSpellIndex === 0) this.pendingBloodClouds.add(due);
       else this.pendingBarrages.add(due);

@@ -596,7 +596,9 @@ function checkArchiveGuardian(recording, T, taken, name) {
   if (takeover.phase === "falling" && within(nextLand)) count("land", run.land === nextLand, `${at}: game ${nextLand}, run ${run.land}`);
   if (takeover.phase === "grounded" && !takeover.enraged && within(nextRise)) {
     const landed = start + takeover.landedAt;
-    const enragedRise = nextRise < landed + rules.groundedTicks;
+    // Enraged before its time was out by hits after the tick taken over, which the run's player does not deal: not judged.
+    const longest = rules.groundedTicks[Math.min(fight.lands.indexOf(landed), rules.groundedTicks.length - 1)];
+    const enragedRise = nextRise < landed + longest && takeover.riseAt === landed + longest - start && takeover.health >= rules.groundedHitpoints * rules.enrageBelow;
     if (!enragedRise) count("rise", run.rise === nextRise, `${at}: game ${nextRise}, run ${run.rise}`);
     const end = enragedRise ? nextRise : Math.min(last, run.rise ?? Infinity);
     const gameVines = [...new Set([...fight.vines.values()].map(({ born }) => born).filter((t) => t > start && t <= end))].sort((a, b) => a - b);

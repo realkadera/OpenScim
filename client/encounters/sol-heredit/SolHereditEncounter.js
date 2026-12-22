@@ -603,7 +603,7 @@ var SolHereditEncounter = class {
       });
     }
     if (isSolEnragePhase(this.phase)) {
-      this.nextEnrageSandTick = context.tick + 1 + this.rollEnrageSandDelay();
+      this.nextEnrageSandTick = context.tick + this.rollEnrageSandDelay();
       this.beams.capReadyTick(context.tick);
     }
   }

@@ -8,9 +8,9 @@
 //   46   the south-west battery dies; its blast of 220 on the shield on 50
 //   53   the hit that breaks its shield (100 of 100 left: 100 on 30, 130 on 40, the blast, this); it lands on 56
 //   61   a vine every 3 ticks beside the player to 85, each gone 13 ticks on; hit for 200, 150 and 100 on the ground
-//   91   it rises (35 ticks on the ground) at 650; rocks on 96, mushrooms on 101, rocks on 106
-//   108  its shield broken (300 on 100, 250 on 108); it lands on 111; a vine on 116; hit for 300 on 115 (350 left,
-//        under a third): no vine on 119, and it rises enraged on 122, a vine's tick
+//   91   it rises (35 ticks on the ground) at 650; rocks on 96, mushrooms on 101
+//   105  its shield broken (300 on 100, 250 on 105); it lands on 108; vines on 113 and 116; hit for 300 on 117 (350 left,
+//        32%): no vine on 119, and it rises enraged on 122, a vine's tick
 //   127  its mushrooms on 127, its Hyper Beam on 132 (the player hit on 142), mushrooms on 147, the beam on 152
 //   154  its shield broken while enraged (300 on 150, 250 on 154): down at once, no fall
 //   160  it dies (the last 350 on 157 and 160); its defeated form on 167
@@ -24,9 +24,9 @@ export const mushroomTiles = [[32, 24], [34, 22]];
 // The player: three tiles south of it; under it on 33; beside the first mushroom from 51 to 52; the vines beside him.
 export const meAt = (t) => (t === 33 ? [31, 30] : t >= 51 && t <= 52 ? [31, 24] : [31, 25]);
 // What hits it: on the shield while it flies, on its hitpoints on the ground (the blast of 220 on 50 among them).
-const hits = { 30: 100, 40: 130, 50: 220, 53: 100, 60: 200, 70: 150, 80: 100, 100: 300, 108: 250, 115: 300, 150: 300, 154: 250, 157: 200, 160: 150 };
-const formAt = (t) => (t >= 167 ? ids.defeated : t >= 154 ? ids.grounded : t >= 122 ? ids.flying : t >= 111 ? ids.grounded : t >= 91 ? ids.flying : t >= 56 ? ids.grounded : t >= 20 ? ids.flying : ids.dormant);
-export const vineTicks = [61, 64, 67, 70, 73, 76, 79, 82, 85, 116];
+const hits = { 30: 100, 40: 130, 50: 220, 53: 100, 60: 200, 70: 150, 80: 100, 100: 300, 105: 250, 117: 300, 150: 300, 154: 250, 157: 200, 160: 150 };
+const formAt = (t) => (t >= 167 ? ids.defeated : t >= 154 ? ids.grounded : t >= 122 ? ids.flying : t >= 108 ? ids.grounded : t >= 91 ? ids.flying : t >= 56 ? ids.grounded : t >= 20 ? ids.flying : ids.dormant);
+export const vineTicks = [61, 64, 67, 70, 73, 76, 79, 82, 85, 113, 116];
 
 export function writeArchiveGuardianFight() {
   const lines = [{ t: 0, c: 0, e: "header", format: 6, label: "The Fractured Archive", revision: 243, recorder: "outside" }];
@@ -38,7 +38,7 @@ export function writeArchiveGuardianFight() {
   at(15, "anim", { who: boss(15), a: 14755 });
   at(20, "npc_changed", { who: boss(20), from: ids.dormant });
   for (let n = 0; n < 4; n++) at(20, "npc_changed", { who: battery(n, ids.battery), from: ids.batteryInactive });
-  const turns = { 24: 14751, 29: 14751, 34: 14752, 39: 14751, 44: 14753, 49: 14751, 96: 14751, 101: 14753, 106: 14751, 127: 14753, 132: 14754, 147: 14753, 152: 14754 };
+  const turns = { 24: 14751, 29: 14751, 34: 14752, 39: 14751, 44: 14753, 49: 14751, 96: 14751, 101: 14753, 127: 14753, 132: 14754, 147: 14753, 152: 14754 };
   for (const [t, a] of Object.entries(turns)) {
     at(Number(t), "anim", { who: boss(Number(t)), a });
     at(Number(t) + 3, "anim", { who: boss(Number(t) + 3), a: -1 });
@@ -58,7 +58,7 @@ export function writeArchiveGuardianFight() {
   at(46, "anim", { who: battery(0, ids.battery), a: 15025 });
   at(49, "npc_changed", { who: battery(0, 16663), from: ids.battery });
   // Its landings and rises.
-  for (const t of [56, 111]) {
+  for (const t of [56, 108]) {
     at(t, "npc_changed", { who: boss(t), from: ids.flying });
     at(t, "anim", { who: boss(t), a: 14747 });
   }
@@ -97,7 +97,7 @@ export function writeArchiveGuardianFight() {
     }
     if (form === ids.grounded) {
       const left = 1100 - lostBetween(0, t, ids.grounded);
-      const hitSince = Object.keys(hits).some((tick) => Number(tick) <= t && Number(tick) > (t >= 154 ? 154 : t >= 111 ? 111 : 56));
+      const hitSince = Object.keys(hits).some((tick) => Number(tick) <= t && Number(tick) > (t >= 154 ? 154 : t >= 108 ? 108 : 56));
       return hitSince ? [1 + Math.floor((99 * left) / 1100), 100] : [0, 100];
     }
     return null;

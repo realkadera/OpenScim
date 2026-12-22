@@ -110,11 +110,18 @@ const firstClip = (events, clips) => {
 }
 
 {
-  // 118: on the ground again at 350, under a third: the simulator's Guardian rises at once (the game's waited for a
-  // vine's tick, 122).
-  const { takeover, encounter } = playOn(118, 1);
-  assert.deepEqual([takeover.phase, takeover.enraged, takeover.health], ["grounded", false, 350]);
-  assert.deepEqual([encounter.phase, encounter.enraged], ["flying", true]);
+  // 118: on the ground again at 350, 32%: the vines' tick of 119 grows none, and it rises enraged on 122.
+  const { takeover, encounter } = playOn(118, 4);
+  assert.deepEqual([takeover.phase, takeover.enraged, takeover.health, takeover.groundings], ["grounded", false, 350, 2]);
+  assert.deepEqual([encounter.phase, encounter.enraged, encounter.vineCount], ["flying", true, 2]);
+  assert.equal(playOn(118, 3).encounter.phase, "grounded");
+}
+
+{
+  // 120: the same, that tick behind it.
+  const { takeover, encounter } = playOn(120, 2);
+  assert.deepEqual([takeover.riseAt, takeover.nextVineAt], [2, 2]);
+  assert.deepEqual([encounter.phase, encounter.enraged, encounter.vineCount], ["flying", true, 2]);
 }
 
 {

@@ -308,6 +308,9 @@ export function isFloor([x, y]) {
 }
 
 export const sameTile = (a, b) => a[0] === b[0] && a[1] === b[1];
+// Down to `share` of his hitpoints, by the whole per cent the bar over the screen has. OBS (24 raids of 12/2026: 72
+// Obliterations and 47 charges): at 75.99, 50.99 and 25.99 already, not at 76.00; at 66.95, not at 67.00.
+export const isDownTo = (vitals, share) => Math.floor((100 * vitals.hp) / vitals.maxHp) <= Math.floor(100 * share);
 // Edge to edge, Chebyshev: 0 under him, 1 beside him (diagonally too).
 export const edgeDistance = (position, size, [x, y]) =>
   Math.max(Math.max(position[0] - x, 0, x - (position[0] + size - 1)), Math.max(position[1] - y, 0, y - (position[1] + size - 1)));

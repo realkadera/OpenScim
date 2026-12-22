@@ -48,7 +48,7 @@ import { buildActorVisualTarget, healNpc } from "../shared/npcHelpers.js";
 import { emitInfernoVisual } from "../inferno/events.js";
 import {
   npcTypeIds, spotAnims, crackGraphics, slamRing, mapSquare, bossSize, bossStart, playerStart, quadrants, centre,
-  isFloor, floorBounds, edgeDistance, sameTile, playerJump, curseSpots, vineLocs, thirdFormHeight,
+  isFloor, floorBounds, edgeDistance, sameTile, isDownTo, playerJump, curseSpots, vineLocs, thirdFormHeight,
 } from "./ids.js";
 import { ocellusLoadouts } from "./loadouts.js";
 import { BladePhase, bladeActorId, bladeDefinition } from "./bladePhase.js";
@@ -498,15 +498,18 @@ class OcellusEncounter {
     // OBS (REC, 61 of 61 quadrants): he stops at the first slot that starts with him on the quadrant's tile already,
     // and his attacks go from where he stood before this tick's step (attack()).
     const before = [...boss.position];
-    // WIKI (The Fractured Archive/Strategies): the Scorching bow can root
-    // his first form. Only the walk stops. Attack slots and charges continue.
-    if (!isNpcBoundAtTick(boss, context.tick)) this.step(boss, context);
-    if (context.tick < this.slotAt) return none;
-    this.slotAt = context.tick + slotTicks;
-    if (this.thresholdsPassed < thresholds.length && boss.vitals.hp <= Math.floor(shieldHitpoints * thresholds[this.thresholdsPassed])) {
+    // OBS (24 raids of 12/2026, 47 of 47): on the tick he charges he stands still.
+    const isSlot = context.tick >= this.slotAt;
+    if (isSlot && this.thresholdsPassed < thresholds.length && isDownTo(boss.vitals, thresholds[this.thresholdsPassed])) {
+      this.slotAt = context.tick + slotTicks;
       this.charge(boss, context);
       return none;
     }
+    // WIKI (The Fractured Archive/Strategies): the Scorching bow can root
+    // his first form. Only the walk stops. Attack slots and charges continue.
+    if (!isNpcBoundAtTick(boss, context.tick)) this.step(boss, context);
+    if (!isSlot) return none;
+    this.slotAt = context.tick + slotTicks;
     const destination = quadrants[this.heading].position;
     if (sameTile(before, destination)) {
       this.arrive(boss, context);
@@ -764,7 +767,9 @@ class OcellusEncounter {
         this.blade.start(c);
       });
     };
-    if (sameTile(boss.position, centre) && (wasPhase === "centre" || wasPhase === "charge")) {
+    // OBS (24 raids of 12/2026, 1): there too on the tick he was to set off.
+    const isInCentre = wasPhase === "centre" || wasPhase === "charge" || (wasPhase === "travel" && !this.travelStarted);
+    if (sameTile(boss.position, centre) && isInCentre) {
       this.later(breakInCentreTicks, breakNow);
       return;
     }

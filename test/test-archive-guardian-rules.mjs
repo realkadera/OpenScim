@@ -198,7 +198,7 @@ const attackBoss = (engine, id = BOSS) => engine.injectAction({ type: "attackTar
       tick(engine, tile);
     }
     engine.injectAction({ type: "attackTarget", targetId: null });
-    engine.setBossHp(300); // under a third: enraged, it rises
+    engine.setBossHp(300); // under 34%: enraged as it rises
     for (let i = 0; i < 60 && !engine.damageHistory.some((entry) => entry.source === "Hyper Beam"); i++) tick(engine, tile);
     assert.deepEqual(engine.getState().playerPosition, tile);
     beamAt.last = engine;
@@ -392,6 +392,41 @@ const attackBoss = (engine, id = BOSS) => engine.injectAction({ type: "attackTar
   assert.equal(engine.worldState.tick - groundedAt, 35); // OBS (REC): grounded at 96, flying at 131
   assert.ok(vines >= 1 && vineHits >= 1, `vines grew (${vines}) and swiped (${vineHits})`);
   assert.deepEqual(boss(engine).vitals, { hp: 550, maxHp: 550 }); // its shield whole
+}
+
+// --- its time on the ground: 35 ticks, then 41; less under its enrage ------------------------------
+{
+  // Down for the nth time, its hitpoints set to `hp` `after` ticks from then: how long it stays, and its vines' ticks.
+  const grounding = (nth, hp = null, after = 0) => {
+    const engine = fight();
+    for (let i = 1; ; i++) {
+      while (state(engine).phase !== "flying") tick(engine);
+      engine.setBossHp(1);
+      for (let n = 0; n < 60 && state(engine).phase !== "grounded"; n++) {
+        if (engine.player().attackTarget !== BOSS) attackBoss(engine);
+        tick(engine);
+      }
+      engine.injectAction({ type: "attackTarget", targetId: null });
+      if (i === nth) break;
+    }
+    const landed = engine.worldState.tick;
+    const grown = [];
+    let count = state(engine).vines.length;
+    while (state(engine).phase === "grounded") {
+      if (hp !== null && engine.worldState.tick - landed === after) engine.setBossHp(hp);
+      tick(engine);
+      const vines = state(engine).vines.filter(({ bornAt }) => bornAt === engine.worldState.tick);
+      if (vines.length) grown.push(engine.worldState.tick - landed);
+    }
+    return { stayed: engine.worldState.tick - landed, vines: grown.length, last: grown.at(-1), enraged: state(engine).enraged };
+  };
+  // OBS (34 raids): the last vine 6 ticks before it rises, every time.
+  assert.deepEqual(grounding(1), { stayed: 35, vines: 9, last: 29, enraged: false });
+  assert.deepEqual(grounding(2), { stayed: 41, vines: 11, last: 35, enraged: false });
+  // 374 of 1,100 is 34%; 373 is not. Under it after the vine of 14, none grows on 17.
+  assert.deepEqual(grounding(1, 374, 15), { stayed: 35, vines: 9, last: 29, enraged: false });
+  assert.deepEqual(grounding(1, 373, 15), { stayed: 20, vines: 4, last: 14, enraged: true });
+  assert.deepEqual(grounding(1, 373, 0), { stayed: 14, vines: 2, last: 8, enraged: true });
 }
 
 // --- the Defence and Magic it rises with (WIKI's formulas) --------------------------------

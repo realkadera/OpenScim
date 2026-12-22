@@ -581,6 +581,8 @@ const toVoid = (engine, stand = [40, 49]) => {
   assert.equal(shots.length, 1);
   assert.ok(shots[0].effectiveDamage >= 11 && shots[0].effectiveDamage <= 29, String(shots[0].effectiveDamage));
   assert.equal(shots[0].tick - started, 12);
+  // His next attack 6 ticks after it (OBS (REC, 6 of 6)): started 10 + 6.
+  assert.equal(engine.worldState.tick + VOID(engine).next.inTicks - started, 16);
 }
 {
   // Beside him: his melee, every 3 ticks; through Protect from Melee no more than 7 (OBS (REC)).
@@ -617,6 +619,38 @@ const toVoid = (engine, stand = [40, 49]) => {
   assert.ok(standing.length >= 1);
   assert.ok(standing.every(({ effectiveDamage }) => effectiveDamage >= 22 && effectiveDamage <= 28));
   assert.equal(swept(true).length, 0);
+}
+
+// --- when he charges, and when an Obliteration starts: the whole per cent, on the hit's own tick ---------------------
+{
+  // OBS (24 raids of 12/2026): at 66.95% he charges and at 67.00% he does not. He stands still on that tick.
+  const charges = (hp) => {
+    const engine = fight();
+    until(engine, (e) => state(e).phase === "travel");
+    run(engine, 2);
+    engine.setBossHp(hp);
+    let before = null;
+    for (let i = 0; i < 5; i++) {
+      before = [...boss(engine).position];
+      tick(engine);
+      if (state(engine).phase === "charge") return assert.deepEqual(boss(engine).position, before), true;
+    }
+    return false;
+  };
+  assert.equal(charges(1675), false); // of 2,500: 67.00%
+  assert.equal(charges(1674), true); // 66.96%
+}
+{
+  // OBS (the same raids, 72 Obliterations): at 75.99% and not at 76.00%, on the tick his hitpoints get there.
+  const engine = fight({ seed: 5 });
+  toVoid(engine, [37, 45]);
+  walkUntil(engine, (e) => VOID(e).next?.action === "standard" && VOID(e).next.inTicks === 2, 20, [37, 45]);
+  boss(engine).vitals.hp = 3990; // of 5,250
+  go(engine, [37, 45]);
+  assert.equal(VOID(engine).obliterating, null);
+  boss(engine).vitals.hp = 3989;
+  go(engine, [37, 45]);
+  assert.notEqual(VOID(engine).obliterating, null);
 }
 
 // --- his third phase: a threshold, the charge, the jump across, the quadrant destroyed --------------------------------

@@ -29,12 +29,13 @@ import { setArenaConfig, getArenaDefaultWalkable } from "../../engine/arena.js";
 import { computePlayerStepToTile } from "../../engine/playerMovement.js";
 import { rollNpcAttack } from "../shared/npcAttack.js";
 import { buildActorVisualTarget } from "../shared/npcHelpers.js";
-import { voidVine, voidSpots, voidLocs, spotAnims, quadrants, isFloor, bossSize, playerJump, sameTile, islandMarks } from "./ids.js";
+import { voidVine, voidSpots, voidLocs, spotAnims, quadrants, isFloor, bossSize, playerJump, sameTile, isDownTo, islandMarks } from "./ids.js";
 import { islands, islandOf, counterClockwise, arms, landing, sweepTiles, sweepDirection, insolenceTiles, meleeReach, footprintIn, covers, orientation } from "./voidGeometry.js";
 
 // OBS (REC, 6 of 6), ticks from his third form.
 const script = { split: 1, armsSettle: 4, appear: 6, firstAttack: 10 };
-const standardTicks = 3; // WIKI: attack speed 3; OBS (REC): the next 3 ticks after a standard attack
+const standardTicks = 3; // WIKI: attack speed 3; OBS (REC): the next 3 ticks after his melee
+const afterShotTicks = 6; // OBS (24 raids of 12/2026, 6 of 6): 6 ticks after a void shot
 const afterSweepTicks = 4; // OBS (REC): 4 ticks after a sweep
 // OBS (REC, every cycle of the six): two standard attacks, a sweep, two, a sweep, then a special.
 const cycle = ["standard", "standard", "sweep", "standard", "standard", "sweep", "special"];
@@ -115,9 +116,9 @@ const spinLines = ["Await... the void...", "Your panic... is futile...", "The vo
 // OBS (REC, 18 of 18), ticks from his charge: his second sequence, the quadrant destroyed with his line, the next
 // one (he is there 6 ticks on), the rocks to the old one falling and gone, and his first attack there.
 const obliteration = { second: 2, destroy: 11, objects: 13, appear: 17, rocksFall: 18, rocksGone: 20, nextAttack: 21, end: 18 };
-// OBS (REC: 2 to 4 ticks after his last swing, or at his next slot): he charges once his hitpoints pass a threshold,
-// 2 ticks or more after an attack.
-const chargeAfterTicks = 2;
+// OBS (24 raids of 12/2026, 72 Obliterations): once his hitpoints pass a threshold he starts it on that very tick, a
+// tick after an attack too; from a special he goes on to its last swing, and this many ticks more (Insolence's, 1 seen).
+const chargeAfterSpecial = { spin: 2, untether: 3, insolence: 4 };
 const voidHit = (player) => [player.vitals.hp, player.vitals.hp]; // WIKI: "instantly killed"
 
 
@@ -142,7 +143,7 @@ export class VoidPhase {
     this.obliterating = null; // { startedAt, quadrant }
     this.step = 0;
     this.nextAt = Infinity;
-    this.lastActionAt = -Infinity;
+    this.chargeFrom = -Infinity;
     this.busyUntil = -Infinity;
     this.nextIsSpin = true;
     this.spokeOnSpin = -1; // the count of quadrants destroyed when he last said a Spin's line
@@ -208,6 +209,7 @@ export class VoidPhase {
     boss.previousPosition = [...position];
     // OBS (REC: 4s6ZkB): he first moves 2 ticks after he appears.
     this.busyUntil = context.tick + 1;
+    this.chargeFrom = context.tick + 2; // inferred: no Obliteration sooner either
     // His void bombs' waves in this quadrant (bombs.js).
     this.e.bombs.quadrantStarted(context, island, this.destroyed.length);
     // Inferred: one Untether-sized burst on each Phase 3 arrival, never on the last island.
@@ -289,11 +291,6 @@ export class VoidPhase {
     this.ground = this.ground.filter((piece) => context.tick < piece.until);
     const onGround = this.ground.find((piece) => piece.from < context.tick && sameTile(piece.tile, player.position));
     if (player.alive && onGround) this.e.hurt(onGround.kind === "crack" ? "Insolence's crack" : "Debris", groundDamage);
-    const boss = this.e.boss(context.world);
-    if (!boss?.alive || this.obliterating || this.thresholdsPassed >= thresholds.length) return;
-    if (boss.vitals.hp > Math.floor(boss.vitals.maxHp * thresholds[this.thresholdsPassed])) return;
-    if (context.tick < this.lastActionAt + chargeAfterTicks || context.tick <= this.busyUntil || this.quadrant === null) return;
-    this.obliterate(context, boss);
   }
 
   // --- his turn -----------------------------------------------------------------------
@@ -301,6 +298,9 @@ export class VoidPhase {
     const none = { environmentalDamages: [] };
     if (this.quadrant === null || this.obliterating) return none;
     const player = context.world.getPlayer();
+    // The hits on him have landed by his turn: on the tick of the one that passes the threshold.
+    const isDue = this.thresholdsPassed < thresholds.length && isDownTo(boss.vitals, thresholds[this.thresholdsPassed]);
+    if (isDue && context.tick >= this.chargeFrom) return this.obliterate(context, boss), none;
     if (context.tick < this.nextAt) {
       if (context.tick > this.busyUntil && player.alive) this.chase(boss, player, context);
       return none;
@@ -310,7 +310,6 @@ export class VoidPhase {
     const action = cycle[this.step];
     this.step = (this.step + 1) % cycle.length;
     if (action === "special") return this.startSpecial(boss, context), none;
-    this.lastActionAt = context.tick;
     if (action === "sweep") {
       this.nextAt = context.tick + afterSweepTicks;
       this.swing(boss, player, context);
@@ -319,6 +318,7 @@ export class VoidPhase {
     this.nextAt = context.tick + standardTicks;
     if (!player.alive) return none;
     if (meleeReach(boss.position, player.position)) return { environmentalDamages: [this.melee(boss, player, context)] };
+    this.nextAt = context.tick + afterShotTicks;
     this.voidShot(boss, player, context);
     return none;
   }
@@ -400,12 +400,12 @@ export class VoidPhase {
       const play = (ctx) => {
         if (this.obliterating) return;
         this.e.visual(ctx, { animations: [["ocellus", clip]] });
-        if (at === last) this.lastActionAt = ctx.tick;
       };
       if (at === 0) play(context);
       else this.e.later(at, play);
     }
     this.busyUntil = context.tick + last;
+    this.chargeFrom = context.tick + last + chargeAfterSpecial[name];
     this.nextAt = context.tick + special.next;
     if (name === "spin") this.voidSpin(boss, context);
     else if (name === "untether") this.untether(boss, context);
@@ -635,7 +635,6 @@ export class VoidPhase {
     e.later(obliteration.appear, (ctx) => {
       this.appear(ctx, this.islandForHim(ctx));
       this.obliterating = null;
-      this.lastActionAt = ctx.tick;
       this.nextOther = "insolence";
     });
     e.later(turnsToTicks, (ctx) => {
@@ -668,7 +667,7 @@ export class VoidPhase {
     if (this.quadrant === null) return 0;
     const hp = target.vitals.hp;
     const next = thresholds[this.thresholdsPassed];
-    const halved = this.obliterating || (next !== undefined && hp <= Math.floor(target.vitals.maxHp * next));
+    const halved = this.obliterating || (next !== undefined && isDownTo(target.vitals, next));
     let dealt = halved ? Math.floor(damage / 2) : damage;
     if (dealt >= hp) {
       target.vitals = { ...target.vitals, hp: dealt + 1 };

@@ -61,7 +61,7 @@ try {
     assert.ok(hits.length >= 7, JSON.stringify(results));
     assert.deepEqual(new Set(hits.map(h => h.style)), new Set(["magic", "range"]));
     assert.ok(hits.every((h, i) => h.damage === expected && h.prayed === correct &&
-      h.impact - h.launch === 5 && (!i || h.launch - hits[i-1].launch === 2)), JSON.stringify(hits));
+      h.impact - h.launch === 6 && (!i || h.launch - hits[i-1].launch === 2)), JSON.stringify(hits));
     console.log(hits.length, "path-4 enrage impacts", {quiet, correct, damage: expected});
   }
 } finally {

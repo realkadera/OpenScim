@@ -44,6 +44,7 @@ export function configure(options = {}) {
   };
 }
 export const thresholds = [85, 70, 55, 40];
+export const enrageAt = 25;
 function pathStatPercent(path) {
   return path === 0 ? 100 : 103 + 5 * path;
 }
