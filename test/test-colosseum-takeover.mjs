@@ -1,7 +1,8 @@
 // A run that takes over a recorded run of the Fortis Colosseum (client/engine/recordingTakeover.js, encounters/
-// colosseum/takeover.js) begins where nothing has been drawn yet: a wave being fought from the tick before its
-// monsters appeared, on their recorded tiles, with its reinforcements on theirs; the countdown after a choice; or
-// Minimus to come with his offer. The modifiers are the run's, the varbits' and the Glory's. The recording is
+// colosseum/takeover.js) begins on the tick asked for in a wave being fought (test-colosseum-wave-takeover.mjs has the
+// fight itself); with The Bees!, whose swarm a recording does not tell enough of, from the tick before the wave's
+// monsters appeared, on their recorded tiles, with its reinforcements on theirs; in the countdown after a choice; or
+// with Minimus to come with his offer. The modifiers are the run's, the varbits' and the Glory's. The recording is
 // written by test/colosseum-recording.mjs. Needs no cache.
 import assert from "node:assert/strict";
 import { installHooks } from "../tools/determinism/node-hooks.mjs";
@@ -35,19 +36,20 @@ function playOn(T, count) {
 }
 
 {
-  // In wave 1 (its monsters out on 23): the wave from 22, the tick before; the player as he was then; the warband
-  // and the shaman on their recorded tiles one tick on; Blasphemy chosen on 18.
-  const { taken, engine, seen } = playOn(50, 1);
+  // In wave 1 (its monsters out on 23): the wave as it stood on 50; the player as he was then; the warband and the
+  // shaman on their recorded tiles; Blasphemy chosen on 18.
+  const { taken, engine } = playOn(50, 0);
   assert.equal(taken.kind, "colosseum");
-  assert.equal(taken.tick, 22);
-  assert.deepEqual([taken.config.startPosition, taken.config.carriedPlayer.hp], [meAt(22), hpAt(22)]);
-  assert.deepEqual(engine.encounter.getDefaultPlayerStart(), meAt(22));
-  assert.ok(taken.notes.includes("wave-restarted"));
+  assert.equal(taken.tick, 50);
+  assert.deepEqual([taken.config.startPosition, taken.config.carriedPlayer.hp], [meAt(50), hpAt(50)]);
+  assert.deepEqual(engine.encounter.getDefaultPlayerStart(), meAt(50));
+  assert.ok(!taken.notes.includes("wave-restarted"));
   assert.deepEqual(engine.encounter.modifiers, { blasphemy: 1 });
-  assert.deepEqual(seen[1], { phase: "active", monsters: ["archer 28,37", "berserker 29,38", "seer 30,37", "shaman 40,35"] });
+  assert.equal(engine.encounter.phase, "active");
+  assert.deepEqual(monsters(engine), ["archer 28,37", "berserker 29,38", "seer 30,37", "shaman 40,35"]);
   // The warband takes its turns first, berserker, archer, seer; then the monsters.
   assert.deepEqual(
-    taken.config.encounterConfig.options.takeover.spawns.map((spawn) => spawn.kind),
+    taken.config.encounterConfig.options.takeover.fight.monsters.map((monster) => monster.kind),
     ["berserker", "archer", "seer", "shaman"],
   );
 }
@@ -84,6 +86,7 @@ function playOn(T, count) {
   assert.ok(before.notes.includes("modifier-guessed"));
   const { taken, engine, seen } = playOn(160, 67);
   assert.equal(taken.tick, 81);
+  assert.ok(taken.notes.includes("wave-restarted"));
   assert.ok(!taken.notes.includes("modifier-guessed"));
   assert.deepEqual(engine.encounter.modifiers, { blasphemy: 1, bees: 1 });
   // The swarm is the simulator's; the monsters are the recording's. The jaguar came 66 ticks after the wave, on

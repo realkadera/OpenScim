@@ -36,8 +36,11 @@
 //                        last one the wave is cleared
 import { isArenaFootprintWalkable } from "../shared/npcMovement.js";
 import { defineNpc, NpcDefinitionRegistry } from "../shared/npcDefinitions.js";
+import { combatSpells } from "../../data/combatSpells.js";
+import { getFreezeTicks } from "../../engine/playerAttack/launch.js";
+import { getMonsterHitpoints } from "../../engine/monsterStats.js";
 import { solMessageColors } from "../sol-heredit/constants.js";
-import { warbanderSlotOffsets, warbanderNpcDefinition } from "../sol-heredit/minions.js";
+import { warbanderRoleConfigs, warbanderSlotOffsets, warbanderNpcDefinition } from "../sol-heredit/minions.js";
 import { createWarbanderActor } from "../sol-heredit/modifierEffects.js";
 import { solHereditModifiers, SolModifierState } from "../sol-heredit/modifiers.js";
 import {
@@ -56,6 +59,12 @@ import {
   colosseumMonsters,
   minimus,
   venomFromPoisonVarp,
+  firstAttackDelayTicks,
+  shamanSpotAnimIds,
+  javelinProjectileSpotAnimId,
+  highJavelinSpotAnimIds,
+  manticoreOrbSpotAnimIds,
+  shockwaveProjectileSpotAnimId,
 } from "./constants.js";
 import {
   colosseumStartWaveKey,
@@ -69,7 +78,7 @@ import {
 } from "./controls.js";
 import { colosseumModifiers, readModifierSelection, getInterfaceModifier, buildModifierOffer } from "./modifiers.js";
 import { WaveModifierEffects } from "./modifierEffects.js";
-import { buildWaveSpawns, buildReinforcementSpawns, getWaveReinforcementKinds, createWaveCombatRandom, createWaveOfferShuffle, warbandTurnOrder, inTurnOrder } from "./waves.js";
+import { buildWaveSpawns, buildReinforcementSpawns, getWaveReinforcementKinds, createWaveCombatRandom, createWaveTakeoverRandom, createWaveOfferShuffle, warbandTurnOrder, inTurnOrder } from "./waves.js";
 import { colosseumKindOf, readColosseumTakeover } from "./takeover.js";
 import { createWaveMonsterActor } from "./waveMonster.js";
 import { registerWithInfernoVisuals } from "./visuals.js";
@@ -77,10 +86,10 @@ import { chooseModifierCommandType, talkToMinimusCommandType } from "./intermiss
 import { buildLosLink } from "./losLinks.js";
 import { shamanNpcDefinition } from "./shaman.js";
 import { jaguarNpcDefinition } from "./jaguar.js";
-import { javelinNpcDefinition, createJavelinState, landHighJavelins, highJavelinSource } from "./javelin.js";
-import { manticoreNpcDefinition, createManticoreState } from "./manticore.js";
+import { javelinNpcDefinition, createJavelinState, landHighJavelins, highJavelinSource, highJavelinLandingTicks, drawFallingJavelins } from "./javelin.js";
+import { manticoreNpcDefinition, createManticoreState, drawOrbOrder, getOrbVenom, orbHeights, heldBackTicks, chargeClipTicksLeft } from "./manticore.js";
 import { shockwaveNpcDefinition } from "./shockwave.js";
-import { minotaurNpcDefinition } from "./minotaur.js";
+import { minotaurNpcDefinition, smashPlan } from "./minotaur.js";
 import { emitInfernoVisual } from "../inferno/events.js";
 import { colosseumCombatAchievements } from "./combatAchievements.js";
 import { warbandArcherNpcTypeId, warbandSeerNpcTypeId, warbandBerserkerNpcTypeId } from "../sol-heredit/constants.js";
@@ -272,9 +281,10 @@ export class ColosseumEncounter {
   getArenaConfig() {
     return { bounds: null, collisionMap: null, walkableTiles: null };
   }
-  // The monsters are placed by processPostTick, when the countdown is over.
+  // The monsters are placed by processPostTick, when the countdown is over; those
+  // of a wave taken over in the middle of its fight are there from the start.
   createNpcs() {
-    return [];
+    return this.restoring && this.takeover.phase === "fight" ? this.createFightNpcs(this.takeover) : [];
   }
   resolveHazards(context, mechanics) {
     // Doom does not kill a player with infinite health: the state asks the mechanics.
@@ -284,7 +294,21 @@ export class ColosseumEncounter {
     for (const tile of landedTiles) {
       this.effects.onHighJavelinLanded(tile);
     }
-    return [...damages, ...this.effects.resolveHazards(context, this.isWaveOn())];
+    const taken = this.restoring && this.takeover.phase === "fight" ? this.landTakenHits(context) : [];
+    return [...taken, ...damages, ...this.effects.resolveHazards(context, this.isWaveOn())];
+  }
+  // What was in the air as a run took over a wave: a hit on its way lands with
+  // the damage the recording has for it (an orb that hurt was not prayed
+  // against, and brings Mantimayhem's venom), and a javelin thrown high is
+  // drawn coming down.
+  landTakenHits(context) {
+    const { hits, highJavelins } = this.takeover.fight;
+    if (context.tick === 1) {
+      drawFallingJavelins(highJavelins, context);
+    }
+    return hits
+      .filter((hit) => hit.tick === context.tick)
+      .map(({ damage, kind }) => ({ ...(damage > 0 ? getOrbVenom(kind, this.modifiers) : {}), baseDamage: damage, attackType: "typeless", source: colosseumMonsters[kind] ? `${colosseumMonsters[kind].name}'s attack` : "Fremennik warband", playerPosition: [...context.playerPos] }));
   }
   processPostTick(context) {
     this.removeDeadMonsters(context);
@@ -404,6 +428,10 @@ export class ColosseumEncounter {
   // still standing stays.
   restore(takeover) {
     this.splits = takeover.splits.map((split) => ({ ...split }));
+    if (takeover.phase === "fight") {
+      this.restoreFight(takeover);
+      return;
+    }
     for (const [x, y] of takeover.sand) {
       this.effects.sand.set(`${x},${y}`, true);
     }
@@ -415,6 +443,53 @@ export class ColosseumEncounter {
     } else {
       this.awaitChoice(takeover.wave, takeover.phase, takeover.minimusIn);
     }
+  }
+  // A wave under way: the encounter's own state of it. Its monsters are made by
+  // createFightNpcs, under the ids given here.
+  restoreFight({ wave, fight, modifiersBeforeChoice, doomStacks }) {
+    this.beginWave(wave, fight.placeTick - waveStartDelayTicks);
+    this.modifiersAtWaveStart = { ...modifiersBeforeChoice };
+    this.playerTileBeforePlacing = fight.playerTileBeforePlacing;
+    this.modifierState.doomStacks = doomStacks;
+    this.highJavelins = fight.highJavelins.map((javelin) => ({ ...javelin }));
+    this.monsters = new Map(fight.monsters.map(({ kind }, index) => [`colosseum_${kind}_${index}`, kind]));
+    const ids = [...this.monsters.keys()];
+    this.nextActorId = ids.length;
+    this.placedIds = [...ids];
+    this.undefeated = new Set(ids);
+    this.reinforcementIds = ids.filter((id, index) => fight.monsters[index].isReinforcement);
+    this.reinforcementsPlacedTick = fight.reinforcementsPlacedTick;
+    this.reinforcementTick = fight.reinforcementsPlacedTick === null && getWaveReinforcementKinds(wave).length > 0 ? fight.placeTick + reinforcementDelayTicks : null;
+    this.phase = "active";
+    if (ids.length === 0) {
+      this.phase = "cleared";
+      this.reinforcementTick = null;
+      this.completeTick = fight.clearedTick;
+      this.lastDefeat = { npcId: null, tick: 0, encounterOwned: true };
+    }
+  }
+  createFightNpcs({ wave, fight, sand }) {
+    const ids = [...this.monsters.keys()];
+    const relentless = this.modifiers.relentless ?? 0;
+    const actors = fight.monsters.map(({ kind, position, slot, spawnTick, hp, nextActionTick, attacks, volleyTick, bound }, index) => {
+      const actor = createWaveActor(kind, { id: ids[index], position, spawnTick, slot, relentless });
+      actor.vitals.hp = hp;
+      if (nextActionTick !== undefined) actor.combat.nextActionTick = nextActionTick;
+      if (attacks !== undefined) actor.state.attacks = attacks;
+      if (volleyTick !== undefined) actor.state.volleyTick = volleyTick;
+      if (bound) actor.debuffs = { boundFromTick: bound.fromTick, boundUntilTick: bound.untilTick };
+      return actor;
+    });
+    // A manticore that charges has its order: its own where it showed, another's
+    // where that one's is known, else drawn (manticore.js).
+    const shown = fight.monsters.find((monster) => monster.orbOrder)?.orbOrder;
+    let drawn = shown;
+    fight.monsters.forEach(({ charging, orbOrder }, index) => {
+      if (!charging) return;
+      drawn ??= drawOrbOrder(this.modifiers.mantimayhem ?? 0, createWaveTakeoverRandom(this.encounterSeed, wave));
+      actors[index].state.orbOrder = [...(orbOrder ?? drawn)];
+    });
+    return [...actors, ...this.effects.restoreForWave({ placeTick: fight.placeTick, sand, explosions: this.modifiers.volatility ? fight.explosions : [] })];
   }
   processNpcTick(npc, context) {
     return this.definitions.tick(npc, { ...context, random: this.random });
@@ -794,6 +869,12 @@ const warbandRoleOfNpc = { [warbandBerserkerNpcTypeId]: "berserker", [warbandArc
 // interface, group 865. The other five modifiers have no varbit, so the
 // Glory each is worth (CACHE, modifiers.js) tells them.
 const modifierVarbits = { 9790: "blasphemy", 9792: "reentry", 9795: "myopia", 9796: "frailty", 9797: "solarflare", 9798: "relentless", 9799: "volatility", 4588: "mantimayhem", 10681: "doom" };
+// OBS: the stacks of Doom so far, counted up by one with each hit.
+const doomStacksVarbit = 9801;
+// CACHE: the ice of Ice Barrage on its target; combatSpells.js has its length, npcState.js the immunity after it.
+const iceBarrageSpotAnimId = 369;
+const iceBarrageFreezeTicks = combatSpells.find((spell) => spell.name === "Ice Barrage").secondaryEffect.durationTicks;
+const bindImmunityTicks = 5;
 const modifierOfGlory = {};
 for (const id of ["redflag", "totemic", "bees", "dynamicduo", "quartet"]) {
   const { glory } = getInterfaceModifier(id, 1);
@@ -817,6 +898,56 @@ export const colosseumTakeoverRules = {
   moltenSandLocId,
   kindOfNpc: { ...Object.fromEntries(Object.entries(colosseumMonsters).map(([kind, monster]) => [monster.npcTypeId, kind])), ...warbandRoleOfNpc },
   monsterKinds: Object.keys(colosseumMonsters),
+  // --- a wave in the middle of its fight (waveTakeover.js) ---
+  doomStacksVarbit,
+  firstAttackDelayTicks,
+  sizeOf: (kind) => colosseumMonsters[kind].size,
+  attackSpeedOf: (kind) => colosseumMonsters[kind].attackSpeed,
+  deathTicksOf: (kind) => colosseumMonsters[kind]?.deathTicks ?? warbandDeathTicks,
+  hitpointsOf: (kind) => getMonsterHitpoints(colosseumMonsters[kind]?.npcTypeId ?? warbanderRoleConfigs[kind].npcTypeId),
+  kindOfProjectile: {
+    [shamanSpotAnimIds.projectile]: "shaman",
+    [javelinProjectileSpotAnimId]: "javelin",
+    [shockwaveProjectileSpotAnimId]: "shockwave",
+    ...Object.fromEntries(Object.values(manticoreOrbSpotAnimIds).map((id) => [id, "manticore"])),
+  },
+  // OBS, 8,994 projectiles at the player in 22 runs: a flight that ends within 12 cycles after a tick hits on that one,
+  // a later one on the next (a shaman's of 99 cycles on the third tick, of 103 on the fourth); a shockwave colossus's
+  // hits on the tick before its end (504 of 504).
+  landsAfter({ id, c, endCycle }) {
+    const cycles = endCycle - c;
+    return id === shockwaveProjectileSpotAnimId ? Math.floor(cycles / 30) : Math.max(1, Math.ceil((cycles - 12) / 30));
+  },
+  // What a sequence of a monster does: an attack, landing so many ticks after it, or a manticore's charge.
+  sequences: {
+    [colosseumMonsters.jaguar.clips.attack]: { landsAfter: 0 },
+    [colosseumMonsters.minotaur.clips.attack]: { landsAfter: smashPlan.impactDelayTicks },
+    [colosseumMonsters.minotaur.clips.heal]: { landsAfter: 0 },
+    [colosseumMonsters.javelin.clips.throwHigh]: { landsAfter: highJavelinLandingTicks, isHigh: true },
+    [colosseumMonsters.manticore.clips.charge]: { charge: true },
+    [warbanderRoleConfigs.berserker.seqs.attack]: { landsAfter: warbanderRoleConfigs.berserker.plan.impactDelayTicks },
+  },
+  orbHeights,
+  orbStyleOfSpot: Object.fromEntries(Object.entries(manticoreOrbSpotAnimIds).map(([style, id]) => [id, style])),
+  chargeTicks: colosseumMonsters.manticore.attackSpeed,
+  chargeSequenceTicksLeft: chargeClipTicksLeft,
+  heldBackTicks,
+  // OBS: Ice Barrage on the warband, the one freeze seen; it holds from the tick after the cast (specialAttacks.js).
+  freezeSpot: iceBarrageSpotAnimId,
+  freezeTicks: (weaponId) => getFreezeTicks(iceBarrageFreezeTicks, { weapon: weaponId }),
+  weaponSlot: 3, // RuneLite's EquipmentInventorySlot
+  // RuneLite's HitsplatID: BLOCK_ME, DAMAGE_ME and DAMAGE_MAX_ME, what an attack on the player draws.
+  attackHitsplatTypes: [12, 16, 43],
+  fallingJavelinSpot: highJavelinSpotAnimIds.falling,
+  fallingJavelinDrawnAfter: 3,
+  bindImmunityTicks,
+  // A wave's monsters under way in the order of their turns: as placed (by the tiles they were placed on, which
+  // tell a Quartet's fourth, its fellows dead or not), then the reinforcements.
+  orderMonsters(monsters) {
+    const placed = colosseumTakeoverRules.orderSpawns(monsters.filter((monster) => !monster.isReinforcement).map((monster) => ({ kind: monster.kind, position: monster.spawnTile, monster })));
+    const inOrder = [...placed.map(({ slot, monster }) => ({ ...monster, ...(slot ? { slot } : {}) })), ...inTurnOrder(monsters.filter((monster) => monster.isReinforcement))];
+    return inOrder.filter((monster) => !monster.isDead);
+  },
   // The order of turns placeWave gives a wave: the warband (a fourth
   // warbander of Quartet after its fellow, on its slot), then the monsters.
   orderSpawns(spawns) {

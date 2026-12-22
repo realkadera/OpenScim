@@ -19,6 +19,12 @@
 //   placed   between a choice and its wave: the wave placed on the game's tick
 //   minimus  after a wave: Minimus there on the game's tick, with an offer for the game's next wave
 //   reinforcements  a wave's reinforcements on the game's tick and tiles, where the recording had them
+// and for a wave taken over in the middle, for 20 ticks or until the game's next death, freeze or arrival (the run's
+// player does not attack):
+//   tile <kind>     each monster on the game's tile on every one of those ticks
+//   attack <kind>   its first attack on the game's tick
+//   orbs            the order of the orbs of a manticore that charges the game's
+//   hits            what was on its way to the player lands on the ticks the game's hitsplats came
 //
 // For the Maggot King, every 10th tick too (--every=N), played on for up to 20 ticks:
 //   turn     his first turn in the run (a spit, a slam or a screech) on the game's tick
@@ -87,8 +93,9 @@
 //   cloud    each cloud in the air landing on the game's tick and tile
 //   hatch    each egg in the air hatching on the game's tick and tile
 //   shot     each shot in the air hitting the player on the game's tick
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
+import { cacheZip, loadEnvironment } from "./determinism/harness.mjs";
 import { installHooks } from "./determinism/node-hooks.mjs";
 
 installHooks();
@@ -98,6 +105,8 @@ const { buildSimulationEngine } = await import("../client/engine/createSimulatio
 const { parseRecording, healHitsplatType } = await import("../client/engine/gameRecording.js");
 const { takeOverRecording, localTileOf } = await import("../client/engine/recordingTakeover.js");
 const { encounterRegistry } = await import("../client/encounters/registry.js");
+const { colosseumTakeoverRules } = await import("../client/encounters/colosseum/ColosseumEncounter.js");
+const { readWave } = await import("../client/encounters/colosseum/waveTakeover.js");
 const { maggotKingTakeoverRules } = await import("../client/encounters/maggot-king/encounter.js");
 const { readMaggotKingFight } = await import("../client/encounters/maggot-king/takeover.js");
 const { araxxorTakeoverRules } = await import("../client/encounters/araxxor/encounter.js");
@@ -133,6 +142,10 @@ const count = (name, same, detail) => {
   else totals[name].differ.push(detail);
 };
 const refused = {};
+// The monsters of the Colosseum walk round its pillars and lose sight of the player behind them: its arena comes from
+// the game cache, where `npm run assets` has left one.
+if (existsSync(cacheZip)) await (await loadEnvironment()).prepareArena("colosseum");
+else console.error("no game cache: the Colosseum's pillars are not there");
 
 for (const file of files) {
   const text = file.endsWith(".gz") ? gunzipSync(readFileSync(file)).toString("utf8") : readFileSync(file, "utf8");
@@ -257,7 +270,9 @@ function checkColosseum(recording, T, taken, name) {
   }
   const at = `${name} ${T}`;
   const next = placements.find((placement) => placement.t > start);
-  if (takeover.spawns) {
+  if (takeover.phase === "fight") {
+    checkColosseumFight(recording, T, taken, at, toLocal, ticks);
+  } else if (takeover.spawns) {
     const game = spawnsAt(start + 1);
     count("wave", String(placed[0]?.t) === String(start + 1) && String(placed[0]?.tiles) === String(game), `${at}: game ${start + 1} ${game}, run ${placed[0]?.t} ${placed[0]?.tiles}`);
     if (takeover.reinforcements) {
@@ -271,6 +286,48 @@ function checkColosseum(recording, T, taken, name) {
     const already = minimusAt.some((t) => t <= T && t > (placements.filter((placement) => placement.t <= T).at(-1)?.t ?? -1));
     // where the player left at the chest there is no next wave to hold the offer to: only Minimus is counted
     count("minimus", (already ? minimus === start + 1 : minimus === due) && (next === undefined || engine.encounter.offer?.wave === next.wave), `${at}: game ${already ? "there" : due}, run ${minimus}, offer for ${engine.encounter.offer?.wave} (game's wave ${next?.wave})`);
+  }
+}
+
+// A wave of the Colosseum taken over in the middle: where its monsters go and when they attack.
+function checkColosseumFight(recording, T, taken, at, toLocal, ticks) {
+  const { fight } = taken.config.encounterConfig.options.takeover;
+  const start = taken.tick;
+  const rules = colosseumTakeoverRules;
+  const engine = buildSimulationEngine({ ...taken.config, objTypeLoader, combatSeed: T }, { encounterSeed: T });
+  engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: true });
+  const changes = (line) => ["death", "npc_gone", "npc_spawn"].includes(line.e) || (line.e === "spot" && line.spot?.some((spot) => spot.id === rules.freezeSpot));
+  const changed = recording.lines.find((line) => line.t > start && changes(line) && rules.kindOfNpc[line.who?.id])?.t ?? recording.lastTick;
+  const last = Math.min(start + 20, recording.lastTick, changed - 1);
+  // Each monster of the run by the game's index: the same kind on the same tile as the run begins.
+  const monsters = [...engine.worldState.actors.values()].filter((actor) => engine.encounter.monsters.has(actor.id)).map((actor) => {
+    const kind = engine.encounter.monsters.get(actor.id);
+    const npc = ticks.get(start).npcs.find((candidate) => rules.kindOfNpc[candidate.who.id] === kind && String(toLocal(candidate.tile)) === String(actor.position));
+    return { id: actor.id, kind, from: [...actor.position], index: npc?.who.i, off: null, attack: null };
+  });
+  const recorded = readWave(recording, start + fight.placeTick, last, { toLocal }, rules).monsters;
+  for (let n = 1; start + n <= last; n++) {
+    const tick = ticks.get(start + n);
+    engine.advanceTick(toLocal(tick?.me?.tile) ?? engine.player().position);
+    const attacked = new Set(engine.getLastTickEvents().flatMap((event) => (event.type === "inferno_visual" || event.type === "colosseum_visual" ? event.animations : [])).filter(({ clipId }) => ["attack", "throw", "throwHigh", "heal"].includes(clipId)).map(({ actorId }) => actorId));
+    for (const monster of monsters) {
+      const npc = tick?.npcs.find((candidate) => candidate.who.i === monster.index);
+      const actor = engine.worldState.actors.get(monster.id);
+      if (monster.off === null && npc && String(toLocal(npc.tile)) !== String(actor?.position)) monster.off = { t: start + n, game: toLocal(npc.tile), run: actor?.position };
+      if (monster.attack === null && attacked.has(monster.id)) monster.attack = start + n;
+    }
+  }
+  const splats = new Set(recording.lines.filter((line) => line.e === "hit" && line.who?.k === "me" && rules.attackHitsplatTypes.includes(line.type)).map((line) => line.t));
+  for (const { tick, kind } of fight.hits) count("hits", splats.has(start + tick), `${at}: ${kind} at ${start + tick}`);
+  for (const { kind, index, from, off, attack, id } of monsters) {
+    count(`tile ${kind}`, off === null, `${at}: ${kind} at ${off?.t} game ${off?.game}, run ${off?.run}`);
+    if (!rules.monsterKinds.includes(kind)) continue;
+    const { attacks, throws, orbs } = recorded.find((monster) => monster.index === index);
+    const game = (kind === "manticore" ? throws : attacks).find((t) => t > start && t <= last) ?? null;
+    count(`attack ${kind}`, game === attack, `${at}: ${kind} game ${game}, run ${attack}`);
+    const order = engine.worldState.actors.get(id)?.state?.orbOrder;
+    const read = fight.monsters.find((monster) => monster.kind === kind && String(monster.position) === String(from));
+    for (const [place, [, style]] of orbs) if (read.charging) count("orbs", order[place] === style, `${at}: orb ${place} game ${style}, run ${order}`);
   }
 }
 

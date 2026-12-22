@@ -1,5 +1,5 @@
 // Taking over a recording of a run of the Fortis Colosseum (engine/recordingTakeover.js): the run as the
-// recording had it at a tick, from the start of the wave being fought. Read from the recording's own lines:
+// recording had it at a tick, a wave being fought as it stood then. Read from the recording's own lines:
 //
 //   the waves       OBS: the game's line "Wave: N" (red) comes on the tick the wave's monsters appear, and
 //                   "Wave N completed!" on the tick it is completed (constants.js has both)
@@ -13,15 +13,18 @@
 //                   the tick it closes on also sets a modifier's varbit, the Glory or varp 4134
 //                   (COLOSSEUM_WAVE_DAMAGE_TAKEN); the wave appears 5 ticks after it
 //
-// The game's dice are not in a recording, so a run begins where nothing has been drawn yet:
-//   - in a wave (its monsters out): at the tick before they appeared, with them on their recorded tiles,
-//     and its reinforcements on theirs when the recording reached them;
+// The game's dice are not in a recording. A run begins:
+//   - in a wave (its monsters out): in the middle of it, each monster as it stood and what was on its way to the
+//     player (waveTakeover.js);
+//   - in a wave with The Bees! or Totemic, whose swarms and totem are not read back: at the tick before its monsters
+//     appeared, with them on their recorded tiles, and its reinforcements on theirs when the recording reached them;
 //   - between a choice and the wave: where it is, the monsters placed by the simulator when the wave comes;
 //   - after a wave, before the choice (and before the first): where it is, Minimus offering what the
 //     simulator draws.
 // ColosseumEncounter.restore puts the run so. `rules` is ColosseumEncounter.js's takeoverRules (its numbers and
 // their sources are there).
 import { RecordingError } from "../../engine/gameRecording.js";
+import { canResumeWave, readWaveFight } from "./waveTakeover.js";
 
 const tagsOf = /@[a-z_]+@|<\/?col[^>]*>/gi;
 const plain = (text) => String(text ?? "").replace(tagsOf, "").trim();
@@ -124,10 +127,11 @@ function modifiersAt(run, at, tick, rules) {
 /**
  * The run of the Colosseum at `observation.tick`, as ColosseumEncounter.restore takes it:
  *   { takeover: { wave, phase, placeIn?, minimusIn?, spawns?, reinforcements?, modifiers, modifiersBeforeChoice,
- *     splits, sand }, notes, at? }
+ *     splits, sand, fight?, doomStacks? }, notes, at? }
  * phase "countdown": the wave's monsters appear `placeIn` ticks after the first (on the recorded tiles when
  * `spawns`); "intermission": Minimus comes `minimusIn` ticks after it to offer a modifier for `wave`; "lobby": he
- * stands where he greets a run. `at` is the tick before the wave's monsters appeared, when it is restarted.
+ * stands where he greets a run; "fight": the wave under way, `fight` as readWaveFight has it. `at` is where the run
+ * begins when that is earlier: the tick before the wave's monsters appeared when it is restarted.
  */
 export function readColosseumTakeover(observation, { toLocal, recording }, rules) {
   const tick = observation.tick;
@@ -147,6 +151,14 @@ export function readColosseumTakeover(observation, { toLocal, recording }, rules
   // Molten sand still standing as the run begins is the permanent kind: the rest goes with its wave.
   const sand = run.sandAt(at).map((tile) => toLocal(tile));
   const takeover = { wave, modifiers, modifiersBeforeChoice: before, splits, sand };
+  if (inWave && canResumeWave(modifiers)) {
+    const { fight, notes: fightNotes } = readWaveFight(recording, fought.placeTick, tick, { toLocal }, rules);
+    takeover.phase = "fight";
+    takeover.fight = { ...fight, monsters: rules.orderMonsters(fight.monsters) };
+    takeover.sand = run.sandAt(tick).map((tile) => toLocal(tile));
+    takeover.doomStacks = run.varbit(rules.doomStacksVarbit, tick);
+    return { takeover, notes: [...notes, ...fightNotes] };
+  }
   if (inWave) {
     const kindOf = (id) => rules.kindOfNpc[id];
     const placed = run.spawns.filter((spawn) => spawn.t === fought.placeTick && kindOf(spawn.id));
