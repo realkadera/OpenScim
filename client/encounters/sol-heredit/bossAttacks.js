@@ -268,6 +268,9 @@ function scheduleSolAttack(scheduler, launchConditions) {
   }
   const rolledSpear = forceSpearNext || random() < 0.5;
   const style = launchConditions.stylePin ?? (rolledSpear ? "spear" : "shield");
+  return scheduleSolRegularAttack(scheduler, style, { tick: tick, phase: phase });
+}
+function scheduleSolRegularAttack(scheduler, style, { tick: tick, phase: phase }) {
   const variant = getNextAttackVariant(scheduler.memory, style);
   scheduler.memory = createSolAttackMemory(style, variant);
   if (scheduler.regularsSinceSpecial !== null) {
@@ -320,6 +323,35 @@ function scheduleSolSpecialAttack(scheduler, special, launchConditions) {
     hitTicks: scheduler.pendingTriple.map((tripleHit) => tripleHit.tick),
   };
 }
+// The scheduler of a fight taken over from a recording (takeover.js), after his
+// attacks and changes of phase so far: `events` are { tick, action, phase } in
+// order, `action` "phase", "spear", "shield", "grapple", "tripleShort" or
+// "tripleLong"; what lands on tick 0 or before has landed.
+function restoreSolAttackScheduler(firstAttackTick, events) {
+  const scheduler = createSolAttackScheduler(firstAttackTick);
+  for (const { tick: tick, action: action, phase: phase } of events) {
+    if (action === "phase") {
+      delaySolAttacksForPhase(scheduler, tick);
+      continue;
+    }
+    scheduler.forceSpearNext = false;
+    scheduler.pendingGround = null;
+    scheduler.pendingTriple = [];
+    if (action === "spear" || action === "shield") {
+      scheduleSolRegularAttack(scheduler, action, { tick: tick, phase: phase });
+    } else {
+      scheduleSolSpecialAttack(scheduler, action === "grapple" ? "grapple" : "triple", { tick: tick, phase: phase });
+    }
+  }
+  if (scheduler.pendingGround?.resolveTick <= 0) scheduler.pendingGround = null;
+  scheduler.pendingTriple = scheduler.pendingTriple.filter((hit) => hit.tick > 0);
+  return scheduler;
+}
+// A new phase puts his next attack, a spear, 7 ticks off.
+function delaySolAttacksForPhase(scheduler, tick) {
+  scheduler.nextAttackTick = tick + 7;
+  scheduler.forceSpearNext = true;
+}
 function clearSolPendingAttacks(boss) {
   const scheduler = boss.state.scheduler;
   scheduler.pendingGround = null;
@@ -330,4 +362,4 @@ function clearSolAttackState(boss) {
   clearSolPendingAttacks(boss);
   boss.state.guaranteedMaxHitUntilTick = null;
 }
-export { getGroundAttackDelayCycles, buildGroundAttackArea, createSolAttackScheduler, isSolAttackDue, getForcedSpecialAttack, scheduleSolAttack, scheduleSolSpecialAttack, clearSolPendingAttacks, clearSolAttackState };
+export { getGroundAttackDelayCycles, buildGroundAttackArea, createSolAttackScheduler, isSolAttackDue, getForcedSpecialAttack, scheduleSolAttack, scheduleSolSpecialAttack, restoreSolAttackScheduler, delaySolAttacksForPhase, clearSolPendingAttacks, clearSolAttackState };
