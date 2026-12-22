@@ -11,21 +11,27 @@
 // - an eye (3416, 3415) marks where his centre will stop: from his centre,
 //   the compass direction of the player's tile (one of eight), as far as the
 //   player is plus four, short of the floor's edge (279 of 280 eyes). The
-//   eyes come at t8 and t22 at delve 5; t8, t23 and t36 deeper (t24, t37 at
-//   delve 6).
+//   first comes at t8, the others by his zooms (below).
 // - 3 ticks after the eye he zooms there, 4 tiles a tick (6 at delve 7, 8 at
 //   8), breaking every rock under him (2699) and trampling a player in the
 //   way (wiki: 10, 20, 30, 40 at delves 5-8); one left under him is pushed
 //   out.
-// - from delve 6 he throws an orb as he sets off, and one more 2 ticks later
-//   half the time (a zoom that goes nowhere throws only that one): 121
-//   recorded zooms that moved threw 1 or 2 alike, 125 that didn't, 0 or 1.
-//   They fly from cycle 0 to 90 with a trail of their own.
-// - from delve 6, 9 ticks after each eye, the car slam (slam, below, has
-//   how rocks stop it).
-// - he surfaces 9 ticks after the last eye (with the last slam), where he
-//   is: he stays there. 5 ticks later he attacks, 6 ticks later volatile
-//   earth comes up (19 of 19, 18 of 18, 43 of 43), into the shockwaves.
+// - he stops the tick after his last step (one that goes nowhere: as he
+//   would set off). What follows counts from there, so that a longer zoom
+//   puts all of it off (OBS, December 2026, 7 recorded runs: 14 burrows at
+//   delve 5, 12 deeper):
+//   the next eye 10 ticks later (20 of 20; at delve 5, 8: 9 of 9, all zooms
+//   of one length), and after the last he surfaces 6 ticks later (8 of 8; at
+//   delve 5, 4: 8 of 8), where he is: he stays there. 5 ticks later he
+//   attacks, 6 ticks later volatile earth comes up (19 of 19, 18 of 18, 43
+//   of 43), into the shockwaves.
+// - from delve 6 he throws orbs every other tick, on one beat for the whole
+//   burrow, from setting off until he stops, both included (32 of 32 zooms):
+//   1 to 3 a zoom, none or 1 of a zoom that goes nowhere. The beat is on odd
+//   or even ticks of the burrow alike (6 and 6). They fly from cycle 0 to 90
+//   with a trail of their own. As he stops he plays 12419 with 3373.
+// - from delve 6, 6 ticks after he stops, the car slam (26 of 26; slam,
+//   below, has how rocks stop it).
 import { isArenaTileWalkable } from "../../engine/arena.js";
 import { buildActorVisualTarget } from "../shared/npcHelpers.js";
 import { emitInfernoVisual } from "../inferno/events.js";
@@ -69,11 +75,12 @@ export function lineTiles(from, to) {
 const breakAt = 5; // he burrows
 const rocksStandAt = 6;
 const zoomDelay = 3; // eye to setting off
-const slamAfterEye = 9;
-const surfaceAfterEye = 9;
+const firstEyeAt = 8;
+const slamAfterStop = 6;
+const eyeAfterStop = { shallow: 8, deep: 10 }; // delve 5, and deeper
+const surfaceAfterStop = { shallow: 4, deep: 6 };
 const chargeTicks = 20; // TSPS: 600 cycles
 const centreRockChance = 57 / 135;
-const eyeTicks = (delve) => (delve === 5 ? [8, 22] : delve === 6 ? [8, 24, 37] : [8, 23, 36]);
 // WIKI: the burrowed form (14709) is immune to freezes, 100%. A bind on him (the scorching bow's special) ends as he
 // burrows, and one that lands while he's burrowed doesn't hold him: the engine keeps a bound NPC in place, which left
 // him in the centre for the whole burrow (#145).
@@ -89,7 +96,7 @@ export class Burrow {
     this.doom = doom;
   }
   reset() {
-    this.active = null; // { at, burrowed, zoom, chargeFrom }
+    this.active = null; // { at, burrowed, zoom, chargeFrom, zoomsLeft, orbBeat }
   }
   get burrowed() {
     return this.active?.burrowed === true;
@@ -99,18 +106,15 @@ export class Burrow {
     const doom = this.doom;
     const boss = doom.boss(context.world);
     doom.phase = "burrow";
-    this.active = { at: context.tick, burrowed: false, zoom: null, chargeFrom: null };
+    // inferred: the orbs' beat is even odds (6 burrows of 12 each way).
+    const orbBeat = doom.rules.carSlams && doom.random() < 0.5 ? 1 : 0;
+    this.active = { at: context.tick, burrowed: false, zoom: null, chargeFrom: null, zoomsLeft: doom.rules.zooms, orbBeat };
     doom.animate(context, "shieldBreak", [{ spotAnimId: spotAnims.shieldBreak, target: buildActorVisualTarget(boss), height: 0, delayCycles: 0 }]);
     const tiles = this.fallingRockTiles(boss, context.world.getPlayer().position);
     emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [], graphics: tiles.map((tile) => graphic(spotAnims.fallingRock, tile, 20)) });
     doom.later(rocksStandAt, () => tiles.forEach((tile) => doom.rocks.place(tile)));
     doom.later(breakAt, (ctx) => this.burrow(ctx));
-    const eyes = eyeTicks(doom.rules.delve).slice(0, doom.rules.zooms);
-    for (const at of eyes) {
-      doom.later(at, (ctx) => this.eye(ctx));
-      if (doom.rules.carSlams) doom.later(at + slamAfterEye, (ctx) => this.slam(ctx));
-    }
-    doom.later(eyes[eyes.length - 1] + surfaceAfterEye, (ctx) => this.surface(ctx));
+    doom.later(firstEyeAt, (ctx) => this.eye(ctx));
   }
   fallingRockTiles(boss, playerTile) {
     const doom = this.doom;
@@ -144,7 +148,13 @@ export class Burrow {
     if (!active?.burrowed) return;
     const zoom = active.zoom;
     if (zoom && context.tick === zoom.arrivedAt) this.pushOut(boss, context);
-    if (zoom?.orbs.includes(context.tick)) this.throwOrb(boss, context, zoom.orbs.indexOf(context.tick) > 0);
+    if (zoom && context.tick >= zoom.setsOff && !zoom.stopped) {
+      const stops = zoom.stopsAt !== null && context.tick >= zoom.stopsAt;
+      const throws = this.doom.rules.carSlams && (context.tick - active.at) % 2 === active.orbBeat;
+      if (throws) this.throwOrb(boss, context, stops);
+      else if (stops && this.doom.rules.carSlams) this.playAttack(boss, context);
+      if (stops) this.stop(zoom);
+    }
     if (context.tick >= active.chargeFrom + chargeTicks) {
       active.chargeFrom = context.tick;
       this.doom.fireBeam(boss, context);
@@ -162,8 +172,18 @@ export class Burrow {
     emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [], graphics: [graphic(spotAnims.eye, to), graphic(spotAnims.eyeLinger, to, 60)] });
     const setsOff = context.tick + zoomDelay;
     const moves = key(to) !== key(from);
-    const orbs = doom.rules.carSlams ? [...(moves ? [setsOff] : []), ...(doom.random() < 0.5 ? [setsOff + 2] : [])] : [];
-    this.active.zoom = { to: cornerOf(to), setsOff, arrivedAt: moves ? null : setsOff, trampled: false, orbs };
+    const arrivedAt = moves ? null : setsOff;
+    this.active.zoom = { to: cornerOf(to), setsOff, arrivedAt, stopsAt: arrivedAt, stopped: false, trampled: false };
+  }
+  // He has stopped: the slam, and the next eye or his surfacing.
+  stop(zoom) {
+    const doom = this.doom;
+    const depth = doom.rules.carSlams ? "deep" : "shallow";
+    zoom.stopped = true;
+    this.active.zoomsLeft--;
+    if (doom.rules.carSlams) doom.later(slamAfterStop, (ctx) => this.slam(ctx));
+    if (this.active.zoomsLeft > 0) doom.later(eyeAfterStop[depth], (ctx) => this.eye(ctx));
+    else doom.later(surfaceAfterStop[depth], (ctx) => this.surface(ctx));
   }
   destination(centre, playerTile) {
     const dx = playerTile[0] - centre[0];
@@ -194,7 +214,10 @@ export class Burrow {
       at = [at[0] + Math.sign(zoom.to[0] - at[0]), at[1] + Math.sign(zoom.to[1] - at[1])];
       path.push(at);
     }
-    if (key(at) === key(zoom.to)) zoom.arrivedAt = context.tick;
+    if (key(at) === key(zoom.to)) {
+      zoom.arrivedAt = context.tick;
+      zoom.stopsAt = context.tick + 1;
+    }
     const player = context.world.getPlayer();
     const crumbled = [];
     for (const corner of path) {
@@ -221,6 +244,9 @@ export class Burrow {
     aside.sort((a, b) => chebyshev(a, player.position) - chebyshev(b, player.position));
     if (aside.length) context.teleportPlayer(aside[0]);
   }
+  playAttack(boss, context, projectiles = []) {
+    this.doom.animate(context, "burrowAttack", [{ spotAnimId: spotAnims.burrowAttack, target: buildActorVisualTarget(boss), height: 0, delayCycles: 120 }], projectiles);
+  }
   throwOrb(boss, context, attacking) {
     const doom = this.doom;
     const player = context.world.getPlayer();
@@ -235,7 +261,7 @@ export class Burrow {
       startDelayCycles: 0, endDelayCycles: end, slope: 30, startOffset: 0, startHeight: 200, endHeight: 100,
     });
     const projectiles = [flight(spotAnims.orb[style]), flight(spotAnims.burrowOrbTrail[style])];
-    if (attacking) doom.animate(context, "burrowAttack", [{ spotAnimId: spotAnims.burrowAttack, target: buildActorVisualTarget(boss), height: 0, delayCycles: 120 }], projectiles);
+    if (attacking) this.playAttack(boss, context, projectiles);
     else emitInfernoVisual(context.tickEvents, { animations: [], projectiles, graphics: [] });
   }
   // The car slam (delve 6+). A rock under his centre takes it alone
