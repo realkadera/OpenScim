@@ -33,10 +33,6 @@ import { RecordingError, healHitsplatType } from "../../engine/gameRecording.js"
 // OBS 9 public fights (outside.wiki, 12/05/2026): she is up 3 ticks after waking from sleep (6 of 6) but 5 after waking
 // again from her remains in a trip (3 of 3); her first swing the tick after, either way.
 const awakeFromRemainsTicks = 5;
-// OBS 9 public fights: after an enraged blast her next turn (a special) comes 3 ticks after the ball's last landing, 2
-// after the blast is over (7 of 7, each bounced three times: her swings' beat too); the simulator has it a tick later
-// (encounter.js, nextTurnAfterSpecialTicks). A run that takes over after one has ended takes the game's.
-const enragedBlastNextTicks = 2;
 
 const isAngel = (who, rules) => who?.k === "npc" && rules.ids.forms.includes(who.id);
 const magicOn = (prayers) => (prayers ?? []).includes("PROTECT_FROM_MAGIC");
@@ -203,7 +199,7 @@ export function readMadAngelTakeover(observation, { toLocal, recording }, rules)
   const endSpecial = (t) => {
     const name = special.name;
     special = null;
-    if (name !== "blast" || enraged) nextAt = Math.max(nextAt, t + (name === "blast" ? enragedBlastNextTicks : rules.nextTurnAfterSpecialTicks[name]));
+    if (name !== "blast" || enraged) nextAt = Math.max(nextAt, t + rules.nextTurnAfterSpecialTicks[name]);
   };
   for (let t = fight.fightStart; t <= at; t++) {
     // Her turn (the NPCs' step of the tick): a special over, then what she does.
@@ -259,9 +255,8 @@ export function readMadAngelTakeover(observation, { toLocal, recording }, rules)
   if (special?.name === "blast" && !special.ball && special.endsAt === Infinity) notes.push("ball-not-seen");
 
   // What the player has earned and not yet spent: a maximum hit for a perfect prayer against a strike, a sure hit for a
-  // cleave dodged to her side. Spent by his next attack on her: for the strike, one begun on its own tick too (OBS 9
-  // public fights: 8 of 8 attacks begun on a perfectly prayed strike's tick hit their maximum, or the kill; the
-  // simulator judges the strike after the player's attack, so gives it to the attack after).
+  // cleave dodged to her side. Spent by his next attack on her: for the strike, one begun on its own tick too
+  // (encounter.js, consumePlayerGuaranteedMaxHit).
   const attackedSince = (t) => fight.meAttacks.some((tick) => tick > t && tick <= at && fight.ticks.get(tick)?.target?.i === fight.index);
   let maxHitEarned = false;
   let sideDodged = false;

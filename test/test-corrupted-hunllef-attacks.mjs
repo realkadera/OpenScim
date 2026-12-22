@@ -79,14 +79,18 @@ test("Hunllef opens ranged and switches two ticks after four counted attacks", a
     [[24, "switchMagic"], [44, "switchRange"]], "OBS: two ticks after the fourth");
 });
 
-test("tornadoes come every 10 to 14 attacks and never as the fourth of a style", async () => {
+test("tornadoes come 9 to 15 attacks apart, the first with the 6th to the 11th, and never as the fourth of a style", async () => {
   const attacks = (await launchesOf(practice(5, 900))).filter(([, clip]) => clip === "attack" || clip === "tornado");
   const summons = attacks.flatMap(([, clip], index) => clip === "tornado" ? [index] : []);
   assert.ok(summons.length > 10);
   assert.ok(summons.every(index => index % 4 !== 3), "not the fourth");
-  const gaps = summons.map((index, i) => index - (i ? summons[i - 1] : -1));
-  assert.ok(gaps.every(gap => gap >= 10 && gap <= 15), `gaps ${gaps}`);
+  const gaps = summons.slice(1).map((index, i) => index - summons[i]);
+  assert.ok(gaps.every(gap => gap >= 9 && gap <= 15), `gaps ${gaps}`);
   assert.ok(new Set(gaps).size >= 3, "the gap varies");
+  const firsts = new Set();
+  for (let seed = 1; seed <= 12; seed++)
+    firsts.add((await launchesOf(practice(seed, 60))).filter(([, clip]) => clip === "attack" || clip === "tornado").findIndex(([, clip]) => clip === "tornado"));
+  assert.ok([...firsts].every(index => [5, 6, 8, 9, 10].includes(index)) && firsts.size >= 3, `first summons ${[...firsts]}`);
 });
 
 test("the projectile lands, and hits, by the distance from Hunllef's footprint", async () => {
@@ -161,25 +165,43 @@ test("an active tornado set blocks another summon", async () => {
   assert.ok(during.every(([, clip]) => clip === "attack"));
 });
 
-test("the prayer disable is any Magic attack's, sometimes twice in a cycle", async () => {
-  const launches = await launchesOf(practice(1, 300));
-  const magic = launches.filter(([, clip, spot]) => clip === "attack" && (spot === 1708 || spot === 1714));
-  const disables = magic.filter(([, , spot]) => spot === 1714);
-  assert.ok(launches.every(([, , spot, style]) => spot !== 1714 || style === "magic"));
-  // OBS: 23 of 103 Magic attacks.
-  assert.ok(disables.length / magic.length > 0.1 && disables.length / magic.length < 0.4, `${disables.length} of ${magic.length}`);
-  const perCycle = new Map();
-  for (const [tick] of disables) {
-    const cycle = launches.filter(([at, clip]) => at < tick && clip === "switchMagic").length;
-    perCycle.set(cycle, (perCycle.get(cycle) ?? 0) + 1);
+test("one Magic attack of each four disables the prayers, any of them, but for a round in ten or a summon in its place", async () => {
+  const rounds = [];
+  for (let seed = 1; seed <= 6; seed++) {
+    const attacks = (await launchesOf(practice(seed, 330))).filter(([, clip]) => clip === "attack" || clip === "tornado");
+    assert.ok(attacks.every(([, , spot], index) => spot !== 1714 || index % 8 >= 4), "Magic's alone");
+    for (let from = 4; from + 4 <= attacks.length; from += 8) rounds.push(attacks.slice(from, from + 4));
   }
-  assert.ok([...perCycle.values()].some(count => count > 1));
+  const disables = rounds.map(round => round.filter(([, , spot]) => spot === 1714).length);
+  assert.ok(disables.every(count => count <= 1), "never two");
+  // OBS: 74 of 83 rounds without a summon.
+  const whole = disables.filter((_, index) => rounds[index].every(([, clip]) => clip === "attack"));
+  assert.ok(whole.length >= 25);
+  const share = whole.filter(Boolean).length / whole.length;
+  assert.ok(share >= 0.75 && share < 1, `${share} of the rounds without a summon`);
+  assert.deepEqual([...new Set(rounds.flatMap(round => round.flatMap(([, , spot], slot) => spot === 1714 ? [slot] : [])))].sort(), [0, 1, 2, 3]);
+});
+
+test("a mixed set of the corrupted armour counts as its lowest piece", async () => {
+  const worn = { "tier 2": [23841, 23844, 23847, 10], "tier 3": [23842, 23845, 23848, 8], "a tier 3 body": [23841, 23845, 23847, 10], "no helm": [undefined, 23845, 23848, 16] };
+  for (const [name, [head, body, legs, best]] of Object.entries(worn)) {
+    const hits = [];
+    await runScenario({ ...practice(3, 900), equipment: { weapon: 23855, ...(head ? { head } : {}), body, legs },
+      script(tick, api) {
+        const want = api.engine.encounter.attackStyle === "range" ? "ProtectRange" : "ProtectMagic";
+        if (api.player().activePrayer !== want) api.act({ type: "protectionPrayer", prayer: want });
+      } }, { onTick(tick, engine) {
+      hits.push(...engine.getLastTickEvents().filter(event => event.type === "hit_applied" && event.targetId === "player" &&
+        event.prayedCorrectly).map(event => event.damage));
+    } });
+    assert.equal(Math.max(...hits), best, name);
+  }
 });
 
 test("the special Magic projectile disables all active prayers on impact", async () => {
   let launchedAt;
   let disabled = false;
-  const scenario = { ...practice(2, 40), script(tick, api) {
+  const scenario = { ...practice(3, 40), script(tick, api) {
     if (tick === 1) {
       api.act({ type: "protectionPrayer", prayer: "ProtectMagic" });
       api.act({ type: "offensivePrayer", prayer: "Piety" });

@@ -194,20 +194,20 @@ export const scenarios = [
   },
   {
     // The player stands, attacks her while her shield is up and prays nothing; his hit breaks it on the tick she
-    // lands at her surge's lane (131 her leave, 133 the landing), which nulls the surge (Don Danz's recording).
+    // lands at her surge's lane (107 her leave, 109 the landing), which nulls the surge (Don Danz's recording).
     name: "phosanis-nightmare/surge-nulled",
     kind: KIND,
-    seed: 718,
+    seed: 3049,
     ticks: 160,
     mechanics: health,
     ...gear,
     script: hitShield,
   },
   {
-    // The same, his hit breaking her shield on the tick she crosses (131 her leave, 137 the crossing): she crosses.
+    // The same, his hit breaking her shield on the tick she crosses (101 her leave, 107 the crossing): she crosses.
     name: "phosanis-nightmare/surge-crosses",
     kind: KIND,
-    seed: 296,
+    seed: 140,
     ticks: 160,
     mechanics: health,
     ...gear,

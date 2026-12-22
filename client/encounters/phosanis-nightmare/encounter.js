@@ -93,9 +93,17 @@ const flight = { leaves: 90, base: { magic: 30, range: 20 }, startHeight: 86, en
 const rootAfter = { magic: 5, range: 5, melee: 4, claws: 9, husks: 5, parasite: 5, curse: 5, spores: 5 };
 // OBS (Outside): asleep she faces south (orientation 0) and targets nobody, until she takes her first form.
 const asleepFacing = 0;
-// tsps: one to five standard attacks between specials, a third of them (35%) her claws.
-const specialGap = [1, 5];
-const clawShare = 0.35;
+// When her form's specials come, and her claws. OBS (Outside, three kills of 11/25 to 12/2026, 9 phases, 33 of her
+// form's specials; tsps has one to five attacks between any two specials, a third of them claws, which gives neither):
+// - the first after 2 to 5 attacks (2, 3, 3, 1 times), her claws never before it
+// - after her spores or her flowers, long as they are, the next after none, one or two (3, 5, 1 times), no claws between
+// - after any other, 3 to 7 turns of hers come between (1, 2, 7, 4, 1 times), and one of them is her claws 11 times of 15,
+//   never two; inferred: drawn in that shape, her claws evenly on any of those turns
+const firstSpecialAfter = [2, 5];
+const afterLongSpecial = [0, 1];
+const turnsBetween = { fewest: 3, dice: 2, most: 2 };
+const clawShare = 0.75;
+const longSpecials = ["spores", "flowers"];
 // tsps (70+ phases): each form's three, in this order from a random start.
 const formSpecials = {
   9416: ["parasite", "flowers", "surge"],
@@ -441,16 +449,31 @@ class PhosanisNightmareEncounter {
   startSpecials() {
     const order = formSpecials[this.form()];
     this.specialOrder = { list: order, next: Math.floor(this.random() * order.length) };
-    this.untilSpecial = this.randomInt(...specialGap);
+    this.untilSpecial = this.randomInt(...firstSpecialAfter) + 1;
+    this.untilClaws = null;
   }
-  // tsps: a special when its count runs out, unless her husks hold the player or her flowers or surge are on.
+  // Her form's next special as its count of her turns runs out, or her claws as theirs does; tsps: neither while her husks
+  // hold the player or her flowers or surge are on.
   nextSpecial() {
-    if (--this.untilSpecial > 0 || this.minions.frozen || this.specials.blocking()) return null;
-    this.untilSpecial = this.randomInt(...specialGap) + 1;
-    if (this.random() < clawShare) return "claws";
-    const { list, next } = this.specialOrder;
-    this.specialOrder.next = (next + 1) % list.length;
-    return list[next];
+    this.untilSpecial--;
+    if (this.untilClaws !== null) this.untilClaws--;
+    if (this.minions.frozen || this.specials.blocking()) return null;
+    if (this.untilSpecial <= 0) {
+      const { list, next } = this.specialOrder;
+      this.specialOrder.next = (next + 1) % list.length;
+      this.countToNext(list[next]);
+      return list[next];
+    }
+    if (this.untilClaws === null || this.untilClaws > 0) return null;
+    this.untilClaws = null;
+    return "claws";
+  }
+  countToNext(special) {
+    const long = longSpecials.includes(special);
+    let turns = long ? this.randomInt(...afterLongSpecial) : turnsBetween.fewest;
+    if (!long) for (let n = 0; n < turnsBetween.dice; n++) turns += this.randomInt(0, turnsBetween.most);
+    this.untilSpecial = turns + 1;
+    this.untilClaws = !long && this.random() < clawShare ? this.randomInt(1, turns) : null;
   }
   startSpecial(name, context) {
     switch (name) {
@@ -746,6 +769,7 @@ class PhosanisNightmareEncounter {
         shield: this.shield,
         nextAttackAt: this.nextAttackAt,
         untilSpecial: this.untilSpecial,
+        untilClaws: this.untilClaws,
         nextSpecial: this.specialOrder.list[this.specialOrder.next],
         away: this.away,
         // Her melee coming, and the protection that stops it now.

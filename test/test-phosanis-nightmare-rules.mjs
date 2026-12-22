@@ -242,7 +242,7 @@ for (const name of ["kill", "kill-other-forms"]) {
   // at the lane's start, goes for him from the next tick, and attacks 9 ticks after her leave.
   const ticks = await ticksOf("surge-nulled");
   const leave = clipTicks(ticks, "leave").find((tick) => ticks[tick].state.surge);
-  assert.equal(leave, 131);
+  assert.equal(leave, 107);
   const fails = messageTicks(ticks, "As the Nightmare's shield fails")[0];
   assert.equal(fails, leave + 2);
   assert.ok(ticks[leave + 1].onBoss.length + ticks[leave + 2].onBoss.length > 0, "hit while she leaves");

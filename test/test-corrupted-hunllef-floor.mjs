@@ -17,7 +17,7 @@ function fixture(hp = 1000) {
   encounter.reset({ encounterSeed: 71 });
   const boss = encounter.createNpcs()[0];
   boss.vitals.hp = hp;
-  const player = { id: "player", alive: true, size: 1, position: [50, 50] };
+  const player = { id: "player", alive: true, size: 1, position: [50, 50], equipment: {} };
   const context = (tick) => ({ tick, world: { getNpc: () => boss, getPlayer: () => player,
     occupancy: { isBlocked: (x, y) => x === player.position[0] && y === player.position[1] } },
     tickEvents: { emit() {} }, playerPos: [...player.position] });
@@ -41,7 +41,7 @@ test("floor warns, burns, then gives way to the next pattern on the recorded clo
   for (let tick = 20; tick <= 33; tick++) {
     const hits = encounter.resolveHazards(context(tick));
     assert.equal(hits.length, 1, `a hit at ${tick}`);
-    assert.deepEqual(hits[0].baseDamage, [10, 20]);
+    assert.deepEqual(hits[0].baseDamage, [15, 30], "as a tornado, by the armour: none");
   }
   const second = encounter.lastPattern;
   assert.deepEqual([second.startTick, second.damageAt], [33, 40], "OBS: the next starts as the burn clears");
