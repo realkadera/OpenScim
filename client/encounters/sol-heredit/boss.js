@@ -150,6 +150,8 @@ function canSolLaunchAttackFrom(boss, context, bossTile) {
     isInSolMeleeRange(bossTile, target.position)
   );
 }
+// How long he stands still from an attack on; a triple holds him for the tick it begins on.
+var immobileTicksOfAttack = { spear: 6, shield: 4, grapple: 5, tripleShort: 1, tripleLong: 1 };
 function startGrapple(grapple, startTick, random) {
   const grappleTarget = {
     ...grappleTargets[Math.floor(random() * grappleTargets.length)],
@@ -196,11 +198,11 @@ function tryLaunchSolAttack(boss, context, launchOptions) {
   let taunt = null;
   switch (launch.kind) {
     case "regular":
-      immobileTicks = launch.style === "spear" ? 6 : 4;
+      immobileTicks = immobileTicksOfAttack[launch.style];
       clipId = launch.style;
       break;
     case "grapple":
-      immobileTicks = 5;
+      immobileTicks = immobileTicksOfAttack.grapple;
       taunt = startGrapple(boss.state.grapple, context.tick, launchOptions.random).taunt;
       // From this tick a grapple may be chosen again (`grappleAvailable`). The
       // next attack is 7 ticks away, so it always may.
@@ -246,4 +248,4 @@ function isInSolMeleeRange(bossTile, targetTile) {
     (yWithinFootprint && (targetTile[0] === bossTile[0] - 1 || targetTile[0] === bossTile[0] + 5))
   );
 }
-export { solNpcDefinition, canSolLaunchAttackFrom, tryLaunchSolAttack };
+export { solNpcDefinition, canSolLaunchAttackFrom, tryLaunchSolAttack, immobileTicksOfAttack };

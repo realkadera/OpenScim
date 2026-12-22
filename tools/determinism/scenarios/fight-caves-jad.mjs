@@ -44,8 +44,8 @@ export const scenarios = [
   },
   {
     // The healers tagged off him: from the south-west spawn, once they come, the player shoots each healer once
-    // (they turn on the player and stop healing Jad), then goes back to Jad. A tagged healer that has been out of
-    // the player's reach for 4 ticks walks back to Jad.
+    // (they turn on the player and stop healing Jad), then goes back to Jad. A tagged healer walks back to
+    // Jad only once the player has left it more than 4 tiles behind.
     name: "fight-caves-jad/tag-healers",
     kind: KIND,
     seed: 7,

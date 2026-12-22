@@ -51,7 +51,7 @@ const orbImpactDelayTicks = 1;
 // the heights and the start offset go with an orb's place in the order, and
 // not with its style, is inferred.
 const orbFlight = { startDelayCycles: 0, endDelayCycles: 30, slope: 127, endHeight: 50 };
-const orbHeights = [300, 400, 500];
+export const orbHeights = [300, 400, 500];
 const orbStartOffsets = [50, 0, 0];
 // OBS, once: the melee orb that hurt drew its impact on the player, 100
 // high, as its hitsplat came; an orb that was prayed against drew none. That
@@ -63,11 +63,11 @@ const orbImpactGraphicHeight = 100;
 const copyRange = 15;
 // WIKI and SIM: when a manticore throws, another that was ready is held back
 // by 5 ticks.
-const heldBackTicks = 5;
+export const heldBackTicks = 5;
 // OBS and SIM: the charge animation starts when 6 ticks of the charge are
 // left, and the three orbs appear over the manticore when 5, 4 and 3 are
 // left; it holds each until that orb leaves.
-const chargeClipTicksLeft = 6;
+export const chargeClipTicksLeft = 6;
 const firstOrbShownTicksLeft = 5;
 // OBS: the game sends a held orb anew every tick. The scene plays a graphic
 // out instead, 60 client cycles for an orb (CACHE): so an orb is drawn every
@@ -84,8 +84,12 @@ function chooseOrbOrder(actor, context, config) {
   if (other) {
     return [...manticoreNpcDefinition.getState(other).orbOrder];
   }
-  const orders = (config.modifiers().mantimayhem ?? 0) >= 3 ? anyOrbOrders : orbOrders;
-  return [...orders[Math.floor(context.random() * orders.length)]];
+  return drawOrbOrder(config.modifiers().mantimayhem ?? 0, context.random);
+}
+/** An order of the three orbs, drawn with `random` among those the level of Mantimayhem has. */
+export function drawOrbOrder(mantimayhem, random) {
+  const orders = mantimayhem >= 3 ? anyOrbOrders : orbOrders;
+  return [...orders[Math.floor(random() * orders.length)]];
 }
 
 const heldOrbGraphic = (actor, orbIndex) => ({
@@ -94,6 +98,9 @@ const heldOrbGraphic = (actor, orbIndex) => ({
   height: orbHeights[orbIndex],
   delayCycles: 0,
 });
+
+// What an attack of a `kind` that was not prayed against brings besides its damage: venom, an orb's with Mantimayhem II.
+export const getOrbVenom = (kind, { mantimayhem = 0 }) => (kind === "manticore" && mantimayhem >= 2 ? { applyPoison: venomFromPoisonVarp } : {});
 
 // One orb leaves the manticore: an attack of its own, rolled now, or two of
 // them with Mantimayhem. `graphics` is what else there is to draw on this
@@ -108,7 +115,7 @@ function throwOrb(actor, player, orbIndex, context, config, graphics = []) {
     ...rollWaveMonsterAttack(actor, player, { ...plan, impactDelayTicks: orbImpactDelayTicks, sourceDeathPolicy: "persist" }, context, config),
     // The engine announces an attack once: the second hit continues the first.
     ...(hitIndex === 0 ? {} : { isContinuation: true }),
-    ...(mantimayhem >= 2 && !isPrayedAgainst ? { applyPoison: venomFromPoisonVarp } : {}),
+    ...(isPrayedAgainst ? {} : getOrbVenom("manticore", config.modifiers())),
   }));
   const projectiles = [
     {
