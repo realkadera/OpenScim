@@ -12897,6 +12897,7 @@ var MechanicsSettings = ({
       type: type,
       groupLabel: groupLabel,
       choices: allChoices,
+      presets,
       wrap: wrap,
       dependsOn: dependsOn,
       info: info,
@@ -12950,7 +12951,7 @@ var MechanicsSettings = ({
         : colorSetting;
     }
     if (choices && choices.length > 0) {
-      return (0, wn.jsx)(
+      const row = (0, wn.jsx)(
         MechanicsChoiceRow,
         {
           label: label,
@@ -12976,6 +12977,29 @@ var MechanicsSettings = ({
         },
         fe,
       );
+      if (!presets) return row;
+      // One-shot presets edit the underlying fields. Derive selection so
+      // manual edits, imported setups and replays need no extra saved key.
+      const match = presets.choices.find(({ settings }) =>
+        Object.entries(settings).every(([key, value]) => config[key] === value),
+      );
+      return (0, wn.jsxs)(pn.Fragment, {
+        children: [
+          (0, wn.jsx)(MechanicsChoiceRow, {
+            label: presets.label,
+            info: presets.info,
+            choices: presets.choices,
+            value: match?.value,
+            disabled: fv,
+            hideReset: true,
+            onSelect: (value) => onConfigChange({
+              ...config,
+              ...presets.choices.find((choice) => choice.value === value).settings,
+            }),
+          }),
+          row,
+        ],
+      }, fe);
     } else {
       return (0, wn.jsxs)(
         pn.Fragment,

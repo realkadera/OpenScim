@@ -133,6 +133,9 @@ export const curatedNpcCatalog = [
 // catalog does not hold: a new encounter gives its monsters entries in its
 // own sandbox.js, or reasons here.
 export const sandboxCatalogExclusions = {
+  // CACHE Wardens forms depend on energy, shield and core state in the tomb.
+  ...Object.fromEntries([11746,11747,11751,11752,11753,11754,11755,11756,11757,11758,11761,11762,11763,11764,11770,11771,11772,11774,11775,11776,11777]
+    .map(id => [id, "The Wardens' paired bodies, siphons and phantoms belong to the tomb's phase sequence"])),
   14180: "the Judge of Yama stands still at the end of his stones, sends fire down their lanes and prays against two styles by the last hit: he is fought in Yama's whole fight",
   9035: "the Corrupted Hunllef praying against melee: a form of the catalog's Hunllef (corrupted_hunllef), which turns into it as it switches its prayer",
   9037: "the Corrupted Hunllef praying against magic: as above",
