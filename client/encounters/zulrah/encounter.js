@@ -68,16 +68,24 @@ export const zulrahSpotIds = {
 const zulrahSize = 5;
 const attackSpeedTicks = 3; // WIKI: Zulrah attacks every 3 ticks (1.8s) during ranged/magic/jad phases.
 const cloudCadenceTicks = 3; // WIKI/OBS: Toxic cloud volleys & snakeling spawns occur every 3 ticks.
-const cloudTravelTicks = 3; // WIKI/OBS: Toxic clouds land 3 ticks after Zulrah spits them.
+// The ticks below marked (13) are OBS of 13 kills in 10 recordings, outside.wiki, December 2026.
+const cloudTravelTicks = [3, 4]; // OBS (13): the first cloud of a volley lands 3 ticks after its spit, the second 4.
+const eggTravelTicks = 4; // OBS (13): an egg hatches 4 ticks after its spit.
+const spitToOtherTicks = 4; // OBS (13), 35 of 35: a spit (venom or an egg) to a shot, a slam or its dive.
 const submergeDurationTicks = animationTicks("submerge"); // CACHE: full dive sequence.
 const submergedDurationTicks = 1; // inferred: keep the model hidden between dive and surface.
-const emergeDurationTicks = 4; // WIKI: Zulrah surfaces (~4 ticks) before its first action.
-const openerDelayTicks = 5; // OBS: Zulrah allows 5 ticks grace period after rising before taking its first action, unless attacked early.
+const emergeDurationTicks = 3; // OBS (13), 46 of 49: its first action 3 ticks after it surfaces.
+// OBS (13), 8 of 8: its first spit 11 ticks after it rises, attacked before it (7 of them, hit 6 to 10 ticks after) or not.
+const openerDelayTicks = 11;
 const toxicCloudDurationTicks = 30; // OBS (phas3r & boulder-bros recordings): clouds persist for 30 ticks (18.0s).
+const snakelingFirstAttackTicks = 3; // OBS (13): no sooner than 3 ticks after it hatches.
 const snakelingLifetimeTicks = 67; // WIKI: snakelings linger for more than 40 seconds (~67 ticks).
 const venomVarpSeverity = 1000000; // Engine VENOM_VARP_THRESHOLD.
 const ticksFromDefeatToVictory = 4;
 const meleeWindupTicks = 5; // OBS: 5-tick windup between focus sequence and damage.
+// OBS (13): a slam to the next, by its sequence (9 of 9); to its dive or a spit, a tick more (8 of 8).
+const slamTicks = { meleeFocus: 8, meleeAttack: 7 };
+const slamToOtherTicks = 1;
 const meleeStunTicks = 5; // inferred: WIKI Strategies says "several seconds"; 3 seconds pending recorded timing.
 
 export const zulrahRotationKey = "zulrahRotation";
@@ -134,21 +142,14 @@ function faceTile(actor, targetTile) {
 
 // The actions of a phase, in the order it takes them (`clouds` and `snakelings` as the mechanics have them on).
 export function zulrahPhaseActions(phase, { clouds: cloudsOn = true, snakelings: snakelingsOn = true } = {}) {
-  if (phase.interleaved) {
-    const actions = [];
-    const volleys = cloudsOn && phase.cloudVolleys ? [...phase.cloudVolleys] : [];
-    const snakelings = snakelingsOn && phase.snakelings ? [...phase.snakelings] : [];
-    const maxLen = Math.max(volleys.length, snakelings.length);
-    for (let i = 0; i < maxLen; i += 1) {
-      if (i < volleys.length) actions.push({ kind: "venom", volley: volleys[i] });
-      if (i < snakelings.length) actions.push({ kind: "snakeling", spec: snakelings[i] });
-    }
-    const attackCount = phase.attacks ?? 0;
-    const attackKind = phase.pattern === "melee" ? "melee" : "attack";
-    for (let i = 0; i < attackCount; i += 1) {
-      actions.push({ kind: attackKind });
-    }
-    return actions;
+  if (phase.order) {
+    const volleys = [...(phase.cloudVolleys ?? [])];
+    const snakelings = [...(phase.snakelings ?? [])];
+    return [...phase.order].flatMap((letter) => {
+      if (letter === "v") return cloudsOn ? [{ kind: "venom", volley: volleys.shift() }] : [];
+      if (letter === "e") return snakelingsOn ? [{ kind: "snakeling", spec: snakelings.shift() }] : [];
+      return [{ kind: phase.pattern === "melee" ? "melee" : "attack" }];
+    });
   }
   const actions = [];
   const attackCount = phase.attacks ?? 0;
@@ -311,9 +312,6 @@ class ZulrahEncounter {
     this.lastCloudDamageTick = -10;
     this.currentTick = 0;
     this.stunnedUntilTick = 0;
-    this.isInitialOpener = true;
-    this.openerEarlyTriggered = false;
-    this.openerDelayEndTick = emergeDurationTicks + openerDelayTicks;
     if (this.takeover) this.restore(this.takeover);
   }
 
@@ -346,8 +344,6 @@ class ZulrahEncounter {
     }));
     this.snakelingCounter = takeover.snakelings.length;
     this.spawnedSnakelingIds = takeover.snakelings.map((_, n) => `snakeling_${n + 1}`);
-    this.isInitialOpener = false;
-    this.openerEarlyTriggered = false;
     this.carriedShots = takeover.shots.map((shot) => ({ ...shot }));
   }
 
@@ -416,19 +412,6 @@ class ZulrahEncounter {
     return this.definitions.move(npc, { ...context, random: this.random });
   }
 
-  triggerOpenerEarly() {
-    if (this.isInitialOpener) {
-      this.isInitialOpener = false;
-      this.openerEarlyTriggered = true;
-    }
-  }
-
-  onPlayerAttackStarted(attack) {
-    if (attack?.targetId === zulrahActorId || attack?.target?.id === zulrahActorId) {
-      this.triggerOpenerEarly();
-    }
-  }
-
   configureRunStart(mechanics) {
     this.random = createSeededRandom(this.seed);
     const choice = mechanics?.[zulrahRotationKey] ?? "random";
@@ -454,9 +437,6 @@ class ZulrahEncounter {
     this.spawnedSnakelingIds = [];
     this.lastCloudDamageTick = -10;
     this.stunnedUntilTick = 0;
-    this.isInitialOpener = true;
-    this.openerEarlyTriggered = false;
-    this.openerDelayEndTick = emergeDurationTicks + openerDelayTicks;
     if (this.takeover) this.restore(this.takeover);
   }
 
@@ -525,7 +505,7 @@ class ZulrahEncounter {
             attackSpeed: attackSpeedTicks,
             attackRange: 25, // inferred: Zulrah can target the player across the full shrine arena
             attackStyle: "range",
-            nextActionTick: emergeDurationTicks + openerDelayTicks,
+            nextActionTick: openerDelayTicks,
             targetId: "player",
             lastAttackTick: null,
             animations: { attack: null, death: null },
@@ -570,6 +550,14 @@ class ZulrahEncounter {
     });
   }
 
+  // A spit to its next action: another spit comes sooner, but in a phase of spits alone, from clouds to eggs or back
+  // (OBS (13), 3 of 3; 3 ticks in the phases that attack too, 7 of 7).
+  spitCadence(kind) {
+    const next = this.phaseActions[0]?.kind;
+    if (next !== "venom" && next !== "snakeling") return spitToOtherTicks;
+    return next !== kind && !this.getCurrentPhase().attacks ? spitToOtherTicks : cloudCadenceTicks;
+  }
+
   finishShot(actor, context, cadence) {
     this.phaseState = "attacking";
     this.stateUntilTick = context.tick + animationTicks("shoot");
@@ -602,7 +590,6 @@ class ZulrahEncounter {
     this.phaseActions = this.buildPhaseActions(phase);
     this.pendingMeleeTarget = null;
     this.meleeWindupEndTick = null;
-    this.isInitialOpener = false;
 
     if (immediate) {
       this.phaseState = "active";
@@ -700,23 +687,6 @@ class ZulrahEncounter {
       if (actor.untargetable) return idle;
       this.phaseState = "recovering";
       if (!this.phaseActions.length) this.phaseActions = this.buildPhaseActions(this.getCurrentPhase());
-      if (this.isInitialOpener && !this.openerEarlyTriggered) {
-        actor.combat.nextActionTick = this.openerDelayEndTick;
-      }
-    }
-
-    if (this.openerEarlyTriggered) {
-      this.openerEarlyTriggered = false;
-      this.isInitialOpener = false;
-      actor.combat.nextActionTick = Math.min(actor.combat.nextActionTick, context.tick);
-    } else if (this.isInitialOpener) {
-      const playerAttacking = player.attackTarget === zulrahActorId || (player.combat?.targetId === zulrahActorId && (player.combat?.lastAttackTick === context.tick || player.isAttacking));
-      if (playerAttacking) {
-        this.isInitialOpener = false;
-        actor.combat.nextActionTick = Math.min(actor.combat.nextActionTick, context.tick);
-      } else if (context.tick >= this.openerDelayEndTick) {
-        this.isInitialOpener = false;
-      }
     }
 
     const phase = this.getCurrentPhase();
@@ -751,11 +721,14 @@ class ZulrahEncounter {
           graphics: [{ spotAnimId: zulrahSpotIds.stunned, target: buildActorVisualTarget(player), height: 100, delayCycles: 0 }],
         });
       }
-      // Allow 2 ticks for the slam recovery before diving or winding up the next slam; after a slam a run took over
-      // under way, the game's tick (takeover.js: its slam's nextAt; set by restore alone, so that a run not taken over
+      // Its recovery (slamTicks), then the next slam, a spit or its dive; after a slam a run took over under way, the
+      // game's tick (takeover.js: its slam's nextAt; set by restore alone, so that a run not taken over
       // keeps the state it had).
       if (this.carriedSlamNextAt > context.tick) actor.combat.nextActionTick = this.carriedSlamNextAt;
-      else scheduleNextActionTick(actor.combat, context.tick, this.phaseActions.length ? 3 : 2);
+      else {
+        const recovery = slamTicks[this.bossAnimation.clipId] - meleeWindupTicks;
+        scheduleNextActionTick(actor.combat, context.tick, recovery + (this.phaseActions[0]?.kind === "melee" ? 0 : slamToOtherTicks));
+      }
       if (this.carriedSlamNextAt != null) this.carriedSlamNextAt = null;
       this.stateUntilTick = actor.combat.nextActionTick;
       return { environmentalDamages };
@@ -782,7 +755,9 @@ class ZulrahEncounter {
       this.meleeWindupEndTick = context.tick + meleeWindupTicks; // OBS: 5-tick windup between focus animation and slam damage
       this.phaseState = "attacking";
       faceTile(actor, this.pendingMeleeTarget);
-      this.playBossAnimation(this.phaseAttackCount % 2 === 0 ? "meleeFocus" : "meleeAttack", context);
+      // OBS (13): a phase's first slam is always the same (10 of 10), its second either (4 and 5 of 9).
+      const first = phase.firstSlam ?? "meleeAttack"; // inferred for the phases not recorded
+      this.playBossAnimation(this.phaseAttackCount === 0 ? first : this.random() < 0.5 ? "meleeFocus" : "meleeAttack", context);
       return idle;
     }
 
@@ -792,25 +767,25 @@ class ZulrahEncounter {
       const avgY = action.volley.reduce((acc, [, vy]) => acc + vy, 0) / action.volley.length;
       faceTile(actor, [avgX, avgY]);
       const projectiles = [];
-      for (const [x, y] of action.volley) {
-        this.pendingClouds.push({ x, y, landTick: context.tick + cloudTravelTicks });
+      action.volley.forEach(([x, y], n) => {
+        this.pendingClouds.push({ x, y, landTick: context.tick + cloudTravelTicks[n] });
         projectiles.push({
           spotAnimId: zulrahSpotIds.toxicCloud,
           sourcePosition: [actor.position[0] + 2.5, actor.position[1] + 2.5],
           target: { kind: "tile", position: [x, y] },
           startDelayCycles: 0,
-          endDelayCycles: cloudTravelTicks * 30,
+          endDelayCycles: cloudTravelTicks[n] * 30,
           slope: 16,
           startOffset: 0,
           startHeight: 43,
           endHeight: 0,
         });
-      }
+      });
       emitZulrahVisual(context.tickEvents, {
         projectiles,
         zulrahSounds: [{ id: 796 /* OBS: venom spit launch */, range: 15, position: this.middle(actor) }],
       });
-      this.finishShot(actor, context, cloudCadenceTicks);
+      this.finishShot(actor, context, this.spitCadence(action.kind));
       return idle;
     }
 
@@ -820,7 +795,7 @@ class ZulrahEncounter {
       const targetTile = Array.isArray(targetPos) ? targetPos : [28, 60];
       faceTile(actor, targetTile);
       const specObj = Array.isArray(action.spec) ? { position: action.spec } : action.spec;
-      this.pendingSnakelings.push({ ...specObj, position: targetTile, spawnAtTick: context.tick + cloudTravelTicks });
+      this.pendingSnakelings.push({ ...specObj, position: targetTile, spawnAtTick: context.tick + eggTravelTicks });
       emitZulrahVisual(context.tickEvents, {
         projectiles: [
           {
@@ -828,7 +803,7 @@ class ZulrahEncounter {
             sourcePosition: [actor.position[0] + 2.5, actor.position[1] + 2.5],
             target: { kind: "tile", position: [...targetTile] },
             startDelayCycles: 0,
-            endDelayCycles: cloudTravelTicks * 30,
+            endDelayCycles: eggTravelTicks * 30,
             slope: 16,
             startOffset: 0,
             startHeight: 43,
@@ -837,7 +812,7 @@ class ZulrahEncounter {
         ],
         zulrahSounds: [{ id: 788 /* OBS: snakeling spit launch */, range: 15, position: this.middle(actor) }],
       });
-      this.finishShot(actor, context, cloudCadenceTicks);
+      this.finishShot(actor, context, this.spitCadence(action.kind));
       return idle;
     }
 
@@ -937,7 +912,7 @@ class ZulrahEncounter {
         const specType = spec.type ?? (this.random() < 0.5 ? "magic" : "melee");
         this.spawnedSnakelingIds.push(id);
         newlySpawnedIds.push(id);
-        context.spawnNpc(snakelingActor(id, specType, spec.position, context.tick, context.tick + 2));
+        context.spawnNpc(snakelingActor(id, specType, spec.position, context.tick, context.tick + snakelingFirstAttackTicks));
         graphics.push({
           spotAnimId: zulrahSpotIds.snakelingSpawn,
           target: { kind: "tile", position: [...spec.position] },
@@ -1074,28 +1049,27 @@ export const zulrahTakeoverRules = {
   slamClips: { [zulrahSeqIds.meleeFocus]: "meleeFocus", [zulrahSeqIds.meleeAttack]: "meleeAttack" },
   spots: { ranged: zulrahSpotIds.rangedProjectile, magic: zulrahSpotIds.magicProjectile, cloud: zulrahSpotIds.toxicCloud, egg: zulrahSpotIds.snakelingSpawn },
   cloudLoc: zulrahLocIds.toxicCloud,
-  // OBS 13 kills: the middle of its 5 tiles where it comes up, as the game draws it (the simulator's east and west
-  // places, rotations.js, are 2 tiles north of these).
+  // OBS 13 kills: the middle of its 5 tiles where it comes up, as the game draws it.
   drawnSpots: { CENTER: [28, 67], SOUTH: [28, 56], WEST: [18, 65], EAST: [38, 65] },
   rotations: zulrahRotations,
   actionsOf: (rotation, index) => zulrahPhaseActions(zulrahRotations[rotation][index]).map(({ kind }) => kind),
   hitpoints: getMonsterHitpoints(zulrahNpcIds.serpentine),
   snakelingHitpoints: getMonsterHitpoints(zulrahNpcIds.snakelingMelee),
   regenTicks: 6, // OBS 8 kills from their rise: its bar rises a hitpoint every 6 ticks or so once it is hurt (149 of 174 bars)
-  firstSpitAfterRiseTicks: 11, // OBS 8 of 8
-  firstActionAfterEmergeTicks: 3, // OBS 46 of 49
+  firstSpitAfterRiseTicks: openerDelayTicks,
+  firstActionAfterEmergeTicks: emergeDurationTicks,
   attackSpeed: attackSpeedTicks,
   spitSpeed: cloudCadenceTicks,
-  spitToOtherTicks: 4, // OBS 35 of 35: a spit to a shot, a slam or its dive
-  slamTicks: { [zulrahSeqIds.meleeFocus]: 8, [zulrahSeqIds.meleeAttack]: 7 }, // OBS 9 of 9 slam to slam
-  slamToOtherTicks: 1, // OBS 8 of 8: a slam to its dive or a spit, a tick more
+  spitToOtherTicks,
+  slamTicks: { [zulrahSeqIds.meleeFocus]: slamTicks.meleeFocus, [zulrahSeqIds.meleeAttack]: slamTicks.meleeAttack },
+  slamToOtherTicks,
   meleeWindupTicks,
   clipTicks: { initialRise: animationTicks("initialRise"), emerge: animationTicks("emerge") },
   submergeTicks: submergeDurationTicks,
   submergedTicks: submergedDurationTicks,
   cloudTicks: toxicCloudDurationTicks,
   snakelingAttackSpeed: 3, // WIKI, as snakelingNpc
-  snakelingFirstAttackTicks: 3, // OBS: no sooner than 3 ticks after it hatches
+  snakelingFirstAttackTicks,
 };
 
 export const zulrahDefinition = {

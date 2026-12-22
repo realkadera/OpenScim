@@ -26,15 +26,8 @@
 // rest is carried as it is: the phase, the actions of it done (the simulator's list of the phase plays on without
 // them, in its own order), its next action, its hitpoints, the clouds on the ground and the snakelings out.
 //
-// The game's timing where the simulator's differs (OBS 13 kills in 10 public recordings, outside.wiki, 12/05/2026),
-// for what the recording has under way; from its next phase on the run is the simulator's:
-//   - the first spit of venom 11 ticks after it rises (8 of 8), whether the player attacks it or not (the simulator:
-//     9, or at once when attacked);
-//   - its first action 3 ticks after it surfaces (46 of 49; the simulator: 4);
-//   - after a spit (venom or an egg), its next 4 ticks later where that is not another spit (a shot, a slam or its
-//     dive: 35 of 35; 3 before another spit, as the simulator has it every time);
-//   - after a slam, 7 ticks to its next (5807) or 8 (5806), a tick more where it dives or spits next (17 of 17; the
-//     simulator: 8 to another slam, 7 to its dive).
+// What is under way runs on by the game's timing, which is the simulator's (encounter.js: openerDelayTicks,
+// emergeDurationTicks, spitToOtherTicks, slamTicks; OBS 13 kills in 10 public recordings, outside.wiki, 12/05/2026).
 //
 // Not carried: a stun from a slam (none hit these players), a snakeling's attack in the air, what it regains between
 // hitsplats beyond what its bar shows (OBS: about a hitpoint every 6 ticks once hurt; the simulator's does not).

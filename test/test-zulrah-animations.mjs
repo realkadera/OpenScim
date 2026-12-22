@@ -99,6 +99,7 @@ test("live and reconstructed replay paths restore the red attack rather than lea
 
 test("all rotations serialize attacks, recovery, dive, submerged and surface without replacing a final shot", async () => {
   await environment.prepareArena("zulrah");
+  const redClips = new Set(); // over the rotations: a red phase's second slam is either
   for (const rotation of [1, 2, 3, 4]) {
     const engine = environment.engineModule.createSimulationEngine({
       encounterConfig: { kind: "zulrah", mechanics: { zulrahRotation: String(rotation), zulrahSnakelings: true, zulrahToxicClouds: true, infiniteHealth: true } },
@@ -113,7 +114,6 @@ test("all rotations serialize attacks, recovery, dive, submerged and surface wit
     let previous = engine.getState();
     const stages = new Set();
     const phases = new Set();
-    const redClips = new Set();
     for (let tick = 0; tick < 450; tick++) {
       engine.advanceTick(engine.player().position);
       const state = engine.getState();
@@ -145,8 +145,8 @@ test("all rotations serialize attacks, recovery, dive, submerged and surface wit
       if (current.phaseState === "emerging" && state.currentTick < current.bossAnimation.startedTick + animationTicks("emerge")) assert.equal(boss.untargetable, true);
       previous = state;
     }
-    assert.deepEqual([...redClips].sort(), ["meleeAttack", "meleeFocus"]);
     assert.equal(phases.size, previous.encounter.state.phaseCount, `rotation ${rotation}: exercise every phase`);
     for (const stage of ["attacking", "recovering", "submerging", "submerged", "emerging"]) assert.ok(stages.has(stage), `rotation ${rotation}: missing ${stage}`);
   }
+  assert.deepEqual([...redClips].sort(), ["meleeAttack", "meleeFocus"]);
 });
