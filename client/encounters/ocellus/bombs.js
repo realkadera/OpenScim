@@ -117,6 +117,7 @@ export class VoidBombs {
     }
   }
   spawn(context, kind, island) {
+    if (this.e.rehearsal) return; // the recording has those that stand (restore)
     const tile = this.tileFor(context, island);
     if (!tile) return;
     const type = voidBombs[kind];
@@ -139,6 +140,14 @@ export class VoidBombs {
       },
       {},
     ));
+  }
+  // A run that takes over a recorded fight (rehearsal.js): the bombs that stand.
+  restore(bombs, spawnNpc) {
+    for (const { kind, island, tile, at, hp } of bombs) {
+      const id = `ocellus-bomb-${this.count++}`;
+      this.spawnTarget({ tick: at, spawnNpc: (actor) => spawnNpc({ ...actor, vitals: { hp, maxHp: bombHitpoints } }) }, id, tile, voidBombs[kind], bombHitpoints);
+      this.bombs.push({ id, kind, island, at, explodesAt: Math.max(at + explodeTicks, 1), dyingAt: null });
+    }
   }
   // A free tile on his island, 2 to 5 from his footprint (as often as recorded at each), 3 or more from the player
   // (nearer only when none is that far), not another bomb's.

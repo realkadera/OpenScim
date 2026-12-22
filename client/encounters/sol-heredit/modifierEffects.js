@@ -250,6 +250,56 @@ var SolModifierEffects = class {
   constructor(selection) {
     this.selection = selection;
   }
+  // A fight taken over from a recording (takeover.js), Sol having landed on
+  // `landedTick`: returns the orbs and the warbander that are there. Swarms are
+  // placed anew, as is a totem that stands. `playerTile` is where the player
+  // stood a tick ago: an orb that left it on this tick hurts on the next.
+  restoreForTakeover({ landedTick, warbander, totem, playerTile }) {
+    const actors = [];
+    if (totem) {
+      this.totemDue = totem.dueTick;
+      this.totemCount = totem.count;
+    }
+    if (this.selection.quartet && landedTick <= -3) {
+      this.quartetSpawned = true;
+      if (warbander) {
+        const actor = this.createQuartetWarbander(warbander);
+        actor.vitals.hp = warbander.hp;
+        actors.push(actor);
+      }
+    }
+    if (this.selection.solarflare && landedTick <= -3) {
+      this.spawned = true;
+      for (const orb of this.createSolarflareOrbs(landedTick + 3, landedTick)) {
+        const [left, position] = [-1, 0].map((tick) => orb.state.route.getPositionAfterTicks(tick - orb.state.firstStepTick));
+        if (playerTile && `${left}` !== `${position}` && `${left}` === `${playerTile}`) this.solarflareDamage.pending.push(1);
+        actors.push({ ...orb, position: position, previousPosition: [...position] });
+      }
+    }
+    return actors;
+  }
+  createQuartetWarbander({ role, position, spawnTick }) {
+    return createWarbanderActor({
+      id: "sol_quartet_warbander",
+      role: role,
+      position: position,
+      spawnTick: spawnTick,
+      slotOffset: warbanderSlotOffsets.quartet,
+      fallbackOffsets: [],
+      relentless: this.selection.relentless ?? 0,
+    });
+  }
+  createSolarflareOrbs(spawnTick, landedTick) {
+    return solarflareRouteCorners.map((corners, orbIndex) =>
+      createSolarflareOrb({
+        id: `sol_solarflare_${orbIndex}`,
+        corners: corners,
+        tier: this.selection.solarflare,
+        spawnTick: spawnTick,
+        firstStepTick: landedTick + 4,
+      }),
+    );
+  }
   reset() {
     this.spawned = false;
     this.beesSpawned = false;
@@ -341,7 +391,10 @@ var SolModifierEffects = class {
       };
     }
   }
-  processTick(context, bossAlive, random) {
+  // `landedTick`: the tick Sol landed on; before 0 in a fight taken over from a
+  // recording.
+  processTick(context, bossAlive, random, landedTick) {
+    const fightTick = context.tick - landedTick;
     const solarflareTier = this.selection.solarflare;
     const orbIds = new Set(this.orbs(context.world).map((orb) => orb.id));
     const orbMovements = [...(context.npcMovements?.values() ?? [])].filter((movement) =>
@@ -350,7 +403,7 @@ var SolModifierEffects = class {
     const environmentalDamages = solarflareTier
       ? this.solarflareDamage.resolveTick(context, orbMovements, solarflareTier)
       : [];
-    if (bossAlive && this.selection.bees && !this.beesSpawned && context.tick >= 8) {
+    if (bossAlive && this.selection.bees && !this.beesSpawned && fightTick >= 8) {
       this.beesSpawned = true;
       for (const swarm of createBeeSwarmActors({
         tier: this.selection.bees,
@@ -371,21 +424,11 @@ var SolModifierEffects = class {
         });
       }
     }
-    if (bossAlive && this.selection.quartet && !this.quartetSpawned && context.tick >= 3) {
+    if (bossAlive && this.selection.quartet && !this.quartetSpawned && fightTick >= 3) {
       this.quartetSpawned = true;
       const role = warbanderRoles[Math.floor(random() * warbanderRoles.length)];
       const spawnTile = quartetSpawnTiles[Math.floor(random() * quartetSpawnTiles.length)];
-      context.spawnNpc(
-        createWarbanderActor({
-          id: "sol_quartet_warbander",
-          role: role,
-          position: spawnTile,
-          spawnTick: context.tick,
-          slotOffset: warbanderSlotOffsets.quartet,
-          fallbackOffsets: [],
-          relentless: this.selection.relentless ?? 0,
-        }),
-      );
+      context.spawnNpc(this.createQuartetWarbander({ role: role, position: spawnTile, spawnTick: context.tick }));
     }
     if (bossAlive) {
       for (const swarm of this.bees(context.world)) {
@@ -397,18 +440,10 @@ var SolModifierEffects = class {
         );
       }
     }
-    if (solarflareTier && bossAlive && !this.spawned && context.tick >= 3) {
+    if (solarflareTier && bossAlive && !this.spawned && fightTick >= 3) {
       this.spawned = true;
-      for (const [orbIndex, corners] of solarflareRouteCorners.entries()) {
-        context.spawnNpc(
-          createSolarflareOrb({
-            id: `sol_solarflare_${orbIndex}`,
-            corners: corners,
-            tier: solarflareTier,
-            spawnTick: context.tick,
-            firstStepTick: 4,
-          }),
-        );
+      for (const orb of this.createSolarflareOrbs(context.tick, landedTick)) {
+        context.spawnNpc(orb);
       }
     }
     if (this.removeOrbsAt !== null && context.tick >= this.removeOrbsAt) {
