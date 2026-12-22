@@ -83,7 +83,7 @@ export const scenarios = [
     },
   },
   {
-    // Near at once (the boss at 990 hitpoints): the player stands two columns
+    // Near at once (the boss at 980 hitpoints): the player stands two columns
     // off his middle, beside him and clear of the slams, and hits him with the
     // fang; a hit as a slam lands is a punish. Protect from Melee all the way.
     name: "maggot-king/near-punish",
@@ -93,7 +93,7 @@ export const scenarios = [
     mechanics: { infiniteHealth: true, infinitePrayer: true },
     ...meleeGear,
     script(tick, api) {
-      if (tick === 1) setBossHp(api, 990);
+      if (tick === 1) setBossHp(api, 980);
       pray(api, tick);
       if (dodge(api, tick)) return;
       const boss = api.npcs().find((npc) => npc.id === BOSS);
@@ -108,7 +108,7 @@ export const scenarios = [
     },
   },
   {
-    // Near at once (990), and the player never attacks: from the floor's
+    // Near at once (980), and the player never attacks: from the floor's
     // middle, two columns east as the first slam comes down, then nothing.
     // He walks back over the player for the next slam, and the ones after.
     name: "maggot-king/near-afk",
@@ -119,7 +119,7 @@ export const scenarios = [
     ...meleeGear,
     script(tick, api) {
       if (tick === 1) {
-        setBossHp(api, 990);
+        setBossHp(api, 980);
         protect(api, "ProtectMelee");
         api.moveTo(31, 36);
       }
