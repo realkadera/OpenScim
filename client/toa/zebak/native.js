@@ -1,10 +1,10 @@
 import { withWaveTiles } from "./highlights.js";
-import { configure, soloZebakHitpoints, zebakAutoMaxHit } from "./rules.js";
+import { mapSquare, configure, soloZebakHitpoints, zebakAutoMaxHit } from "./rules.js";
 import { cyclesPerTick, spitClips, spitTiming, spitSoundCycles, roarWindupTick, roarSpecialRecovery, specialThrow } from "./timing.js";
 import {CloudMotion} from "./cloud-motion.js";
 
-import { ZebakPhases, phaseModels, acidScene } from "./phases.js";
-const mapSquare = { x: 61, y: 84 };
+import { ZebakPhases, phaseModels, acidScene, resumeProjectile } from "./phases.js";
+import { zebakKindOf, readZebakTakeover } from "./takeover.js";
 const start = [29, 32];
 const position = [14, 28];
 const onBiteRow = ([x, y], depth) =>
@@ -224,7 +224,9 @@ export function zebakDefinition({
 }) {
   class ZebakEncounter {
     kind = "zebak";
-    constructor() {
+    constructor(takeover = null) {
+      // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+      if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
       this.reset();
     }
     reset(seeds) {
@@ -248,7 +250,7 @@ export function zebakDefinition({
       return { encounterSeed: this.seed };
     }
     getDefaultPlayerStart() {
-      return [...start];
+      return [...(this.takeover?.playerStart ?? start)];
     }
     getDefaultMechanicsConfig() {
       return { path: "0", other: "0" };
@@ -293,6 +295,7 @@ export function zebakDefinition({
     }
     resolveHazards(context) {
       const boss = context.world.actors.get("zebak");
+      const landed = this.takeover ? this.resumeFlights(context, boss) : [];
       const hits = this.phases.step(context, this.settings, boss);
       if (boss?.alive && this.pendingBloodClouds.delete(context.tick))
         this.phases.summonClouds(context, this.settings, context.world.actors.get("player"));
@@ -312,6 +315,7 @@ export function zebakDefinition({
             : {}),
         });
       }
+      hits.push(...landed);
       if (boss?.debuffs)
         boss.debuffs.defenceDrain = Math.min(
           20,
@@ -362,6 +366,11 @@ export function zebakDefinition({
       return hits;
     }
     configureRunStart(mechanics, context) {
+      if (this.takeover) {
+        // The switches of a run that takes over change nothing of where it begins.
+        mechanics = this.takeover.mechanics;
+        if (context?.world.actors.has("zebak")) return;
+      }
       this.settings = {
         ...configure(mechanics),
         quiet: mechanics.quiet === true,
@@ -378,7 +387,7 @@ export function zebakDefinition({
     }
     createNpcs() {
       const hp = soloZebakHitpoints(this.settings.raid, this.settings.path);
-      return [head, tail].map((model, index) => ({
+      const npcs = [head, tail].map((model, index) => ({
         id: index ? "zebak-tail" : "zebak",
         kind: "npc",
         role: index ? "npc" : "boss",
@@ -410,6 +419,49 @@ export function zebakDefinition({
             death: model.deathSeqId,
           },
         },
+      }));
+      if (this.takeover) this.restore(this.takeover, npcs[0], (npc) => npcs.push(npc));
+      return npcs;
+    }
+    // The fight as the recording has it at the tick taken over (takeover.js), which is the run's tick 0.
+    restore({ hp, attackAt, enraged, firstEnragedAttack, blood, flights, ...arena }, boss, spawnNpc) {
+      boss.vitals.hp = hp;
+      if (enraged) {
+        boss.npcTypeId = 11732;
+        boss.combat.attackSpeed = this.settings.enragePeriod;
+      }
+      if (attackAt !== null) this.attackTick = attackAt;
+      this.firstEnragedAttack = firstEnragedAttack;
+      this.bloodSpellIndex = blood.next;
+      this.autoCount = blood.count;
+      this.bloodEvery = blood.every;
+      for (const { t, clouds } of blood.spells) (clouds ? this.pendingBloodClouds : this.pendingBarrages).add(t);
+      this.flights = [...flights];
+      this.phases.restore({ ...arena, enraged }, this.settings, spawnNpc);
+    }
+    // What was on its way to the player at the tick taken over: drawn on from there on the run's first tick, and landing
+    // on its own.
+    resumeFlights(context, boss) {
+      if (context.tick === 1 && boss?.alive) {
+        const player = context.world.actors.get("player");
+        for (const { at, style } of this.flights) {
+          const { projectiles, graphics } = this.drawSpit(boss, player, style === "magic", spitTiming(this.settings.path, this.phases.enraged));
+          const elapsed = (context.tick - at) * cyclesPerTick;
+          animate(context.tickEvents, {
+            animations: [],
+            projectiles: projectiles.map((each) => resumeProjectile(each, elapsed)).filter(Boolean),
+            graphics: graphics.filter(({ delayCycles }) => delayCycles >= elapsed).map((each) => ({ ...each, delayCycles: each.delayCycles - elapsed })),
+          });
+        }
+        this.phases.redrawThrows(context, boss);
+      }
+      const landing = this.flights.filter(({ lands }) => lands === context.tick);
+      this.flights = this.flights.filter(({ lands }) => lands > context.tick);
+      return landing.map(({ style, damage }) => ({
+        source: "Zebak",
+        attackType: style,
+        baseDamage: damage === null ? [0, zebakAutoMaxHit(false, this.settings.raid, this.settings.path)] : [damage, damage],
+        ...(this.settings.quiet ? { prayerReduction: { type: "reduce", value: 0.1 } } : {}),
       }));
     }
     getEngineRules() {
@@ -520,47 +572,7 @@ export function zebakDefinition({
         }
         result.npcAttacks = [hit];
       }
-      const projectiles = [];
-      const graphics = [];
-      if (!melee) {
-        const { release: launchCycle, split: splitCycle } = timing;
-        const mouth = timing.mouth;
-        const origin = [actor.position[0] + mouth.x, actor.position[1] + mouth.y];
-        // The intact projectile flies toward the arena centerline. The pieces
-        // acquire the player after the burst. Off-axis recordings show both legs.
-        const split = [actor.position[0] + 15, actor.position[1] + 4];
-        const flight = (spotAnimId, delay, startHeight, endHeight, slope) =>
-          projectile(actor, player, {
-            spotAnimId, timing: { delay, progress: 0 }, slope, startHeight, endHeight,
-          }, timing.arrival);
-        const sourcePosition = split.map(v => v + 0.5);
-        const distanceToBurst = Math.hypot(sourcePosition[0] - origin[0], sourcePosition[1] - origin[1]);
-        const spitBurstHeight = timing.burstHeight;
-        // Where no slope is recorded: the floor under the burst is 0.9 tiles higher than under the jaw, and
-        // the intact pot is still rising at midflight and levels out at the split.
-        const rise = (spitBurstHeight - mouth.height) / 128 + 0.9;
-        const slope = timing.slopes[0] ?? Math.round(128 / Math.PI * Math.atan2(2 * rise, distanceToBurst));
-        const enragedPot = enraged && timing.enragedProjectiles;
-        projectiles.push({
-          ...flight(magic ? (enragedPot ? 2177 : 2176) : enragedPot ? 2179 : 2178,
-            launchCycle, mouth.height, spitBurstHeight, slope),
-          sourcePosition: origin,
-          target: { kind: "tile", position: split },
-          endDelayCycles: splitCycle,
-        });
-        // OBS (20261125-160410-Tombs-of-Amascut.jsonl.gz, 31 magic and 45 ranged spits): one piece comes
-        // down on the player, 2181 of the magic pot and 2187 of the ranged; nothing else leaves the burst.
-        projectiles.push({
-          ...flight(magic ? 2181 : 2187, splitCycle, spitBurstHeight, timing.endHeight, timing.slopes[1]),
-          sourcePosition,
-        });
-        graphics.push({
-          spotAnimId: magic ? 2186 : 2185,
-          target: { kind: "tile", position: split },
-          height: timing.burstGraphicHeight,
-          delayCycles: splitCycle,
-        });
-      }
+      const { projectiles, graphics } = melee ? { projectiles: [], graphics: [] } : this.drawSpit(actor, player, magic, timing);
       showAttack(context, {
         actor,
         target: player,
@@ -575,6 +587,50 @@ export function zebakDefinition({
         graphics,
       });
       return result;
+    }
+    // A spit: the pot, its burst and the piece that comes down on the player.
+    drawSpit(actor, player, magic, timing) {
+      const projectiles = [];
+      const graphics = [];
+      const enraged = this.phases.enraged;
+      const { release: launchCycle, split: splitCycle } = timing;
+      const mouth = timing.mouth;
+      const origin = [actor.position[0] + mouth.x, actor.position[1] + mouth.y];
+      // The intact projectile flies toward the arena centerline. The pieces
+      // acquire the player after the burst. Off-axis recordings show both legs.
+      const split = [actor.position[0] + 15, actor.position[1] + 4];
+      const flight = (spotAnimId, delay, startHeight, endHeight, slope) =>
+        projectile(actor, player, {
+          spotAnimId, timing: { delay, progress: 0 }, slope, startHeight, endHeight,
+        }, timing.arrival);
+      const sourcePosition = split.map(v => v + 0.5);
+      const distanceToBurst = Math.hypot(sourcePosition[0] - origin[0], sourcePosition[1] - origin[1]);
+      const spitBurstHeight = timing.burstHeight;
+      // Where no slope is recorded: the floor under the burst is 0.9 tiles higher than under the jaw, and
+      // the intact pot is still rising at midflight and levels out at the split.
+      const rise = (spitBurstHeight - mouth.height) / 128 + 0.9;
+      const slope = timing.slopes[0] ?? Math.round(128 / Math.PI * Math.atan2(2 * rise, distanceToBurst));
+      const enragedPot = enraged && timing.enragedProjectiles;
+      projectiles.push({
+        ...flight(magic ? (enragedPot ? 2177 : 2176) : enragedPot ? 2179 : 2178,
+          launchCycle, mouth.height, spitBurstHeight, slope),
+        sourcePosition: origin,
+        target: { kind: "tile", position: split },
+        endDelayCycles: splitCycle,
+      });
+      // OBS (20261125-160410-Tombs-of-Amascut.jsonl.gz, 31 magic and 45 ranged spits): one piece comes
+      // down on the player, 2181 of the magic pot and 2187 of the ranged; nothing else leaves the burst.
+      projectiles.push({
+        ...flight(magic ? 2181 : 2187, splitCycle, spitBurstHeight, timing.endHeight, timing.slopes[1]),
+        sourcePosition,
+      });
+      graphics.push({
+        spotAnimId: magic ? 2186 : 2185,
+        target: { kind: "tile", position: split },
+        height: timing.burstGraphicHeight,
+        delayCycles: splitCycle,
+      });
+      return { projectiles, graphics };
     }
     // Every sixth spit he casts a blood spell with it, every eighth once enraged.
     // OBS (20261125-160410-Tombs-of-Amascut.jsonl.gz, all ten casts, e.g. ticks 147, 264, 360): both hands show 377 for the clouds
@@ -623,7 +679,9 @@ export function zebakDefinition({
   }
   return {
     kind: "zebak",
-    factory: () => new ZebakEncounter(),
+    factory: (options) => new ZebakEncounter(options?.takeover),
+    // Taking over a recording of a fight of his (engine/recordingTakeover.js, takeover.js).
+    recordingTakeover: { kindOf: zebakKindOf, read: readZebakTakeover },
     descriptor: {
       kind: "zebak",
       displayName: "Zebak",

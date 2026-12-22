@@ -73,6 +73,7 @@ const layoutSalt = 0x434f4c4c;
 const reinforcementSalt = 0x434f4c52;
 const combatSalt = 0x434f4c43;
 const offerSalt = 0x434f4c4f;
+const takeoverSalt = 0x434f4c54;
 // The wave's number is spread over the 32 bits by Knuth's multiplier
 // (2654435761), as the Inferno's waves do it.
 function createWaveRandom(encounterSeed, wave, salt) {
@@ -81,6 +82,10 @@ function createWaveRandom(encounterSeed, wave, salt) {
 /** The generator the monsters of a wave roll their attacks with. */
 export function createWaveCombatRandom(encounterSeed, wave) {
   return createWaveRandom(encounterSeed, wave, combatSalt);
+}
+/** The generator of what a taken over wave's recording does not show (takeover.js). */
+export function createWaveTakeoverRandom(encounterSeed, wave) {
+  return createWaveRandom(encounterSeed, wave, takeoverSalt);
 }
 /** A shuffle, for modifiers.js, by the generator of the offer before a wave. */
 export function createWaveOfferShuffle(encounterSeed, wave) {

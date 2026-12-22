@@ -12,7 +12,7 @@ import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import { colosseumMonsters } from "./constants.js";
 import { canWaveMonsterAttack, getStepsToPlayer, moveWaveMonster, rollWaveMonsterAttack } from "./waveMonster.js";
 
-const smashPlan = {
+export const smashPlan = {
   formulaStyle: "melee_crush",
   damageType: "melee",
   attackKind: "melee_crush",
