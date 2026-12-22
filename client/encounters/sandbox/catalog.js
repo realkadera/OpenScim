@@ -165,6 +165,12 @@ export const sandboxCatalogExclusions = {
   12205: "the Whisperer as she binds the player and walks after them: only drawn for that chase",
   12825: "the healing totem of a Colosseum modifier: it heals and never moves",
   14709: "the Doom of Mokhaiotl burrowed: the Doom himself under the floor, between his shield and his surfacing",
+  8339: "Xarpus feeding: he cannot be attacked, and his heals come from the exhumes of his own room's floor: he is fought in his own room",
+  8340: "Xarpus spits at tiles and leaves pools on his own room's floor, and his last phase is a stare over its quadrants: as above",
+  10767: "Xarpus feeding (Entry Mode): as above",
+  10768: "Xarpus (Entry Mode): as above",
+  10771: "Xarpus feeding (Hard Mode): as above",
+  10772: "Xarpus (Hard Mode): as above",
 };
 
 export const sandboxNpcCatalog = curatedNpcCatalog;
