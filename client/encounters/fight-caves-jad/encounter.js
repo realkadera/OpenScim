@@ -10,8 +10,8 @@
 // - A player's hit that lands while he is under 150 hitpoints calls his four
 //   Yt-HurKot, one in each of four corners of the cave. They walk to him and
 //   heal him 5 every 4 ticks from beside him. Hit one, and it fights the player
-//   instead, healing only its own kind, until it has been out of his reach for
-//   4 ticks. Healed back to full, the next hit under 150 calls them again.
+//   instead, healing only its own kind and only below half, until the player
+//   has left it behind. Healed back to full, the next hit under 150 calls them again.
 //
 // Sources: Roe's measured spec of TzTok-Jad (osrs-boss-simulator,
 // docs/bosses/jad.md and src/content/jad/data.ts; MIT, Copyright (c) 2026 Roe;
