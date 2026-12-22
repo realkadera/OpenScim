@@ -37,6 +37,11 @@ const notes = {
   "slash-in-flight": "his slash of that tick isn't carried",
   "axe-clock": "the next axe set comes a tick later than the game's clock",
   "boss-hitpoints-differ-from-bar": "his hitpoints are read from the hitsplats and differ a little from his health bar",
+  "bile-drawn": "the recording ends before it shows whether he spits bile after this gas, so that is drawn",
+  "bile-pools-from-path": "the recording has no pools of bile, so they are laid where you walked",
+  "bile-trail-guessed": "one tile of the bile you left is a guess",
+  "orb-direction-guessed": "the recording doesn't show which way the Orb of Darkness is going, so it goes west",
+  "orb-not-seen": "the Orb of Darkness should be out but isn't in the recording, so it starts with its warning",
   "attack-style": "your attack style isn't known, so the weapon's first is used",
   "unknown-prayers": "a prayer the simulator doesn't know is off",
 };

@@ -87,6 +87,58 @@
 //   cloud    each cloud in the air landing on the game's tick and tile
 //   hatch    each egg in the air hatching on the game's tick and tile
 //   shot     each shot in the air hitting the player on the game's tick
+//
+// For Phosani's Nightmare, every 10th tick too (--every=N), played on for up to 20 ticks, where she is awake (not
+// past her death):
+//   turn     her next turn (a standard attack or a special) on the game's tick, in her shield's or the totems' stage
+//   kind     and of the game's kind (her leave for her flowers or her surge counts as either; after another turn the
+//            order is the simulator's)
+//   form     her next change of form (her blast form, her next phase's, her desperation's) on the game's tick, where
+//            the player's hits do not decide it (the totems charged, or her blast under way)
+//   blast    her blast on the sleepwalkers on the game's tick, where none of them is still walking
+//   clawend  the end of a run of her claws on the game's tick
+//   curse    her curse wearing off on the game's tick
+//   burst    her parasite bursting out of the player on the game's tick
+//
+// For the Corrupted Hunllef, every 10th tick too (--every=N), played on for up to 20 ticks, from the player's coming
+// into his room (not past his death):
+//   attack   his next attack on the game's tick, and of the game's style (ranged, or magic with or without the
+//            prayer disabled; his tornadoes)
+//   switch   his switch of style under way (after his fourth attack) on the game's tick, to the game's style
+//   tornado  his tornadoes coming and going on the game's ticks
+//   floor    the floor's pattern under way burning and clearing on the game's ticks, where his hitpoints stay in
+//            their third
+//
+// For the Doom of Mokhaiotl, every 10th tick too (--every=N), played on for up to 20 ticks within the delve taken
+// over, where he has surfaced (not past his death):
+//   turn     his next turn (an orb, a rock, the tongue, the shield raised, the earth's turn) on the game's tick, where
+//            he is at his attacks and no melee charge is under way or still to be drawn. Taken over on the tick of
+//            his turn for the earth, the run's comes a tick late: nothing of it shows till the earth comes up
+//   kind     and of the game's kind (which of them is the simulator's draw: takeover.js)
+//   wave     the shockwaves under way slamming and ending on the game's ticks
+//   eye      a burrow's next eye on the game's tick, and its surfacing (surface)
+//   shot     each orb in the air hitting the player on the game's tick
+//   rock     each rock in the air standing on the game's tick and tile
+//   larva    each larva's next step on the game's tick
+//
+// For Duke Sucellus, every 10th tick too (--every=N), played on for up to 20 ticks, from his waking (not past his
+// death):
+//   act      his next action (a standard attack, his gaze, his gas) on the game's tick, and of the game's kind
+//   slam     a slam to come hitting the player on the game's tick, or not, as the recording's player stood
+//   gaze     a gaze under way finding the player or not as the game's did (its check before the takeover), its hit
+//            on the game's tick
+//   spit     each spit still to come on the game's tick, at the game's vent (the run's player aims it)
+//   gas      each cloud on the floor or on its way going on the game's tick
+//
+// For Vorkath, every 10th tick too (--every=N), played on for up to 20 ticks, from her rise (not past her death):
+//   turn     her next turn in the run on the game's tick
+//   kind     its kind the game's: a standard attack, the acid or the icy breath (which standard attack is the run's
+//            roll); not counted where the recording has not yet shown which special comes next and one comes
+//   rapid    the rapid fire of an acid under way shot on the game's ticks
+//   freeze   an icy breath under way freezing the player on the game's tick
+//   spawn    the spawn on its way landing on the game's tick
+//   resume   her first turn after the spawn is gone, on the game's tick
+//   landing  each attack in the air (a shot, a breath, a fireball) landing on the game's tick
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { installHooks } from "./determinism/node-hooks.mjs";
@@ -113,6 +165,17 @@ const { archiveGuardianTakeoverRules } = await import("../client/encounters/arch
 const { readArchiveGuardianFight } = await import("../client/encounters/archive-guardian/takeover.js");
 const { zulrahTakeoverRules } = await import("../client/encounters/zulrah/encounter.js");
 const { readZulrahFight } = await import("../client/encounters/zulrah/takeover.js");
+const { phosanisTakeoverRules } = await import("../client/encounters/phosanis-nightmare/encounter.js");
+const { readPhosaniFight } = await import("../client/encounters/phosanis-nightmare/takeover.js");
+const { seqIds: phosaniSeqs } = await import("../client/encounters/phosanis-nightmare/ids.js");
+const { corruptedHunllefTakeoverRules } = await import("../client/encounters/corrupted-hunllef/encounter.js");
+const { readHunllefFight } = await import("../client/encounters/corrupted-hunllef/takeover.js");
+const { doomTakeoverRules } = await import("../client/encounters/doom-of-mokhaiotl/encounter.js");
+const { readDoomRun, replayDoomTurns } = await import("../client/encounters/doom-of-mokhaiotl/takeover.js");
+const { dukeTakeoverRules } = await import("../client/encounters/duke-sucellus/encounter.js");
+const { readDukeFight, replayDukeActions } = await import("../client/encounters/duke-sucellus/takeover.js");
+const { vorkathTakeoverRules } = await import("../client/encounters/vorkath/encounter.js");
+const { readVorkathFight } = await import("../client/encounters/vorkath/takeover.js");
 
 const verbose = process.argv.includes("--verbose");
 const every = Number(process.argv.find((arg) => arg.startsWith("--every="))?.slice(8) ?? 10);
@@ -151,7 +214,12 @@ for (const file of files) {
   const madAngel = lines.some((line) => madAngelTakeoverRules.ids.forms.includes(line.who?.id));
   const archiveGuardian = lines.some((line) => archiveGuardianTakeoverRules.ids.forms.includes(line.who?.id));
   const zulrah = lines.some((line) => zulrahTakeoverRules.ids.forms.includes(line.who?.id));
-  for (let T = recording.firstTick; T <= recording.lastTick - window; T += colosseum || maggotKing || araxxor || leviathan || yama || madAngel || archiveGuardian || zulrah ? every : 1) {
+  const phosani = lines.some((line) => phosanisTakeoverRules.ids.boss.includes(line.who?.id));
+  const hunllef = lines.some((line) => corruptedHunllefTakeoverRules.ids.boss.includes(line.who?.id));
+  const doom = lines.some((line) => doomTakeoverRules.ids.forms.includes(line.who?.id));
+  const duke = lines.some((line) => line.who?.id === dukeTakeoverRules.ids.boss);
+  const vorkath = lines.some((line) => line.who?.id === vorkathTakeoverRules.ids.vorkath);
+  for (let T = recording.firstTick; T <= recording.lastTick - window; T += colosseum || maggotKing || araxxor || leviathan || yama || madAngel || archiveGuardian || zulrah || phosani || hunllef || doom || duke || vorkath ? every : 1) {
     let taken;
     try {
       taken = takeOverRecording(recording, T);
@@ -189,6 +257,26 @@ for (const file of files) {
     }
     if (taken.kind === zulrahTakeoverRules.kind) {
       checkZulrah(recording, T, taken, name);
+      continue;
+    }
+    if (taken.kind === phosanisTakeoverRules.kind) {
+      checkPhosani(recording, T, taken, name);
+      continue;
+    }
+    if (taken.kind === corruptedHunllefTakeoverRules.kind) {
+      checkHunllef(recording, T, taken, name);
+      continue;
+    }
+    if (Object.values(doomTakeoverRules.kinds).includes(taken.kind)) {
+      checkDoom(recording, T, taken, name);
+      continue;
+    }
+    if (taken.kind in dukeTakeoverRules.kinds) {
+      checkDuke(recording, T, taken, name);
+      continue;
+    }
+    if (taken.kind === "vorkath") {
+      checkVorkath(recording, T, taken, name);
       continue;
     }
     const toLocal = localTileOf(encounterRegistry.getDescriptorOfKindOrVariant(taken.kind).mapSquare);
@@ -681,6 +769,400 @@ function checkZulrah(recording, T, taken, name) {
     const lands = start + landsAt;
     const hit = recording.lines.some((line) => line.e === "hit" && line.who?.k === "me" && line.t === lands);
     if (within(lands) && hit) count("shot", run.shots.has(lands), `${at}: game ${lands}, run ${[...run.shots]}`);
+  }
+}
+
+// Phosani's Nightmare taken over at T: her turns, her forms, her blast, her claws' runs, her curse and her parasite,
+// against what the game did.
+function checkPhosani(recording, T, taken, name) {
+  const rules = phosanisTakeoverRules;
+  const takeover = taken.config.encounterConfig.options.takeover;
+  if (!takeover.begun || takeover.stage === "asleep") return;
+  const toLocal = localTileOf(encounterRegistry.getDescriptorOfKindOrVariant(rules.kind).mapSquare);
+  const ticks = new Map(recording.lines.filter((line) => line.e === "tick").map((line) => [line.t, line]));
+  const meAt = (t) => toLocal(ticks.get(t)?.me?.tile);
+  const start = taken.tick;
+  const end = Math.min(recording.lastTick, start + 20);
+  const index = readPhosaniFight(recording, start, rules, toLocal).index;
+  const fight = readPhosaniFight(recording, end, rules, toLocal);
+  if (fight.index !== index) return; // another kill within the window
+  const last = Math.min(end, (fight.dead ?? Infinity) - 1);
+  let later = null;
+  try {
+    later = takeOverRecording(recording, last);
+  } catch {
+    // Her death or the end of the recording: the turns are read from the fight alone.
+  }
+  const engine = buildSimulationEngine({ ...taken.config, objTypeLoader, combatSeed: T }, { encounterSeed: T });
+  engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: true });
+  const encounter = engine.encounter;
+  const turnClips = new Set(Object.keys(rules.turnSeqs));
+  const boss = () => engine.worldState.actors.get("phosanis-nightmare");
+  const run = { turns: [], forms: [], blast: null, clawEnd: null, uncursed: null, burst: null };
+  let form = boss()?.npcTypeId;
+  for (let n = 1; start + n <= last; n++) {
+    const t = start + n;
+    engine.advanceTick(meAt(t) ?? engine.player().position);
+    const tickEvents = engine.getLastTickEvents();
+    for (const clip of tickEvents.filter((each) => each.type === "inferno_visual").flatMap((event) => event.animations ?? [])) {
+      if (clip.actorId !== "phosanis-nightmare") continue;
+      if (turnClips.has(clip.clipId) && encounter.stage !== "blast") {
+        const state = encounter.getSnapshot({ tick: engine.worldState.tick }).state;
+        run.turns.push({ t, kind: clip.clipId === "leave" ? (state.flowers ? "flowers" : state.surge ? "surge" : "leave") : clip.clipId });
+      } else if (clip.clipId === "blast") run.blast ??= t;
+      else if (clip.clipId === "clawRunEnd") run.clawEnd ??= t;
+    }
+    const texts = tickEvents.filter((each) => each.type === "game_message").map((event) => event.segments.map(({ text }) => text).join(""));
+    if (texts.includes(rules.messages.uncursed)) run.uncursed ??= t;
+    if (texts.some((text) => text.startsWith("The parasite bursts out of you"))) run.burst ??= t;
+    const now = boss()?.npcTypeId;
+    if (now !== undefined && now !== form) run.forms.push({ t, id: now });
+    form = now;
+  }
+  const at = `${name} ${T}`;
+  const within = (t) => t !== undefined && t !== null && t > start && t <= last;
+  // Her turns as the game had them (read where the window ends), in the phase under way.
+  if (later?.kind === rules.kind && ["shield", "totems"].includes(takeover.stage)) {
+    const then = later.config.encounterConfig.options.takeover;
+    const samePhase = then.phase === takeover.phase && then.phaseAt !== null && takeover.phaseAt !== null && last + then.phaseAt === start + takeover.phaseAt;
+    const game = samePhase ? then.turns.map((turn) => ({ ...turn, t: last + turn.t })).find(({ t }) => t > start) : null;
+    if (game && within(game.t)) {
+      const mine = run.turns[0];
+      count("turn", mine?.t === game.t, `${at}: game ${game.t} ${game.kind}, run ${mine?.t} ${mine?.kind}`);
+      // A standard attack's style is the simulator's draw (her melee where the player is beside her): only an attack
+      // against a special, and which special, is counted.
+      const sort = (kind) => (["melee", "magic", "range"].includes(kind) ? "attack" : kind === "flowers" || kind === "surge" ? (game.kind === "leave" ? "leave" : kind) : kind);
+      if (mine) count("kind", sort(mine.kind) === sort(game.kind), `${at}: game ${game.kind}, run ${mine.kind}`);
+    }
+  }
+  // Her forms, where the totems are charged or her blast is under way (else the player's hits decide them).
+  // In her blast form her blast waits on the sleepwalkers, whom the player kills: counted once they are up and none
+  // is walking.
+  const walking = takeover.walkers.length === 0 || takeover.walkers.some(({ died, absorbedAt }) => died === null && absorbedAt === null);
+  if ((takeover.stage === "blast" && (takeover.blastAt !== null || !walking)) || takeover.stage === "desperate" || (takeover.stage === "totems" && takeover.chargedAt !== null)) {
+    const forms = [...rules.ids.forms, rules.ids.blast, rules.ids.desperation];
+    const game = fight.changes.find(({ t, id }) => t > start && forms.includes(id));
+    if (game && within(game.t)) count("form", run.forms[0]?.t === game.t && run.forms[0]?.id === game.id, `${at}: game ${game.t} ${game.id}, run ${run.forms[0]?.t} ${run.forms[0]?.id}`);
+  }
+  if (takeover.stage === "blast" && !walking) {
+    const game = fight.anims.find(({ t, a }) => t > start && a === rules.seqs.blast)?.t;
+    if (within(game)) count("blast", run.blast === game, `${at}: game ${game}, run ${run.blast}`);
+  }
+  const clawEnd = fight.anims.find(({ t, a }) => t > start && a === phosaniSeqs.clawRunEnd)?.t;
+  if (within(clawEnd) && encounter.stage !== "desperate") count("clawend", run.clawEnd === clawEnd, `${at}: game ${clawEnd}, run ${run.clawEnd}`);
+  if (takeover.cursedSince !== null) {
+    const game = fight.messages.find(({ t, text }) => t > start && text.includes(rules.messages.uncursed))?.t;
+    if (within(game)) count("curse", run.uncursed === game, `${at}: game ${game}, run ${run.uncursed}`);
+  }
+  // Her parasite, where the player's cure is not still to come (21 ticks weakened, 20 not).
+  const cured = fight.messages.some(({ t, text }) => t > start && text.includes(rules.messages.weakened));
+  if (takeover.infection && !cured) {
+    const game = [...fight.minions.values()].find(({ id, born }) => rules.ids.parasites.includes(id) && born > start)?.born;
+    if (within(game)) count("burst", run.burst === game, `${at}: game ${game}, run ${run.burst}`);
+  }
+}
+
+// The Corrupted Hunllef taken over at T: his attacks, his switches, his tornadoes and the floor, against what the game did.
+function checkHunllef(recording, T, taken, name) {
+  const rules = corruptedHunllefTakeoverRules;
+  const takeover = taken.config.encounterConfig.options.takeover;
+  if (!takeover.begun) return;
+  const toLocal = localTileOf(encounterRegistry.getDescriptorOfKindOrVariant(rules.kind).mapSquare);
+  const ticks = new Map(recording.lines.filter((line) => line.e === "tick").map((line) => [line.t, line]));
+  const meAt = (t) => toLocal(ticks.get(t)?.me?.tile);
+  const start = taken.tick;
+  const fight = readHunllefFight(recording, Math.min(recording.lastTick, start + 20), rules, toLocal);
+  const last = Math.min(recording.lastTick, start + 20, (fight.dead ?? Infinity) - 1);
+  const engine = buildSimulationEngine({ ...taken.config, objTypeLoader, combatSeed: T }, { encounterSeed: T });
+  engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: true });
+  const encounter = engine.encounter;
+  const kindOfShot = { [rules.projectiles.range]: "range", [rules.projectiles.magic]: "magic", [rules.projectiles.disable]: "disable" };
+  const run = { attacks: [], switches: [], born: [], gone: [], burn: null, clear: null };
+  const seen = new Set(engine.worldState.actors.keys());
+  const floorKeys = () => new Set(encounter.floor.keys());
+  let before = { keys: floorKeys(), damage: [...encounter.floor.values()].some(({ state }) => state === "damage") };
+  for (let n = 1; start + n <= last; n++) {
+    const t = start + n;
+    engine.advanceTick(meAt(t) ?? engine.player().position);
+    const visuals = engine.getLastTickEvents().filter((each) => each.type === "inferno_visual");
+    const shot = visuals.flatMap((event) => event.projectiles ?? []).map((p) => kindOfShot[p.spotAnimId]).find(Boolean);
+    for (const clip of visuals.flatMap((event) => event.animations ?? [])) {
+      if (clip.actorId !== "corrupted-hunllef") continue;
+      if (clip.clipId === "attack") run.attacks.push({ t, kind: shot ?? null });
+      else if (clip.clipId === "tornado") run.attacks.push({ t, kind: "tornado" });
+      else if (clip.clipId === "switchMagic" || clip.clipId === "switchRange") run.switches.push({ t, to: clip.clipId === "switchMagic" ? "magic" : "range" });
+    }
+    for (const id of engine.worldState.actors.keys()) if (!seen.has(id) && id.startsWith("hunllef-tornado-")) run.born.push(t);
+    for (const id of seen) if (id.startsWith("hunllef-tornado-") && !engine.worldState.actors.has(id)) run.gone.push(t);
+    seen.clear();
+    for (const id of engine.worldState.actors.keys()) seen.add(id);
+    const damage = [...encounter.floor.values()].some(({ state }) => state === "damage");
+    const keys = floorKeys();
+    if (!before.damage && damage) run.burn ??= t;
+    if (before.damage && [...before.keys].some((key) => !keys.has(key) || encounter.floor.get(key).state === "warning")) run.clear ??= t;
+    before = { keys, damage };
+  }
+  const at = `${name} ${T}`;
+  const within = (t) => t !== undefined && t !== null && t > start && t <= last;
+  const game = fight.attacks.find(({ t }) => t > start);
+  if (game && within(game.t)) {
+    const mine = run.attacks[0];
+    count("attack", mine?.t === game.t, `${at}: game ${game.t} ${game.kind}, run ${mine?.t} ${mine?.kind}`);
+    // The prayer-disabling magic is the simulator's draw: magic either way is counted as magic.
+    const style = (kind) => (kind === "disable" ? "magic" : kind);
+    if (mine) count("kind", style(mine.kind) === style(game.kind), `${at}: game ${game.kind}, run ${mine.kind}`);
+  }
+  // His switch where it is under way (after his fourth): after one of the run's own, the timing is the simulator's.
+  const gameSwitch = fight.switches.find(({ t }) => t > start);
+  if (gameSwitch && within(gameSwitch.t) && takeover.switchAt !== null) count("switch", run.switches[0]?.t === gameSwitch.t && run.switches[0]?.to === gameSwitch.to, `${at}: game ${gameSwitch.t} ${gameSwitch.to}, run ${run.switches[0]?.t} ${run.switches[0]?.to}`);
+  // His tornadoes summoned or out at T: their coming and going.
+  const born = [...fight.tornadoes.values()].map(({ born }) => born).filter((t) => t > start).sort((a, b) => a - b)[0];
+  if (within(born) && takeover.summonAt !== null) count("tornado", run.born[0] === born, `${at}: came game ${born}, run ${run.born[0]}`);
+  const gone = [...fight.tornadoes.values()].filter(({ born: b }) => b <= start).map(({ gone: g }) => g).filter((t) => t !== null && t > start).sort((a, b) => a - b)[0];
+  if (within(gone)) count("tornado", run.gone[0] === gone, `${at}: went game ${gone}, run ${run.gone[0]}`);
+  // The floor's pattern under way: its burning and its clearing, where his hitpoints stay in their third (the player's
+  // hits, which the run does not have, change its lengths).
+  const hpAt = (t) => rules.hitpoints - fight.hits.filter((hit) => hit.t <= t).reduce((sum, { amount }) => sum + amount, 0);
+  const third = (t) => rules.phaseShares.filter((share) => hpAt(t) / rules.hitpoints <= share).length;
+  const steady = (t) => third(t) === third(start);
+  const burn = fight.patterns.find(({ t, state }) => t > start && state === "damage")?.t;
+  if (within(burn) && steady(burn) && takeover.floor.some(({ state }) => state === "warning")) count("floor", run.burn === burn, `${at}: burns game ${burn}, run ${run.burn}`);
+  const clear = fight.patterns.find(({ t, state }) => t > start && state === "warning")?.t;
+  if (within(clear) && steady(clear) && takeover.floor.some(({ state }) => state === "damage")) count("floor", run.clear === clear, `${at}: clears game ${clear}, run ${run.clear}`);
+}
+
+// The Doom of Mokhaiotl taken over at T: his next turn, his shockwaves, a burrow's eyes and surfacing, what is in the
+// air landing, his larvae crawling, against what the game did.
+function checkDoom(recording, T, taken, name) {
+  const rules = doomTakeoverRules;
+  const takeover = taken.config.encounterConfig.options.takeover;
+  if (!takeover.begun) return;
+  const toLocal = localTileOf(encounterRegistry.getDescriptorOfKindOrVariant(taken.kind).mapSquare);
+  const start = taken.tick;
+  // The delve taken over, to the end of the window or the next delve.
+  let fight = readDoomRun(recording, Math.min(recording.lastTick, start + 20), rules, toLocal);
+  if (fight.delve?.delve !== takeover.delve || fight.delve.at > start) fight = readDoomRun(recording, fight.delve.at - 1, rules, toLocal);
+  const d = fight.delve;
+  const last = Math.min(recording.lastTick, start + 20, (d.dead ?? Infinity) - 1);
+  const atStart = readDoomRun(recording, start, rules, toLocal).delve;
+  const larvae = [...atStart.larvae.entries()].filter(([, { born, dead, gone }]) => born <= start && (dead === null || dead > start) && (gone === null || gone > start));
+  const larvaTiles = new Map(larvae.map(([i]) => [i, new Map()]));
+  for (const line of recording.lines) {
+    if (line.e !== "tick" || line.t <= start || line.t > last) continue;
+    for (const npc of line.npcs ?? []) if (larvaTiles.has(npc.who?.i) && npc.tile) larvaTiles.get(npc.who.i).set(line.t, String(toLocalOf(npc.tile)));
+  }
+  function toLocalOf(point) {
+    const square = rules.squares.find(({ x, y }) => point.x >= x * 64 && point.x < x * 64 + 64 && point.y >= y * 64 && point.y < y * 64 + 64);
+    return square ? [point.x - square.x * 64, point.y - square.y * 64] : toLocal(point);
+  }
+  const engine = buildSimulationEngine({ ...taken.config, objTypeLoader, combatSeed: T }, { encounterSeed: T });
+  engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: true });
+  const encounter = engine.encounter;
+  const kindOfClip = { orb: "orb", rockThrow: "rock", tongue: "tongue" };
+  const run = { turns: [], slams: [], returns: [], eyes: [], surfaced: [], hits: new Set(), rocks: new Map(), steps: new Map() };
+  const larvaAt = (n) => engine.worldState.actors.get("doom-larva-" + n)?.position;
+  const larvaFrom = larvae.map((_, n) => String(larvaAt(n)));
+  let phase = encounter.phase;
+  let wave = encounter.shockwave.active !== null;
+  for (let n = 1; start + n <= last; n++) {
+    const t = start + n;
+    engine.advanceTick(fight.me.get(t) ?? engine.player().position);
+    const visuals = engine.getLastTickEvents().filter((event) => event.type === "inferno_visual");
+    for (const clip of visuals.flatMap((event) => event.animations ?? [])) {
+      if (clip.actorId !== "doom") continue;
+      if (kindOfClip[clip.clipId]) run.turns.push({ t, kind: kindOfClip[clip.clipId] });
+      if (clip.clipId === "areaSlam") run.slams.push(t);
+      if (clip.clipId === "areaReturn") run.returns.push(t);
+      if (clip.clipId === "emerge") run.surfaced.push(t);
+    }
+    if (visuals.some((event) => (event.graphics ?? []).some((graphic) => graphic.spotAnimId === rules.graphics.eye))) run.eyes.push(t);
+    if (phase === "attacks" && encounter.phase === "raising") run.turns.push({ t, kind: "shield" });
+    // Delves 1-4: his turn for the earth, which comes up the tick after (from delve 5 it comes as he surfaces).
+    if (!wave && encounter.shockwave.active !== null && !rules.delves[d.delve - 1].burrows) run.turns.push({ t: t - 1, kind: "earth" });
+    phase = encounter.phase;
+    wave = encounter.shockwave.active !== null;
+    for (const hit of engine.damageHistory.filter((hit) => hit.tick === n)) run.hits.add(t);
+    for (const key of encounter.rocks.standing) if (!run.rocks.has(key)) run.rocks.set(key, t);
+    larvae.forEach((_, index) => {
+      if (!run.steps.has(index) && String(larvaAt(index)) !== larvaFrom[index]) run.steps.set(index, t);
+    });
+  }
+  const at = `${name} ${T}`;
+  const within = (t) => t !== undefined && t !== null && t > start && t <= last;
+  const turns = replayDoomTurns(d, last, rules, rules.delves[d.delve - 1]).turns;
+  const game = turns.find(({ t }) => t > start);
+  if (takeover.phase === "attacks" && !takeover.charge && takeover.chargeMaybeAt === null && game && within(game.t)) {
+    const mine = run.turns[0];
+    count("turn", mine?.t === game.t, `${at}: game ${game.t} ${game.kind}, run ${mine?.t} ${mine?.kind}`);
+    if (mine?.t === game.t) count("kind", mine.kind === game.kind, `${at}: game ${game.kind}, run ${mine.kind}`);
+  }
+  if (takeover.shockwave?.active) {
+    const slam = d.anims.find(({ t, a }) => t > start && a === rules.seqs.areaSlam)?.t;
+    if (within(slam)) count("wave", run.slams[0] === slam, `${at}: slam game ${slam}, run ${run.slams[0]}`);
+    const end = d.anims.find(({ t, a }) => t > start && a === rules.seqs.areaReturn)?.t;
+    if (within(end)) count("wave", run.returns[0] === end, `${at}: ends game ${end}, run ${run.returns[0]}`);
+  }
+  if (takeover.burrow) {
+    const eye = d.eyes.find(({ t }) => t > start)?.t;
+    if (within(eye)) count("eye", run.eyes[0] === eye, `${at}: game ${eye}, run ${run.eyes[0]}`);
+    const surfaced = d.changes.find(({ t, from, to }) => t > start && from === rules.ids.burrowed && to === rules.ids.doom)?.t;
+    if (within(surfaced)) count("surface", run.surfaced[0] === surfaced, `${at}: game ${surfaced}, run ${run.surfaced[0]}`);
+  }
+  for (const { landsAt } of takeover.shots) {
+    const t = start + landsAt;
+    if (within(t)) count("shot", run.hits.has(t) === d.meHits.some((hit) => hit.t === t), `${at}: lands ${t}, game ${d.meHits.some((hit) => hit.t === t)}, run ${run.hits.has(t)}`);
+  }
+  const rocksLanding = [...takeover.landings.map(({ landAt }) => start + landAt), ...takeover.throws.map(({ burstAt }) => start + burstAt + 3)];
+  for (const t of rocksLanding) {
+    if (!within(t)) continue;
+    const standing = recording.lines.filter((line) => line.t === t && line.e === "obj" && line.id === rules.locs.rock).map((line) => String(toLocalOf(line)));
+    const ran = [...run.rocks].filter(([, when]) => when === t).map(([key]) => key);
+    count("rock", standing.some((key) => ran.includes(key)), `${at}: on ${t}, game ${standing.join(" ")}, run ${ran.join(" ")}`);
+  }
+  larvae.forEach(([i], index) => {
+    const first = [...larvaTiles.get(i)].find(([, tile]) => tile !== String(atStart.larvae.get(i).tile))?.[0];
+    if (within(first)) count("larva", run.steps.get(index) === first, `${at}: larva ${i}, game ${first}, run ${run.steps.get(index)}`);
+  });
+}
+
+// Duke Sucellus taken over at T: his next action, a slam and a gaze under way, the spits to come and the gas, against
+// what the game did.
+function checkDuke(recording, T, taken, name) {
+  const rules = dukeTakeoverRules;
+  const takeover = taken.config.encounterConfig.options.takeover;
+  if (!takeover.begun) return;
+  const toLocal = localTileOf(encounterRegistry.getDescriptorOfKindOrVariant(taken.kind).mapSquare);
+  const start = taken.tick;
+  const { kill, me } = readDukeFight(recording, Math.min(recording.lastTick, start + 20), rules, toLocal);
+  const last = Math.min(recording.lastTick, start + 20, (kill.dead ?? Infinity) - 1);
+  const version = rules.kinds[taken.kind];
+  const wakeAt = kill.wakeAt ?? kill.wakingAt + rules.wakeDelayTicks - rules.poisonTicks;
+  const game = replayDukeActions({ ...kill, wakeAt }, last, rules, version).actions;
+  const meHits = recording.lines.filter((line) => line.e === "hit" && line.who?.k === "me" && line.t > start && line.t <= last);
+  const gone = recording.lines.filter((line) => line.e === "spot" && line.who?.id !== rules.ids.boss && line.t > start && line.t <= last && (line.spot ?? []).some(({ id }) => id === 2433)).map((line) => line.t);
+  const engine = buildSimulationEngine({ ...taken.config, objTypeLoader, combatSeed: T }, { encounterSeed: T });
+  engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: true });
+  const kindOfClip = { melee: "auto", magic: "auto", gaze: "gaze" };
+  const run = { actions: [], spits: [], gasEnds: [] };
+  for (let n = 1; start + n <= last; n++) {
+    const t = start + n;
+    engine.advanceTick(me.get(t) ?? engine.player().position);
+    const visuals = engine.getLastTickEvents().filter((event) => event.type === "inferno_visual");
+    for (const clip of visuals.flatMap((event) => event.animations ?? [])) {
+      if (clip.actorId !== "duke-sucellus") continue;
+      if (kindOfClip[clip.clipId]) run.actions.push({ t, kind: kindOfClip[clip.clipId] });
+      if (clip.clipId === "gas") run.spits.push(t);
+    }
+    if (visuals.some((event) => (event.graphics ?? []).some((graphic) => graphic.spotAnimId === 2433))) run.gasEnds.push(t);
+  }
+  // A spit that starts his gas is an action; the further ones of it (the run's, or those to come at the takeover) are
+  // not.
+  const further = (t) => takeover.spits.some((spit) => start + spit.at === t)
+    || run.actions.some((action) => action.kind === "gas" && t > action.t && rules.spitOffsets.includes(t - action.t));
+  for (const t of run.spits) if (!further(t)) run.actions.push({ t, kind: "gas" });
+  run.actions.sort((a, b) => a.t - b.t);
+  const at = `${name} ${T}`;
+  const within = (t) => t !== undefined && t !== null && t > start && t <= last;
+  const next = game.find(({ t }) => t > start);
+  if (next && within(next.t)) {
+    const mine = run.actions[0];
+    const kind = next.kind === "melee" || next.kind === "magic" ? "auto" : next.kind;
+    count("act", mine?.t === next.t, `${at}: game ${next.t} ${kind}, run ${mine?.t} ${mine?.kind}`);
+    if (mine?.t === next.t) count("kind", mine.kind === kind, `${at}: game ${kind}, run ${mine.kind}`);
+  }
+  const hitsAt = (t, source) => engine.damageHistory.some((hit) => hit.tick === t - start && hit.source === source);
+  for (const slamAt of takeover.slams) {
+    const t = start + slamAt;
+    if (within(t)) count("slam", hitsAt(t, "Duke Sucellus' slam") === meHits.some((hit) => hit.t === t), `${at}: on ${t}, game ${meHits.some((hit) => hit.t === t)}, run ${hitsAt(t, "Duke Sucellus' slam")}`);
+  }
+  if (takeover.gaze && takeover.gaze.checkAt <= 0) {
+    const t = start + takeover.gaze.hitAt;
+    if (within(t)) count("gaze", hitsAt(t, "Duke Sucellus' gaze") === takeover.gaze.hit, `${at}: on ${t}, game ${takeover.gaze.hit}, run ${hitsAt(t, "Duke Sucellus' gaze")}`);
+  }
+  for (const spit of takeover.spits) {
+    const t = start + spit.at;
+    if (within(t)) count("spit", run.spits.includes(t) && kill.spits.some((each) => each.t === t), `${at}: on ${t}, run ${run.spits.includes(t)}`);
+  }
+  for (const cloud of takeover.clouds) {
+    const t = start + cloud.endAt;
+    if (within(t)) count("gas", run.gasEnds.includes(t) === gone.includes(t), `${at}: ends ${t}, game ${gone.includes(t)}, run ${run.gasEnds.includes(t)}`);
+  }
+}
+
+// Vorkath taken over at T: her turns, the acid's rapid fire, the spawn and her attacks in the air, against the game's.
+function checkVorkath(recording, T, taken, name) {
+  const rules = vorkathTakeoverRules;
+  const takeover = taken.config.encounterConfig.options.takeover;
+  if (!takeover.begun) return;
+  const toLocal = localTileOf(encounterRegistry.getDescriptorOfKindOrVariant(taken.kind).mapSquare);
+  const start = taken.tick;
+  const { kill, me } = readVorkathFight(recording, Math.min(recording.lastTick, start + 20), rules, toLocal);
+  const died = recording.lines.find((line) => line.e === "death" && line.who?.k === "me" && line.t > start)?.t ?? Infinity;
+  const last = Math.min(recording.lastTick, start + 20, (kill.dead ?? Infinity) - 1, died - 1);
+  const meHits = recording.lines.filter((line) => line.e === "hit" && line.who?.k === "me" && line.t > start && line.t <= last).map((line) => line.t);
+  const engine = buildSimulationEngine({ ...taken.config, objTypeLoader, combatSeed: T }, { encounterSeed: T });
+  engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: true });
+  const run = { turns: [], rapid: [], freeze: null, spawn: null, spawnGone: null };
+  let frozen = takeover.frozenUntil > 0;
+  for (let n = 1; start + n <= last; n++) {
+    const t = start + n;
+    engine.advanceTick(me.get(t) ?? engine.player().position);
+    const visuals = engine.getLastTickEvents().filter((event) => event.type === "inferno_visual");
+    const projectiles = visuals.flatMap((event) => event.projectiles ?? []).map((projectile) => projectile.spotAnimId);
+    for (const clip of visuals.flatMap((event) => event.animations ?? [])) {
+      if (clip.actorId !== "vorkath") continue;
+      if (clip.clipId === "acid") run.turns.push({ t, kind: "acid" });
+      else if (clip.clipId === "breath") run.turns.push({ t, kind: projectiles.includes(rules.spots.ice) ? "ice" : "standard" });
+      else if (clip.clipId === "melee" || clip.clipId === "high") run.turns.push({ t, kind: "standard" });
+    }
+    if (projectiles.includes(rules.spots.rapid)) run.rapid.push(t);
+    const state = engine.encounter.getSnapshot().state;
+    if (!frozen && state.frozen && run.freeze === null) run.freeze = t;
+    frozen = state.frozen;
+    if (run.spawn === null && engine.worldState.actors.get("vorkath-spawn")?.alive && !takeover.spawn) run.spawn = t;
+    if (run.spawnGone === null && (run.spawn !== null || takeover.spawn) && !state.spawnAlive && state.phase !== "spawn") run.spawnGone = t;
+  }
+  const at = `${name} ${T}`;
+  const within = (t) => t !== undefined && t !== null && t > start && t <= last;
+  const kindOf = (turn) => (turn.kind === "acid" || turn.kind === "ice" ? turn.kind : "standard");
+  // Under way at the takeover, the spawn goes as the player kills it or it reaches them: the run's player does not
+  // attack, so her next turn is counted only where the spawn is gone already, or going.
+  const spawnDecided = takeover.phase !== "spawn" || takeover.spawnGoneAt !== null || takeover.spawn?.exploding;
+  const next = kill.turns.find(({ t }) => t > start);
+  if (next && within(next.t) && spawnDecided) {
+    const mine = run.turns[0];
+    count("turn", mine?.t === next.t, `${at}: game ${next.t} ${kindOf(next)}, run ${mine?.t} ${mine?.kind}`);
+    const special = kindOf(next) !== "standard" || mine?.kind !== "standard";
+    if (mine?.t === next.t && !(special && takeover.nextSpecial === null)) count("kind", mine.kind === kindOf(next), `${at}: game ${kindOf(next)}, run ${mine.kind}`);
+  }
+  if (takeover.acid) {
+    const game = kill.rapid.filter(({ t }) => t > start && t <= last).map(({ t }) => t);
+    count("rapid", String(game) === String(run.rapid), `${at}: game ${game}, run ${run.rapid}`);
+  }
+  if (takeover.freezeAt !== null) {
+    const game = kill.frozen.find((t) => t > start);
+    if (within(game)) count("freeze", run.freeze === game, `${at}: game ${game}, run ${run.freeze}`);
+  }
+  if (takeover.spawnLanding || takeover.freezeAt !== null) {
+    const game = kill.spawns.find((spawn) => spawn.at > start)?.at;
+    if (within(game)) count("spawn", run.spawn === game, `${at}: game ${game}, run ${run.spawn}`);
+  }
+  if (takeover.phase === "spawn" && spawnDecided) {
+    const game = kill.turns.find(({ t }) => t > start)?.t;
+    if (within(game)) count("resume", run.turns[0]?.t === game, `${at}: game ${game}, run ${run.turns[0]?.t}`);
+  }
+  const runHit = (t) => engine.damageHistory.some((hit) => hit.tick === t - start);
+  for (const each of [...takeover.shots, ...takeover.breaths]) {
+    const t = start + each.landsAt;
+    if (within(t)) count("landing", runHit(t) && meHits.includes(t), `${at}: ${each.kind} on ${t}, game ${meHits.includes(t)}, run ${runHit(t)}`);
+  }
+  for (const fireball of takeover.fireballs) {
+    const t = start + fireball.landsAt;
+    const near = (tile) => tile && Math.max(Math.abs(tile[0] - fireball.tile[0]), Math.abs(tile[1] - fireball.tile[1])) <= 1;
+    // The game's player on or beside its tile the tick before (encounter.js, landFireball) is hit; the run's walks there.
+    const fired = engine.damageHistory.some((hit) => hit.tick === t - start && hit.source === "Fireball");
+    const game = near(me.get(t - 1)) && meHits.includes(t);
+    if (within(t)) count("landing", fired === game, `${at}: fireball on ${t}, game ${game}, run ${fired}`);
   }
 }
 
