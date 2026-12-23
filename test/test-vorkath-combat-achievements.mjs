@@ -47,7 +47,9 @@ async function trackScenario(script, storage = memoryStorage()) {
   assert.equal(kill.run.ended, "kill");
   assert.equal(reasons.stick_em_with_the_pointy_end, "You attacked with a weapon other than a melee one.");
   assert.equal(reasons.the_fremennik_way, "You attacked with something other than your fists.");
-  assert.equal(reasons.faithless_encounter, "You lost prayer points.");
+  assert.equal(reasons.faithless_encounter, undefined, "Infinite Prayer keeps the points Protect from Missiles drains");
+  const drained = await trackScenario({ ...fight("crossbow-kill"), name: "vorkath/crossbow-kill-drained", mechanics: { ...fight("crossbow-kill").mechanics, infinitePrayer: false } });
+  assert.equal(Object.fromEntries(drained.failed.map(([id, , reason]) => [id, reason])).faithless_encounter, "You lost prayer points.");
   assert.equal(kill.run.facts.zombieDestroyed, undefined, "Crumble Undead: not Zombie Destroyer");
   assert.equal(kill.run.facts.walked, undefined, "no attack in the acid: not The Walk");
   assert.ok(kill.run.attacks > 0 && kill.run.spells.has("Crumble Undead"));
