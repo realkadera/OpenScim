@@ -32,6 +32,9 @@ export const combatAchievementBosses = [
   { monster: "Fortis Colosseum", kinds: ["sol_heredit"], shared: false },
   // TzTok-Jad's wave (63) of the Fight Caves on its own: its tasks ask for the whole cave.
   { monster: "TzTok-Jad", kinds: ["fight_caves_jad"], shared: false },
+  // The Theatre of Blood's last room on its own: the two of its tasks that are about her room alone are judged
+  // (client/encounters/verzik/combatAchievements.js).
+  { monster: "Theatre of Blood", kinds: ["verzik"], shared: false },
 ];
 
 /** The boss of an encounter kind, or null. */
