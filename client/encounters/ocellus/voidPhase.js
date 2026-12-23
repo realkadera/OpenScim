@@ -45,6 +45,9 @@ const voidShotHitTicks = 2; // OBS (REC)
 const voidShotFlight = { start: 45, end: 60, startHeight: 435, endHeight: 124, slope: 100 }; // OBS (REC), cycles
 const sweepDamage = [22, 28]; // OBS (REC, 12 hits): 22 to 28, through Protect from Melee
 const sweepHitTicks = 1; // OBS (REC): its graphics and its hit a tick after his swing
+// OBS (REC, 35 fights): he stands still on his swing's tick and the next (717 of 717), and goes after a player out of his
+// reach from 2 ticks on (25 of 26).
+const sweepStandTicks = 1;
 // OBS (REC, 6 raids: 18 Void Spins, 9 Untethers, 9 Insolences): each special's sequences, in ticks from its start, and
 // the ticks to his next standard attack. The Spin's last swing comes later in each quadrant (OBS (REC): +5, +8, +11).
 const specials = {
@@ -153,6 +156,7 @@ export class VoidPhase {
     this.ground = []; // debris and cracks: { kind, locId, tile, rotation, from, until }
     this.rubble = []; // { tile, landsAt }
     this.floatUntil = -Infinity; // Untether: out of melee's reach until
+    this.lastMarksFrom = null; // the tick of "End...": the last island's marks (marks())
     this.penalised = new Set(); // Void Spin: explosion ticks the player kept an overhead for
   }
   get active() {
@@ -313,6 +317,7 @@ export class VoidPhase {
     this.lastActionAt = context.tick;
     if (action === "sweep") {
       this.nextAt = context.tick + afterSweepTicks;
+      this.busyUntil = context.tick + sweepStandTicks;
       this.swing(boss, player, context);
       return none;
     }
@@ -424,18 +429,14 @@ export class VoidPhase {
   }
   bindVine(context, done) {
     const player = context.world.getPlayer();
-    if (this.vine || !this.active || this.obliterating || done !== this.destroyed.length ||
+    if (!this.e.vineOn || this.vine || !this.active || this.obliterating || done !== this.destroyed.length ||
         !this.e.boss(context.world)?.alive || !this.onHisIsland(player)) return;
-    // Inferred solo placement: an adjacent target so even melee can break the bind.
-    // The engine cannot attack an NPC sharing the player's tile.
-    const [x, y] = player.position;
-    const choices = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].filter((tile) =>
-      islandOf(tile) === this.quadrant && isFloor(tile) && this.standable(tile) &&
-      !this.e.bombs.bombs.some(({ id }) => sameTile(context.world.getNpc(id)?.position ?? [], tile)));
-    const tile = choices.find((t) => !covers(this.e.boss(context.world).position, t)) ?? choices[0];
-    if (!tile) return;
+    // OBS (REC, 85 of 85 in 35 fights): on the bound player's own tile. WIKI (Void Vine): only a teammate can attack it
+    // directly, the player it binds only with a Venator bow, a barrage or chinchompas. inferred: alone, he can himself,
+    // with anything, as he has no teammate to.
+    const tile = [...player.position];
     const id = "ocellus-vine-" + context.tick;
-    this.e.bombs.spawnTarget(context, id, tile, voidVine, vineHp);
+    this.e.bombs.spawnTarget(context, id, tile, voidVine, vineHp, { attackableFromUnder: true });
     this.vine = { id, tile, expires: context.tick + vineDuration };
     this.e.visual(context, { graphics: [this.e.onTile(voidSpots.vineStart, tile)] });
     const idle = (ctx, delay = 0) => {
@@ -744,10 +745,10 @@ export class VoidPhase {
   marks(now) {
     const { afterSplit, afterRuin } = islandMarks;
     if (this.obliterating) return now === this.obliterating.startedAt ? { island: this.obliterating.quadrant, stage: "flash", startTick: now } : null;
-    if (this.quadrant === null || this.thresholdsPassed >= thresholds.length || this.splitAt === null) return null;
+    if (this.quadrant === null || this.splitAt === null) return null;
     const last = this.destroyed[this.destroyed.length - 1];
-    const from = last === undefined ? this.splitAt + afterSplit : this.destroyedAt[last] + afterRuin;
-    if (now < from) return null;
+    const from = this.thresholdsPassed >= thresholds.length ? this.lastMarksFrom : last === undefined ? this.splitAt + afterSplit : this.destroyedAt[last] + afterRuin;
+    if (from === null || now < from) return null;
     return now === from ? { island: this.quadrant, stage: "appear", startTick: from } : { island: this.quadrant, stage: "stand", startTick: from + 1 };
   }
   snapshot() {

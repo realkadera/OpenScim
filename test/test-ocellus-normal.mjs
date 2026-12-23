@@ -60,6 +60,27 @@ const protections = { melee: "ProtectMelee", magic: "ProtectMagic", range: "Prot
 const distance = ([x, y], [a, b]) => Math.max(Math.abs(x - a), Math.abs(y - b));
 const floor = Array.from({ length: 23 * 23 }, (_, i) => [20 + (i % 23), 30 + Math.floor(i / 23)]).filter(isFloor);
 
+// The tile a tick's run (two steps) along the shortest way over tiles that are `open`; `to` itself with no such way.
+function stepToward(from, to, open) {
+  const before = new Map([[from.join(), null]]);
+  for (const queue = [from]; queue.length; ) {
+    const tile = queue.shift();
+    if (tile.join() === to.join()) {
+      const way = [];
+      for (let at = tile; at; at = before.get(at.join())) way.unshift(at);
+      return way[Math.min(2, way.length - 1)];
+    }
+    for (const [dx, dy] of steps.slice(0, 8)) {
+      const next = [tile[0] + dx, tile[1] + dy];
+      const straight = !dx || !dy || (open([tile[0] + dx, tile[1]]) && open([tile[0], tile[1] + dy]));
+      if (before.has(next.join()) || !open(next) || !straight) continue;
+      before.set(next.join(), tile);
+      queue.push(next);
+    }
+  }
+  return to;
+}
+
 function playEncounter(seed, switchMelee) {
   const engine = start(seed, switchMelee);
   const attacks = new Set();
@@ -160,7 +181,13 @@ function playEncounter(seed, switchMelee) {
       }
     } else if (phase === "curses" && boss?.alive) {
       pray(curse.blast?.inTicks === 1 ? protections[curse.blast.style] : null);
-      if (curse.fragment) walk(curse.fragment.tile);
+      // The void can be walked on, but hurts: off it first, by the shortest way.
+      const onVoid = (tile) => (curse.ring === "inner" ? edge(tile) <= 1 : curse.ring === "outer" ? edge(tile) > 1 : false);
+      // On the fragment it is taken before this tick's step, so the step is free for the chains.
+      if (curse.fragment && distance(here, curse.fragment.tile)) walk(stepToward(here, curse.fragment.tile, (tile) => islandOf(tile) === v.quadrant && edge(tile) > 0 && !onVoid(tile)));
+      else if (onVoid(here)) {
+        walk(floor.filter((tile) => islandOf(tile) === v.quadrant && edge(tile) > 0 && !onVoid(tile)).sort((a, b) => distance(here, a) - distance(here, b))[0]);
+      }
       else if (dodge.has(curse.cycleTick)) {
         const step = steps
           .map(([x, y]) => [here[0] + x, here[1] + y])

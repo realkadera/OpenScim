@@ -127,9 +127,10 @@ export class VoidBombs {
     this.e.later(spawnSoundTicks, (ctx) => ctx.world.getNpc(id) && ctx.tickEvents.emit({ type: "ocellus_bomb", sound: "spawn", tile: [...tile] }), true);
   }
   // The vine shares the stationary actor, but has no bomb timer, max hit or kill reward.
-  spawnTarget(context, id, tile, type, hp) {
+  spawnTarget(context, id, tile, type, hp, extra = {}) {
     context.spawnNpc(bombDefinition.createActor(
       {
+        ...extra,
         id, kind: "npc", role: "minion", npcTypeId: type.npcTypeId, archetypeId: type.name.toLowerCase().replace(/ /g, "-"), size: 1, alive: true,
         position: [...tile], previousPosition: [...tile], facing: 0, history: new Map(), spawnTick: context.tick,
         vitals: { hp, maxHp: hp },

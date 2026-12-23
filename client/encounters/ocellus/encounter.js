@@ -329,7 +329,7 @@ class OcellusEncounter {
     return { encounterSeed: this.seed };
   }
   getDefaultMechanicsConfig() {
-    return { [startPhaseKey]: "phase1" };
+    return { ...defaultMechanics };
   }
   getDefaultPlayerStart() {
     return [...playerStart];
@@ -342,8 +342,8 @@ class OcellusEncounter {
   getArenaConfig() {
     return (this.arena ??= buildArena());
   }
-  // His third and fourth phases take floor away (voidPhase.js, cursePhase.js); the engine takes this again as a replay
-  // is rebuilt.
+  // His third phase takes floor away (voidPhase.js), and his fourth the tiles under him (cursePhase.js); the engine takes
+  // this again as a replay is rebuilt.
   refineArenaConfig(arena) {
     if (this.blade.active) return this.blade.refine(arena);
     return this.curse.refine(this.void.refine(arena));
@@ -352,6 +352,7 @@ class OcellusEncounter {
     this.random = createSeededRandom(this.seed);
     this.startRun();
     this.startPhase = startPhases.some(({ value }) => value === mechanics?.[startPhaseKey]) ? mechanics[startPhaseKey] : "phase1";
+    this.vineOn = mechanics?.[voidVineKey] !== false;
     const boss = context?.world.actors.get(bossActorId);
     if (!boss) return;
     Object.assign(boss, { position: [...bossStart], previousPosition: [...bossStart], npcTypeId: npcTypeIds.dormant, untargetable: true, overheadPrayers: undefined, lockedFacing: undefined });
@@ -984,6 +985,9 @@ function buildArena() {
 // A practice choice: the fight from the start, or from his second or third phase (as if his shield had just broken
 // in the centre, or the Blade had just gone).
 export const startPhaseKey = "ocellusStartPhase";
+export const voidVineKey = "ocellusVoidVine";
+const defaultMechanics = { [startPhaseKey]: "phase1", [voidVineKey]: true };
+const voidVineInfo = "The vine that binds you after his first Void Spin in each quadrant. In the game a teammate breaks it; alone you have to. Switch it off to learn the rest of the phase. Applies from your next attempt.";
 const startPhases = [
   { value: "phase1", label: "Phase 1" },
   { value: "blade", label: "Phase 2" },
@@ -1014,8 +1018,11 @@ export const ocellusDefinition = {
     loadouts: ocellusLoadouts,
   },
   controls: {
-    defaultMechanicsConfig: { [startPhaseKey]: "phase1" },
-    mechanicsToggles: [{ key: startPhaseKey, label: "Start at", setup: true, choices: startPhases }],
+    defaultMechanicsConfig: { ...defaultMechanics },
+    mechanicsToggles: [
+      { key: startPhaseKey, label: "Start at", setup: true, choices: startPhases },
+      { key: voidVineKey, label: "Void Vine", setup: true, info: voidVineInfo },
+    ],
     bossHpPresets: phasePresets, debugActions: [] },
 };
 export { ocellusDefinition as definition };

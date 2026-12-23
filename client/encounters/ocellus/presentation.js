@@ -78,39 +78,6 @@ const voidObjects = (v) => [
     return voidLoc(`${piece.kind}-${piece.from}${fading ? "-fading" : ""}`, tile, 22, fading ? piece.until - 1 : undefined);
   }),
 ];
-// His fourth phase's void under him (OBS (REC): 26209 on his footprint's tiles) is not drawn: its model is the same
-// starfield, which the scene would draw white, and he stands over those tiles.
-// CACHE: his graphics' models with the void's starfield texture (215) on their faces: his fourth phase's void (62686,
-// 4367 to 4372), Untether's void under him (62702, 4319) and his mark (62703, 4321), the Void Blasts' (62698, 4325 to
-// 4330), and 62371 (4307), 62763 (4305) and 62672 (4276).
-const voidModels = new Set([62686, 62702, 62703, 62698, 62371, 62763, 62672]);
-const voidTexture = 215;
-// The void's faces: the rim's hue and saturation (CACHE: 51158) near black (lightness 3 of 127), as the recordings' void
-// looks (black, starred); a colour of 0 is drawn as nothing.
-const voidColour = (51158 & ~127) | 3;
-// His void graphics are a starfield texture (215) with a purple rim. The scene draws graphics untextured, a textured
-// face taking its light level for its colour (near white); here those models' starfield faces are made plain faces of
-// near black, so the void shows dark with its rim, without the stars,
-// over the floor it takes. (OcellusScene calls this as the graphics' loader is bound, before any is built.)
-function darkenVoid(loader) {
-  const models = loader?.modelLoader;
-  if (!models || models.ocellusDark) return;
-  models.ocellusDark = true;
-  const getModel = models.getModel.bind(models);
-  const darkened = new WeakSet();
-  models.getModel = (id, ...more) => {
-    const model = getModel(id, ...more);
-    if (!voidModels.has(id) || !model || darkened.has(model)) return model;
-    darkened.add(model);
-    for (let face = 0; face < model.faceCount; face++) {
-      if (model.faceTextures?.[face] !== voidTexture) continue;
-      model.faceTextures[face] = -1;
-      if (model.faceRenderTypes) model.faceRenderTypes[face] = 0;
-      model.faceColors[face] = voidColour;
-    }
-    return model;
-  };
-}
 // The room's sword on the middle tile while the Blade is out (bladePhase.js, ids.js bladeLocs): the map's is hidden
 // from the Blade's coming (OcellusScene), and this one drawn in its place, its animation from the tick it started.
 const sword = ({ locId, seqId, startTick }) => ({
@@ -177,8 +144,87 @@ const bossClips = {
   ...curseSeqs,
 };
 
+// The void's starfield, on the faces of his void graphics (CACHE: texture 215, sprite 8803, no animation of its own;
+// models 62686, his fourth phase's void, 62702 and 62703, Untether's, 62698, the Void Blasts', 62371, 62763 and 62672).
+// OBS (a player's footage of his fourth phase): white stars on black, still as the camera turns; now and then a star
+// slowly shrinks to its centre, stays small a while and grows back. Nothing in the cache does that, so it is done here
+// (renderConfig.textureAnimators), each star in its own turn, by a hash of the star and the time: nothing is drawn from
+// the fight's random stream. inferred: every timing, by eye from the footage.
+const voidTexture = 215;
+const starCycleMs = 9000;
+const starShrinkMs = 1500;
+const starSmallMs = 1500;
+const starRegrowMs = 600;
+const starShrinkChance = 0.25; // of a star's cycles
+function starHash(a, b) {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+function twinklingStars() {
+  let stars = null;
+  return (timeMs, base, out, size) => {
+    if (!stars) {
+      // A star: 4-connected texels lighter than the sky (CACHE: black), glow and all; its centre the brightest, its
+      // core the centre and the four texels beside it, its arms the rest.
+      const bright = (i) => base[i * 4] + base[i * 4 + 1] + base[i * 4 + 2] > 24;
+      const seen = new Uint8Array(size * size);
+      stars = [];
+      for (let start = 0; start < size * size; start++) {
+        if (seen[start] || !bright(start)) continue;
+        const texels = [];
+        const queue = [start];
+        seen[start] = 1;
+        while (queue.length) {
+          const i = queue.pop();
+          texels.push(i);
+          const x = i % size, y = (i / size) | 0;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const j = ((y + dy + size) % size) * size + ((x + dx + size) % size);
+            if (!seen[j] && bright(j)) { seen[j] = 1; queue.push(j); }
+          }
+        }
+        const sum = (i) => base[i * 4] + base[i * 4 + 1] + base[i * 4 + 2];
+        const centre = texels.reduce((a, b) => (sum(b) > sum(a) ? b : a));
+        const cx = centre % size, cy = (centre / size) | 0;
+        const wrap = (d) => Math.min(Math.abs(d), size - Math.abs(d));
+        const arms = [];
+        for (const i of texels) {
+          const d = wrap((i % size) - cx) + wrap(((i / size) | 0) - cy);
+          if (d > 1) arms.push({ i, d });
+        }
+        if (arms.length) stars.push({ centre, arms, reach: Math.max(...arms.map((arm) => arm.d)) });
+      }
+    }
+    out.set(base);
+    stars.forEach((star, n) => {
+      // The texture repeats on every tile, so each star's copies shrink together: the stars take turns in the cycle.
+      const offset = (n / stars.length) * starCycleMs;
+      const cycle = Math.floor((timeMs + offset) / starCycleMs);
+      const within = (timeMs + offset) % starCycleMs;
+      if (within >= starShrinkMs + starSmallMs + starRegrowMs || starHash(n, cycle) >= starShrinkChance) return;
+      const shrunk =
+        within < starShrinkMs
+          ? within / starShrinkMs
+          : within < starShrinkMs + starSmallMs
+            ? 1
+            : 1 - (within - starShrinkMs - starSmallMs) / starRegrowMs;
+      // The star's edge, from its reach to its core (distance 1); a texel at the edge fades as it passes.
+      const edge = star.reach - shrunk * (star.reach - 1);
+      for (const { i, d } of star.arms) {
+        const keep = Math.max(0, Math.min(1, edge - d + 1));
+        if (keep >= 1) continue;
+        // The sky is black (CACHE), so a texel fades by its colour scaled down.
+        out[i * 4] = base[i * 4] * keep;
+        out[i * 4 + 1] = base[i * 4 + 1] * keep;
+        out[i * 4 + 2] = base[i * 4 + 2] * keep;
+      }
+    });
+  };
+}
 const renderConfig = {
   terrainMapSquare: ocellusMapSquare,
+  textureAnimators: { [voidTexture]: twinklingStars() },
   // OBS (REC): the room's floor and walls are on plane 1, and the levels round it: every plane is drawn, each at its
   // own height.
   locRender: { bounds: null, levels: [0, 1, 2, 3] },
@@ -202,18 +248,6 @@ export const presentation = (BaseScene) => ({
   renderConfig,
   sceneBuilder(context) {
     class OcellusScene extends BaseScene {
-      constructor(...args) {
-        super(...args);
-        // The graphics' loader is bound before any is built: the void's model is darkened as it comes (darkenVoid).
-        const graphics = this.spotAnimRenderer;
-        if (graphics?.bindLoader) {
-          const bind = graphics.bindLoader.bind(graphics);
-          graphics.bindLoader = (loader, ...more) => {
-            darkenVoid(loader);
-            return bind(loader, ...more);
-          };
-        }
-      }
       // OBS (REC): the player, Ocellus and his graphics stand on plane 1.
       setTerrainHeightsAndBounds(map, bounds) {
         super.setTerrainHeightsAndBounds(map, bounds);

@@ -199,8 +199,8 @@ export const cornerLocIds = [62894, 62895];
 // OBS (REC: 4 raids, to the tick): on the island he and the player are on, a pair of objects (shape 10) on its edge
 // beside its two arms' middle rocks: each appears (63003 or 63004, 14977) 11 ticks after the arms fall, or 5 after a
 // quadrant's ruin comes, the next tick stands (63000 or 63001, 14970), and on the tick he says his Obliteration line
-// flashes (63006 or 63007, 14978) and goes. None on the last island. The two models: 62102 (the first of each pair) and
-// 62103 (CACHE).
+// flashes (63006 or 63007, 14978) and goes. OBS (REC, 33 of 33 fights): on the last island they appear as he says
+// "End...", and stand until he is gone. The two models: 62102 (the first of each pair) and 62103 (CACHE).
 export const islandMarks = {
   tiles: {
     northEast: [{ tile: [39, 42], rotation: 1 }, { tile: [32, 48], rotation: 2 }],
