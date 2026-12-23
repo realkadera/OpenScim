@@ -1014,7 +1014,8 @@ var SimulationEngine = class {
       ...this.playersField(),
       world: this.worldState,
       tickEvents: this.tickEvents,
-      mechanicsConfig: this.mechanicsConfig,
+      // A function, not the config object: encounters that keep their context keep no copy of it.
+      hasInfinitePrayer: () => !!this.mechanicsConfig.infinitePrayer,
       logEvent: (event) => this.logEvent(event),
       grantNextAttackSpeedup: (actorId, speedupTicks) => this.combatSystem.grantNextAttackSpeedup(actorId, speedupTicks, tick),
       delayNextAttack: (actorId, delayTicks) => this.combatSystem.delayNextAttack(actorId, delayTicks, tick),
