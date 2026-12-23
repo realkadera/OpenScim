@@ -19,7 +19,7 @@ async function fight({ kind = AWAKENED, ticks, seed = 5, script, mechanics = {},
   const at = new Map();
   let engineOf;
   await runScenario(
-    { name: "leviathan-rules", kind, seed, ticks, mechanics: { infiniteHealth: true, infinitePrayer: true, infiniteStamina: true, ...mechanics }, ...gear, supplies: { ...gear.supplies, ...shadow }, inventory: [556], script, ...rest },
+    { name: "leviathan-rules", kind, seed, ticks, mechanics: { infiniteHealth: true, infinitePrayer: true, infiniteRunEnergy: true, ...mechanics }, ...gear, supplies: { ...gear.supplies, ...shadow }, inventory: [556], script, ...rest },
     {
       onTick(tick, engine) {
         engineOf = engine;

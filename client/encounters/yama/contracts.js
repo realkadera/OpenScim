@@ -131,7 +131,7 @@ var divineSeveranceContract = {
 };
 // Run energy counts to 10000 (client/engine/playerState.js), so 100 is 1 %.
 // The engine knows this failure by its text: with the toggle
-// `infiniteStamina` on it drops the failure and the changes of run energy.
+// Infinite Run Energy bypasses the contract drains and failure.
 var staminaDepletedFailure = "StaminaDepleted";
 var forfeitBreathContract = {
   kind: "yama_p3_forfeit_breath",
@@ -157,15 +157,6 @@ var forfeitBreathContract = {
         fail: rulesContext.player.runEnergy.energy - runEnergyDrain <= 0 ? staminaDepletedFailure : undefined,
       };
     },
-  },
-  mechanicsToggles: [
-    {
-      key: "infiniteStamina",
-      label: "Infinite Stamina",
-    },
-  ],
-  defaultMechanicsConfig: {
-    infiniteStamina: false,
   },
 };
 var sensoryCloudingContract = {
