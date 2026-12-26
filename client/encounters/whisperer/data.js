@@ -120,9 +120,9 @@ export const souls = [
   [2650, 6375], [2650, 6373], [2648, 6373], [2660, 6375], [2662, 6373], [2648, 6366],
   [2650, 6364], [2652, 6362], [2662, 6362], [2662, 6364], [2664, 6364], [2664, 6371],
 ].map(local);
-// The awakened fight's four more (WIKI: "added to all cardinal directions", one to each set). inferred: 7 tiles
-// from her middle, as far as the twelve stand; where they do stand is not known.
-export const soulsAwakened = [[2656, 6376], [2663, 6369], [2656, 6362], [2649, 6369]].map(local);
+// The awakened fight's four more (WIKI: "added to all cardinal directions"). scimgg (encounter.js, versions): the same
+// tiles in all three recorded chants.
+export const soulsAwakened = [[2655, 6376], [2666, 6367], [2657, 6360], [2647, 6369]].map(local);
 // The blast of a screech over the water (RSPSApp: all 21 blasts of the recordings): rows north of her middle,
 // [dy, the least dx, the most]. A tile's wave comes 5 cycles after the blast and 3 more for each tile beyond two
 // (dx and dy together); none on a standing column or the 2 x 2 behind it.
