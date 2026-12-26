@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { runScenario } from "../tools/determinism/harness.mjs";
 import { scenarios } from "../tools/determinism/scenarios/whisperer.mjs";
-import { seedLayout, sounds } from "../client/encounters/whisperer/data.js";
+import { columns, seedLayout, sounds } from "../client/encounters/whisperer/data.js";
 import { chargeBarRatio } from "../client/engine/npcState.js";
 import { isArenaTileWalkable } from "../client/engine/arena.js";
 import { hasLineOfSight } from "../client/engine/attackRange.js";
@@ -288,12 +288,54 @@ const gaps = (list) => list.slice(1).map((value, n) => value - list[n]);
 }
 
 {
-  // Awakened: five shots a volley, two of one style and three of the other before her second special (WIKI).
+  // Awakened: five shots a volley, two of one style and then three of the other before her second special
+  // (WIKI: R-R-M-M-M, as corrected 18 December 2026).
   const ticks = await ticksOf("awakened-volleys");
   const shots = when(ticks, (tick) => tick.shots.length).slice(0, 5).map((n) => ticks[n].shots[0]);
   assert.equal(shots.length, 5);
-  assert.deepEqual([...new Set(shots)].map((style) => shots.filter((s) => s === style).length).sort(), [2, 3]);
-  assert.equal(shots[0], shots[1]);
+  assert.equal(new Set(shots.slice(0, 2)).size, 1, `the first two of one style (${shots})`);
+  assert.equal(new Set(shots.slice(2)).size, 1, `the last three of one style (${shots})`);
+  assert.notEqual(shots[1], shots[2], `the two styles (${shots})`);
+  // scimgg (every wave of an awakened recording): the tentacles rise 6 ticks after the first shot, 2 after the last.
+  const [first] = when(ticks, (tick) => tick.shots.length);
+  assert.equal(when(ticks, (tick) => tick.tentacles.length)[0], first + 6);
+}
+
+{
+  // Awakened, by the encounter's own rules: her second formation and her columns.
+  const { versions } = await import("../client/encounters/whisperer/encounter.js");
+  const rules = Object.getPrototypeOf(encounter);
+  // The middles of a wave's tentacles, each with the tiles it lashes, for a player and her at these tiles.
+  const wave = (version, player, her) => {
+    const fight = Object.assign(Object.create(rules), { completed: 4, serial: 0, tentacles: [], random: () => 0.4, tentacleTileOpen: () => true });
+    Object.defineProperty(fight, "version", { value: versions[version] });
+    fight.spawnTentacles({ position: her, size: 3 }, { position: player }, { tick: 0, spawnNpc() {}, tickEvents: { emit() {} } });
+    return Object.fromEntries(fight.tentacles.map(({ at, target }) => [String(at), String(target)]));
+  };
+  // scimgg, two recorded waves: three abreast to the north and south, each down its own lane; to the east and west
+  // where she stands on one of those tiles.
+  assert.deepEqual(wave("awakened", [37, 29], [31, 24]), {
+    "37,33": "37,29", "36,33": "36,29", "38,33": "38,29", "37,25": "37,29", "36,25": "36,29", "38,25": "38,29",
+  });
+  assert.deepEqual(wave("awakened", [37, 29], [36, 32]), {
+    "41,29": "37,29", "41,28": "37,28", "41,30": "37,30", "33,29": "37,29", "33,28": "37,28", "33,30": "37,30",
+  });
+  // WIKI: post-quest it is still a +.
+  assert.deepEqual(wave("postQuest", [37, 29], [31, 24]), { "37,25": "37,29", "41,29": "37,29", "37,33": "37,29", "33,29": "37,29" });
+  // scimgg: the layouts of the three recorded screeches, and the mirror of each. Each can be hidden from five times:
+  // the columns in order of their hitpoints, no more than the 12 tiles a player runs in the 6 ticks between blasts.
+  const layouts = versions.awakened.columnLayouts;
+  assert.ok(layouts.every((layout) => layouts.some((other) => String(other) === String([...layout].reverse()))));
+  for (const layout of layouts) {
+    assert.deepEqual([...layout].sort((a, b) => a - b), [20, 20, 20, 20, 40, 60, 80, 100]);
+    const spots = [40, 60, 80, 100].map((hp) => columns[layout.indexOf(hp)]);
+    for (let n = 1; n < spots.length; n++) {
+      const steps = Math.max(Math.abs(spots[n][0] - spots[n - 1][0]), Math.abs(spots[n][1] - spots[n - 1][1]));
+      assert.ok(steps <= 12, `${steps} tiles to the column of ${[40, 60, 80, 100][n]} in ${layout}`);
+    }
+  }
+  const drawn = [0, 0.3, 0.6, 0.9].map((roll) => String(rules.columnHitpoints.call({ version: versions.awakened, random: () => roll })));
+  assert.deepEqual(drawn, layouts.map(String));
 }
 
 {
