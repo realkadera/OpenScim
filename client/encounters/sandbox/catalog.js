@@ -187,6 +187,10 @@ export const sandboxCatalogExclusions = {
   7885: "Dawn, dead: only drawn as she crumbles",
   12596: "Branda the Fire Queen stands beside her cave's strip and then on its end, and her walls, elementals, leap and Elemental Blast are that cave's: she is fought in the Royal Titans' own fight",
   14147: "Eldric the Ice King: as above",
+  7554: "the Great Olm's head is a loc in the wall of its chamber, drawn from the encounter, with a placeholder model as an NPC: it is fought in its own chamber",
+  7555: "the Great Olm's left claw: as its head",
+  7553: "the Great Olm's right claw: as its head",
+  7558: "the Great Olm's flame wall: a fire to douse, not a monster",
 };
 
 export const sandboxNpcCatalog = curatedNpcCatalog;

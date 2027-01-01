@@ -37,6 +37,8 @@ export const combatAchievementBosses = [
   { monster: "Theatre of Blood", kinds: ["xarpus"], shared: false },
   // TzTok-Jad's wave (63) of the Fight Caves on its own: its tasks ask for the whole cave.
   { monster: "TzTok-Jad", kinds: ["fight_caves_jad"], shared: false },
+  // The Chambers of Xeric's last room, the Great Olm, solo: its tasks about the Olm are its own judges'.
+  { monster: "Chambers of Xeric", kinds: ["great_olm"], shared: false },
 ];
 
 /** The boss of an encounter kind, or null. */
