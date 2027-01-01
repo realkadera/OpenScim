@@ -73,11 +73,11 @@ export const earlyRangedMagicPrayerReduction = { type: "block" };
 // his melee's (boss.js).
 export const autoPoison = { severity: 100, chance: 0.5 };
 
-// WIKI: phase 1 ends at 66.6 % of his hitpoints, phase 2 at 33.3 %. OBS (14
-// of 14 transitions, solo and duo): the first slot at or below it is an
-// ordinary one, he says so on the next. Hits past the mark do full damage
-// (OBS: duo 1215, solo 2 443), not the wiki's halving.
-export const phaseEndHp = (maxHp, ends = { p1: 2 / 3, p2: 1 / 3 }) => ({ p1: Math.floor(maxHp * ends.p1), p2: Math.floor(maxHp * ends.p2) });
+// The most hitpoints a slot sees him at that ends the phase: the slot is an ordinary one, he says so on the next. OBS (99
+// and 97 transitions of public kills, December 2026): ended from 1672 and below, not yet at 1675; from 849, not yet at
+// 850: under 67 % and under 34 % (WIKI: 66.6 % and 33.3 %). Hits past the mark do full damage (OBS: duo 1215, solo 2
+// 443), not the wiki's halving. `ends`: the per cents he must be under, a contract's its own.
+export const phaseEndHp = (maxHp, ends = { p1: 67, p2: 34 }) => ({ p1: Math.ceil((maxHp * ends.p1) / 100) - 1, p2: Math.ceil((maxHp * ends.p2) / 100) - 1 });
 // OBS: on the slot of a phase-2 special he says one of three lines of its
 // element (17 samples).
 export const p2SpecialLines = {
@@ -443,7 +443,7 @@ export function nextSlotBlock(plan, blockAutos = 3) {
 export const earlyFight = {
   slotTicks,
   blockAutos: 3,
-  phaseEnds: { p1: 2 / 3, p2: 1 / 3 },
+  phaseEnds: { p1: 67, p2: 34 },
   lineToThroneSeqTicks,
   lineToArrivalTicks,
   glyphRelightTicks,
@@ -466,9 +466,9 @@ export const contractEarlyFight = {
   // OBS (FB, about 150 gaps): 7 ticks between slots; a block is its head and two attacks.
   slotTicks: 7,
   blockAutos: 2,
-  // OBS (FB, 2 of 2): phase 2 ends at 50 %. Phase 1: the rule of phaseEndHp fits all 4 transitions with a mark
+  // OBS (FB, 2 of 2): phase 2 ends at 50 % (inferred: under it, as without a contract). Phase 1: the rule of phaseEndHp fits all 4 transitions with a mark
   // of 1895 to 1911 (inferred: 76 %; the 75 % of 1875 fits 2 of them).
-  phaseEnds: { p1: 0.76, p2: 0.5 },
+  phaseEnds: { p1: 76, p2: 50 },
   // OBS (FB `_4`, and the throne's "Good luck."): the throne's sequence on the tick of the line, Yama 2 ticks after.
   lineToThroneSeqTicks: 0,
   lineToArrivalTicks: 2,

@@ -7,7 +7,7 @@
 //   style a rotation. A spit hits up to 46, all of it stopped by the right
 //   protection prayer, and splashes bile on the player's tile and two beside
 //   it: poisonous from a ranged one, sticky from a magic one (floor.js);
-// - near, on the bones (y 37), once below two thirds of his hitpoints: head
+// - near, on the bones (y 37), once below 990 of his 1500 hitpoints: head
 //   slams every 4 ticks (a tick later for each step he takes to the player's
 //   column first) on a 3 x 4 in front of him, up to 55 (35 through
 //   Protect from Melee), each with three biles. Far and near take turns from
@@ -77,11 +77,11 @@ const rotationTotal = rotationShares.reduce((sum, [, share]) => sum + share, 0);
 const afterScreech = { high: 13, low: 11 };
 const slowScreechHp = 1050;
 // His hitpoints at a screech, OBS 15 kills: a larva at 1274 and below, none
-// at 1290 and up (WIKI: about 1250); near at 983 and below, far at 1017 and up
-// (WIKI: about 980); near for good at 303 and below, back far at 350 and up
+// at 1290 and up (WIKI: about 1250); near at 986 and below, far at 990 and up
+// (49 recordings of 2026-12, after a far rotation; WIKI: about 980); near for good at 303 and below, back far at 350 and up
 // (WIKI: about 305). Below the line of the fill (larvae.js), four larvae.
 const larvaHp = 1275;
-const meleeHp = 1000;
+const meleeHp = 989;
 const finalHp = 305;
 // OBS 15 kills: the fill at 296 and below (7 screeches), one larva at 303 and 305; WIKI: about 299.
 const fillHp = 299;

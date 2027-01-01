@@ -144,6 +144,8 @@ export const scenarios = [
       const potion = api.player().inventory.findIndex((item) => item && prayerDoses.includes(item.id));
       if (api.player().prayerState.points < 30 && potion >= 0 && tick % 3 === 0) use(api, potion);
       if (playSpecials(tick, api)) return;
+      // Away from her as the screech is over, for the whole of her chase.
+      if (tick === 177) walk(api, [50, 29]);
       // Out of her melee once she has come up: four tiles north of her.
       const her = api.npcs().find((npc) => npc.id === BOSS);
       if (her && besideHer(her, api.player().position)) walk(api, [api.player().position[0], her.position[1] + her.size + 3]);

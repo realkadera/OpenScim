@@ -78,7 +78,7 @@ try {
         engine.advanceTick(engine.player().position);
         if (phases.of(kind === "waves" ? "wave" : "rock").length) break;
       }
-      return [phases.active?.kind, phases.queue.length, phases.actors.size];
+      return [phases.active?.kind, phases.queue.length, phases.actors.size, phases.of("rock").length];
     }, kind);
     assert.equal(before[0], kind);
     assert.equal(before[1], 1);
@@ -226,7 +226,11 @@ try {
     assert.deepEqual(after.queue, []);
     assert.ok(after.models.includes(11731) && after.models.includes(11732) && !after.models.includes(11730));
     if (kind === "waves") assert.ok(after.fronts > 0 && after.models.includes(11738));
-    else assert.equal(after.boulders, 3);
+    else {
+      // The first roar can start with two or three boulders. Enrage preserves that layout.
+      assert.ok(before[3] === 2 || before[3] === 3);
+      assert.equal(after.boulders, before[3]);
+    }
     await page.evaluate(() => engine.setBossHp(0));
     await page.waitForFunction(() => !engine.worldState.actors.has("zebak-tail"));
     assert.equal(await page.evaluate(() => engine.encounter.phases.acid.size), 0);
