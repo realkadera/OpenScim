@@ -122,6 +122,12 @@ const p2 = {
   // 5RUD1_2obS0KtnzjOkfsVA 2265 and 2291). Shared range and upper bound inferred.
   lightningTerminalHit: [45, 50],
   lightningInsulatedHit: [0, 25], // WIKI: cap of 25. Inferred: uniform roll from zero.
+  // WIKI (Jagex, May 2024): a lone player's ball is capped. OBS (Blert, 250 Normal Mode raids archived 2026-12-18,
+  // the solo ones): 473 losses on the ball's landing tick, 10 to 14 in ordinary boots at 3 to 11 tiles, as
+  // blert.io/raids/tob/ff196fc1-fefe-4c13-8656-67d28890e2e2 and 73846f37-2aca-4c57-9458-4d75fe4615d7.
+  lightningSoloHit: [10, 14],
+  // WIKI (Insulated boots): 40% less. inferred: of the lone player's roll, rounded down; no recording wears them.
+  lightningSoloInsulatedHit: [6, 8],
   lightningBounceHit: [3, 7], // OBS: all 27 hits on a player it went on from (Normal Mode); Entry Mode's were 4 to 6
   lightningOnHer: [15, 20], // WIKI (Mod Ash)
   // OBS (18 raids): the first wave came with her 1st attack (5 raids), 2nd (4), 3rd (4), 4th, 5th, 6th, 7th or 14th
@@ -946,6 +952,8 @@ export class VerzikEncounter {
       // WIKI (Theatre of Blood/Strategies): no cap for the last survivor of
       // a Normal team. Inferred: use the ordinary terminal roll in that case.
       const lastSurvivor = context.players?.length > 1 && living.length === 1;
+      // A run that never had a second player (p2.lightningSoloHit); a team's last survivor is not one.
+      if (!(context.players?.length > 1)) return this.hurt(player, "Verzik Vitur's lightning", boots ? p2.lightningSoloInsulatedHit : p2.lightningSoloHit);
       return this.hurt(player, "Verzik Vitur's lightning", boots && !lastSurvivor ? p2.lightningInsulatedHit : p2.lightningTerminalHit);
     }
     this.hurt(player, "Verzik Vitur's lightning", p2.lightningBounceHit);

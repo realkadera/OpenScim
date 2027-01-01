@@ -185,16 +185,17 @@ for (const [slot, bounce] of [["feet", 1], ["boots", 4]]) {
   assert.equal(fight.tasks.length, 0);
 }
 
-// WIKI: a Normal team's last survivor loses the cap. A true solo retains it.
-for (const solo of [true, false]) {
+// WIKI: a Normal team's last survivor loses the cap. OBS (Blert, solo): a lone player's ball is 10 to 14; inferred:
+// 6 to 8 in insulated boots.
+for (const [solo, boots, hit] of [[true, true, [6, 8]], [true, false, [10, 14]], [false, true, [45, 50]]]) {
   const { fight, context, players: [a, b] } = room("p2");
-  a.equipment.boots = 7159; // CACHE: insulated boots
+  if (boots) a.equipment.boots = 7159; // CACHE: insulated boots
   if (solo) {
     delete context.players;
     context.world.getPlayer = () => a;
   } else b.alive = false;
   fight.lightningLands(context, a.id, 1);
-  assert.deepEqual(fight.flush()[0].baseDamage, solo ? [0, 25] : [45, 50]);
+  assert.deepEqual(fight.flush()[0].baseDamage, hit);
 }
 
 // OBS: Outside vaerric 7C85Sw_r89sClSngCsxwUw 2166. Inferred: skip only the

@@ -263,8 +263,8 @@ for (const [position, cycles, delay] of [[[30, 34], 50, 1], [[28, 31], 95, 3], [
     assert.ok(ticks[tick].sounds.includes(1514) && ticks[tick + flight(tile)].sounds.includes(1021), "OBS: the urn's burst is heard");
   }
   assert.deepEqual([flight([32, 24]), flight([32, 21]), flight([32, 19]), flight([32, 18])], [2, 3, 4, 5]);
-  // Inferred: with no one to bounce to, uninsulated lightning deals 45–50.
-  assert.ok(hitsOn(ticks[balls[0] + flight(ticks[balls[0] - 1].player)], "player").some((amount) => amount >= 45 && amount <= 50));
+  // OBS (Blert, solo): a lone player's ball deals 10 to 14.
+  assert.ok(hitsOn(ticks[balls[0] + flight(ticks[balls[0] - 1].player)], "player").some((amount) => amount >= 10 && amount <= 14));
   // OBS: alone and beside her as she attacks, he is slammed: her slam's own sequence and no projectile, and the tick
   // after it the hit, a graphic on him and the throw. WIKI: 3 tiles, and stunned: from beside her (32, 24) to 32, 21.
   const slams = clipTicks(ticks, P2 + ":slam");
