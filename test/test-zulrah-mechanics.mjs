@@ -145,9 +145,8 @@ test("each rotation phase has an independently editable cloud entry with valid c
     "23,62", "23,65", "23,68",
     "33,64", "33,67", "33,70"
   ]);
-  // Verify Rotation 1 (Magma A) Phase 4 is a direct attack phase with no clouds,
-  // and Phase 7 (South Green) is the cloud-spitting phase.
-  assert.equal(placements.rotations["1"][3].volleys.length, 0, "R1 (Magma A) Phase 4 has no cloud volleys");
+  // Rotation 1 (Magma A): phase 4 spits two volleys between its eggs (OBS 2 of 2), phase 7 (South Green) three.
+  assert.equal(placements.rotations["1"][3].volleys.length, 2);
   assert.equal(placements.rotations["1"][6].volleys.length, 3, "R1 (Magma A) Phase 7 spits 3 cloud volleys");
   for (const [rotation, phases] of Object.entries(zulrahRotations)) {
     const entries = placements.rotations[rotation];
@@ -175,7 +174,6 @@ test("rotation 3 phase 3 interleaves cloud volleys and snakeling spawns before m
   const encounter = engine.encounter;
   encounter.snakelingsEnabled = true;
   const rot3Phase3 = zulrahRotations[3][2];
-  assert.equal(rot3Phase3.interleaved, true);
   const actions = encounter.buildPhaseActions(rot3Phase3);
   assert.deepEqual(
     actions.map((a) => a.kind),
@@ -390,40 +388,17 @@ test("all four presets have usable equipment, 28 inventory slots, food/potions a
   }
 });
 
-test("opener gives a 5-tick grace period allowing player to position unless player attacks Zulrah early", () => {
-  // Scenario A: Player does not attack. Zulrah emerges across ticks 0..3, stays idle ticks 4..8, and takes first action at tick 9.
-  const idleEngine = newEngine(1);
-  let firstShotTick = null;
-  for (let t = 0; t < 15; t++) {
-    idleEngine.advanceTick(idleEngine.player().position);
-    const shots = idleEngine.getLastTickEvents()
-      .filter(e => e.type === "inferno_visual")
-      .flatMap(e => e.animations ?? [])
-      .filter(a => a.clipId === "shoot");
-    if (shots.length > 0 && firstShotTick === null) {
-      firstShotTick = idleEngine.worldState.tick;
+test("its first spit comes 11 ticks after it rises, attacked before it or not (OBS 8 of 8)", () => {
+  for (const attacked of [false, true]) {
+    const engine = newEngine(1, presets.bowfa);
+    let firstShot = null;
+    for (let t = 0; t < 15 && firstShot === null; t++) {
+      if (attacked && t === 4) engine.player().attackTarget = "zulrah";
+      engine.advanceTick(engine.player().position);
+      if (engine.getLastTickEvents().some((event) => event.type === "inferno_visual" && event.animations?.some(({ clipId }) => clipId === "shoot"))) firstShot = engine.worldState.tick;
     }
+    assert.equal(firstShot, 11);
   }
-  assert.equal(firstShotTick, 9, "Zulrah must wait until tick 9 when player does not attack");
-
-  // Scenario B: Player attacks Zulrah early at tick 4. The grace period is cancelled and Zulrah fires immediately.
-  const activeEngine = newEngine(1, presets.bowfa);
-  let earlyShotTick = null;
-  for (let t = 0; t < 15; t++) {
-    if (t === 4) {
-      activeEngine.player().attackTarget = "zulrah";
-      activeEngine.encounter.onPlayerAttackStarted({ targetId: "zulrah" });
-    }
-    activeEngine.advanceTick(activeEngine.player().position);
-    const shots = activeEngine.getLastTickEvents()
-      .filter(e => e.type === "inferno_visual")
-      .flatMap(e => e.animations ?? [])
-      .filter(a => a.clipId === "shoot");
-    if (shots.length > 0 && earlyShotTick === null) {
-      earlyShotTick = activeEngine.worldState.tick;
-    }
-  }
-  assert.ok(earlyShotTick !== null && earlyShotTick < 9, "Zulrah must react early when attacked before tick 9");
 });
 
 test("Zulrah turns to face cloud volleys and snakeling spawns, setting lockedFacing", () => {
@@ -569,3 +544,51 @@ test("all inferno_visual events pass renderer schema with animations, projectile
   assert.ok(snakelingSpitFound, "Must emit snakeling egg spit projectile (1047)");
 });
 
+// OBS: 13 kills in 10 recordings, December 2026 (rotations 1, 3 and 4). Each action with its tick from the surfacing.
+test("phases run in the recorded order and on the recorded ticks", () => {
+  const letter = { attack: "a", venom: "v", snakeling: "e", melee: "m" };
+  const recorded = {
+    1: { 0: "v11 v14 v17 v20 dive24", 2: "a3 a6 a9 a12 dive15", 3: "a3 a6 a9 a12 a15 e18 e21 v24 v27 e30 e33 dive37" },
+    3: { 1: "a3 a6 a9 a12 a15 e18 e21 e24 dive28", 3: "a3 a6 a9 a12 a15 dive18", 8: "a3 a6 a9 a12 a15 v18 v21 e24 e27 e30 dive34" },
+    4: { 1: "e3 e6 e9 e12 a16 a19 a22 a25 a28 a31 dive34", 2: "a3 a6 a9 a12 v15 v18 dive22", 3: "e3 e6 e9 e12 a16 a19 a22 a25 dive28", 6: "e3 e6 e9 e12 e15 e18 v22 v25 v28 dive32" },
+  };
+  for (const rotation of [1, 3, 4]) {
+    const engine = buildSimulationEngine({
+      encounterConfig: { kind: "zulrah", mechanics: { zulrahRotation: String(rotation), zulrahSnakelings: true, zulrahToxicClouds: true, infiniteHealth: true } },
+      objTypeLoader: environment.objTypeLoader, enableIntro: false, combatSeed: 7, inventory: [], equipment: {}, attackStylePerCategory: {}, combatSupplies: parseCombatSupplies({}),
+    }, { encounterSeed: 8 });
+    const { encounter } = engine;
+    const phases = {};
+    let left = null, phase = 0, from = 0;
+    for (let tick = 1; tick < 420 && !(phase > 8); tick++) {
+      const before = encounter.phaseActions.map(({ kind }) => kind);
+      engine.advanceTick(engine.player().position);
+      if (encounter.phaseIndex !== phase) [phase, from] = [encounter.phaseIndex, tick];
+      const seen = (phases[phase] ??= []);
+      const now = encounter.phaseActions.length;
+      const queue = left === phase ? before : encounter.buildPhaseActions(encounter.getCurrentPhase()).map(({ kind }) => kind);
+      left = phase;
+      if (now === queue.length - 1) seen.push([letter[queue[0]], tick - from]);
+      if (encounter.phaseState === "submerging" && !seen.some(([kind]) => kind === "dive")) seen.push(["dive", tick - from]);
+    }
+    for (const [index, wanted] of Object.entries(recorded[rotation])) assert.equal(phases[index].map(([kind, at]) => kind + at).join(" "), wanted, `rotation ${rotation}, phase ${Number(index) + 1}`);
+  }
+});
+
+test("a volley's clouds land 3 and 4 ticks after the spit, and a slam is followed on the recorded ticks", () => {
+  const engine = newEngine(1);
+  const { encounter } = engine;
+  while (!encounter.pendingClouds.length) engine.advanceTick(engine.player().position);
+  assert.deepEqual(encounter.pendingClouds.map(({ landTick }) => landTick - engine.worldState.tick), [3, 4]);
+  const slams = [];
+  while (encounter.phaseIndex < 2) {
+    engine.advanceTick(engine.player().position);
+    const { clipId, startedTick } = encounter.bossAnimation;
+    if (encounter.phaseIndex === 1 && ["meleeFocus", "meleeAttack", "submerge"].includes(clipId) && slams.at(-1)?.[1] !== startedTick) slams.push([clipId, startedTick]);
+  }
+  const ticks = { meleeFocus: 8, meleeAttack: 7 };
+  assert.deepEqual(slams.map(([clipId]) => clipId === "submerge"), [false, false, true]);
+  assert.equal(slams[0][0], "meleeAttack");
+  assert.equal(slams[1][1] - slams[0][1], ticks[slams[0][0]]);
+  assert.equal(slams[2][1] - slams[1][1], ticks[slams[1][0]] + 1);
+});

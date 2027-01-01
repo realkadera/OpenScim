@@ -7,8 +7,8 @@ import cloudPlacements from "./cloud-placements.json" with { type: "json" };
 export const zulrahSpots = {
   CENTER: [26, 65], // Center water inside the horseshoe
   SOUTH: [26, 54],  // South of the bridge
-  WEST: [16, 65],   // West water
-  EAST: [36, 65],   // East water
+  WEST: [16, 63],   // West water (OBS 10 recordings: drawn with its middle on 18,65)
+  EAST: [36, 63],   // East water (OBS: its middle on 38,65)
 };
 
 // Recommended player standing tiles on the walkable horseshoe (x: 22..34, y: 60..70).
@@ -50,6 +50,10 @@ const returningGreenPhase = {
  * - form: "serpentine" | "magma" | "tanzanite"
  * - spot: key in zulrahSpots
  * - pattern: "opener" | "range" | "mage" | "melee" | "jad_range_first" | "jad_mage_first"
+ * - order: optional, the order of its actions where that is not attacks, clouds, snakelings: a letter each, "a" an
+ *   attack, "v" a cloud volley, "e" a snakeling's egg. OBS: 13 kills in 10 recordings (rotations 1, 3 and 4 as far as
+ *   those kills went; none of rotation 2)
+ * - firstSlam: optional, the slam it begins with, "meleeFocus" (else "meleeAttack")
  * - attacks: number of direct attacks in the phase (0 = venom/snakeling-only phase)
  * - cloudVolleys: optional array of cloud pairs [[x, y], [x, y]] spat sequentially
  * - snakelings: optional array of { type: "melee"|"magic", position: [x, y] } spawned sequentially
@@ -80,11 +84,12 @@ export const zulrahRotations = {
       spot: "SOUTH",
       pattern: "range",
       attacks: 5,
+      order: "aaaaaeevvee", // OBS 2 of 2
       snakelings: [
         { position: [23, 68] },
         { position: [23, 65] },
         { position: [33, 67] },
-        { position: [33, 69] },
+        { position: [33, 70] },
       ],
       safeTiles: [zulrahSafeTiles.SW_PILLAR, zulrahSafeTiles.SW_CORNER],
       hint: "Pray Ranged. Move to SW pillar.",
@@ -244,8 +249,9 @@ export const zulrahRotations = {
       pattern: "range",
       attacks: 5,
       snakelings: [
-        { type: "melee", position: [32, 64] },
-        { type: "magic", position: [31, 61] },
+        { position: [33, 70] }, // OBS 5 of 5: these three
+        { position: [33, 67] },
+        { position: [33, 64] },
       ],
       safeTiles: [zulrahSafeTiles.EAST_TIP],
       hint: "Pray Ranged (East spawn).",
@@ -255,7 +261,8 @@ export const zulrahRotations = {
       spot: "CENTER",
       pattern: "melee",
       attacks: 2,
-      interleaved: true,
+      order: "veveveaa", // OBS 5 of 5
+      firstSlam: "meleeFocus", // OBS 5 of 5
       snakelings: [
         { position: [33, 64] },
         { position: [26, 61] },
@@ -352,6 +359,7 @@ export const zulrahRotations = {
       spot: "EAST",
       pattern: "mage",
       attacks: 6,
+      order: "eeeeaaaaaa", // OBS 3 of 3
       snakelings: [
         { position: [32, 61] },
         { position: [33, 70] },
@@ -374,6 +382,7 @@ export const zulrahRotations = {
       spot: "WEST",
       pattern: "mage",
       attacks: 4,
+      order: "eeeeaaaa", // OBS 3 of 3
       snakelings: [
         { position: [23, 68] },
         { position: [23, 65] },
@@ -404,6 +413,7 @@ export const zulrahRotations = {
       spot: "SOUTH",
       pattern: "range",
       attacks: 0, // PatternTree (TANZ): snakelings(6) + venom(3), no direct attacks.
+      order: "eeeeeevvv", // OBS
       snakelings: [
         { position: [23, 68] },
         { position: [23, 65] },

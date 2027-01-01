@@ -82,23 +82,25 @@ const zulrahHits = (engine, n) => engine.damageHistory.filter((hit) => hit.tick 
   assert.equal(zulrahHits(engine, 1), 0);
   assert.equal(zulrahHits(engine, 2), 1);
   assert.deepEqual(clipsOf(events[1]), ["shoot"]);
-  assert.deepEqual(encounter.phaseActions.map(({ kind }) => kind), ["attack", "attack", "attack", "snakeling", "snakeling"]);
+  assert.deepEqual(encounter.phaseActions.map(({ kind }) => kind), ["attack", "attack", "attack", "snakeling", "snakeling", "snakeling"]); // the list's three, two of them recorded
 }
 
 {
-  // 50: its first egg (48) hatching on 52 as the phase's list has it (a melee snakeling); its second egg on 51.
+  // 50: its first egg (48) hatching on 52; its second egg on 51.
   const { takeover, engine, events } = playOn(50, 2);
   assert.deepEqual(takeover.eggs, [{ tile: [32, 64], hatchAt: 2, n: 0 }]);
   assert.deepEqual(projectilesOf(events[0]), [1047]);
   const snakeling = engine.worldState.actors.get("snakeling_1");
-  assert.deepEqual([snakeling.npcTypeId, snakeling.position], [ids.melee, [32, 64]]);
+  assert.deepEqual(snakeling.position, [32, 64]);
+  assert.ok([ids.melee, ids.magic].includes(snakeling.npcTypeId)); // OBS: either kind, from any egg
 }
 
 {
-  // 53: the melee snakeling out (hatched 52), the second egg on its way; its dive on 55, 4 ticks after its egg.
+  // 53: the melee snakeling out (hatched 52), the second egg on its way; the third of the run's list on 54 (the
+  // made-up fight has two, and dives on 55).
   const { takeover, engine, events } = playOn(53, 3);
   assert.deepEqual(takeover.snakelings, [{ type: "melee", tile: [32, 64], hp: 1, bornAt: -1, nextAttackAt: 2 }]);
-  assert.equal(firstClip(events, ["submerge"]), 2);
+  assert.deepEqual(projectilesOf(events[0]), [1047]);
   assert.ok(engine.worldState.actors.has("snakeling_1"));
   assert.ok(engine.worldState.actors.has("snakeling_2"));
 }
