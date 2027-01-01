@@ -180,6 +180,22 @@ for (const [dx, damage] of [[0, 56], [2, 40], [3, 24], [4, 7], [5, undefined]]) 
   assert.equal(fight.flush()[0]?.baseDamage, damage);
 }
 
+// OBS: a nylocas beside its player arms from its 5th tick in the room, and so bursts on its 7th at the earliest.
+{
+  const { fight, context, players: [a, b] } = room("p2");
+  b.alive = false;
+  fight.now = 10;
+  fight.spawnNylocas(context);
+  const [[id, state]] = fight.nylocas;
+  const [x, y] = context.world.getNpc(id).position;
+  a.position = [x + 3, y];
+  for (const [tick, fuseAt] of [[13, null], [14, null], [15, 17]]) {
+    fight.now = tick;
+    fight.tickNylocas(context);
+    assert.equal(state.fuseAt, fuseAt);
+  }
+}
+
 // OBS: lightning can bounce 9 tiles. The upper bound is inferred.
 for (const [distance, bounces] of [[9, true], [10, false]]) {
   const { fight, context, players: [a, b], events } = room("p2");

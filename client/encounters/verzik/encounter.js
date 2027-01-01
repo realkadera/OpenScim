@@ -159,6 +159,10 @@ const p2 = {
   // where the players have gone by then does not stop it: 13 burst with no one within 2 tiles. That is the game's
   // "popping" (WIKI: "letting them approach within three tiles, then running away from them").
   nylocasArmDistance: 2,
+  // OBS (16 third-party Normal Mode team recordings, 2026-12): none of 95 burst before its 7th tick in the room.
+  // OBS (Blert, solo): one beside its player on its 3rd tick went on after him and armed on its 8th. So it arms from
+  // its 5th tick.
+  nylocasArmFrom: 5,
   nylocasFuseTicks: 2,
   // OBS (18 raids): all 85 ended in their bursting sequence, the last two 26 ticks after they came in. WIKI: "~15
   // seconds of movement", and one that reaches no one dies without bursting.
@@ -1030,7 +1034,7 @@ export class VerzikEncounter {
       const type = pick(this.random, ["ischyros", "toxobolos", "hagios"]);
       const id = `verzik-nylocas-${this.nextId++}`;
       context.spawnNpc(this.actor({ id, npcTypeId: npcTypeIds[type], size: sizes.nylocas, position, hp: p2.nylocasHitpoints, extra: { blocksNpcMovement: false, passThruNpcs: true } }));
-      this.nylocas.set(id, { type, targetId: player.id, moveFrom: this.now + p2.nylocasWaitTicks, dieAt: this.now + p2.nylocasLifeTicks, fuseAt: null, burstAt: null });
+      this.nylocas.set(id, { type, targetId: player.id, moveFrom: this.now + p2.nylocasWaitTicks, armFrom: this.now + p2.nylocasArmFrom, dieAt: this.now + p2.nylocasLifeTicks, fuseAt: null, burstAt: null });
     }
   }
   nylocasStep(npc, context) {
@@ -1064,7 +1068,7 @@ export class VerzikEncounter {
       const target = this.player(state.targetId, context) ?? this.players(context)[0];
       // It arms as it comes within p2.nylocasArmDistance of its player, steps once more this tick, and bursts
       // p2.nylocasFuseTicks after that step, or as its time is up, on whoever is near it then.
-      const reached = target && this.now >= state.moveFrom && edgeDistance(npc.position, npc.size, target.position) <= p2.nylocasArmDistance;
+      const reached = target && this.now >= state.armFrom && edgeDistance(npc.position, npc.size, target.position) <= p2.nylocasArmDistance;
       if (reached && state.fuseAt === null) {
         state.armedAt = this.now;
         state.fuseAt = this.now + p2.nylocasFuseTicks;
