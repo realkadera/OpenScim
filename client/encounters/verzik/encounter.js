@@ -143,6 +143,9 @@ const p2 = {
   nextWaveChance: 0.36,
   purpleFlightTimes: 3, // OBS (18 raids): three times her other projectiles' flight: 180 cycles (42), 270 at 5 tiles, 450 at 8
   purpleMaxHit: 78, // WIKI: on its tile as it lands
+  // OBS (Blert, 250 Normal Mode raids archived 2026-12-18): a player a tile from it as it lands loses 8 to 12 (30 of
+  // 30). OBS (16 third-party Normal Mode team recordings, 2026-12): 7 of 7.
+  purpleNearHit: [8, 12],
   athanatosFirstHeal: 2, // OBS (18 raids): its first projectile 2 ticks after it lands (42 of 45)
   athanatosHealEvery: 4, // OBS
   athanatosHeal: [9, 11], // OBS (Normal Mode): 9, 10 and 11 (27, 21 and 27 heals); WIKI 9 to 10
@@ -1029,7 +1032,10 @@ export class VerzikEncounter {
       this.show(ctx, { graphics: [this.onTile(spotAnims.purpleBurst, target)] });
       this.sound(ctx, "purpleLands", target);
       this.sound(ctx, "crabRises", target);
-      for (const player of this.players(ctx)) if (sameTile(player.position, target)) this.hurt(player, "Verzik Vitur's purple bomb", [0, p2.purpleMaxHit]);
+      for (const player of this.players(ctx)) {
+        const distance = chebyshev(player.position, target);
+        if (distance <= 1) this.hurt(player, "Verzik Vitur's purple bomb", distance ? p2.purpleNearHit : [0, p2.purpleMaxHit]);
+      }
       const id = `verzik-athanatos-${this.nextId++}`;
       ctx.spawnNpc(this.actor({ id, npcTypeId: npcTypeIds.athanatos, size: sizes.athanatos, position: [target[0] - 1, target[1] - 1], hp: scaled(npcTypeIds.athanatos), extra: { blocksNpcMovement: false, passThruNpcs: true } }));
       // OBS (2 of 2): it turns to her as it lands, and plays its rising sequence for 2 ticks.

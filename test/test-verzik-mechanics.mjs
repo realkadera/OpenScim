@@ -208,6 +208,19 @@ for (const [dx, damage] of [[0, 56], [2, 40], [3, 24], [4, 7], [5, undefined]]) 
   assert.equal(fight.playerHit(30, {}, boss, { style: "melee" }), 30);
 }
 
+// OBS: the purple projectile costs a player a tile from where it lands 8 to 12; WIKI: up to 78 on its tile.
+{
+  const { fight, context, boss, players: [a, b] } = room("p2");
+  b.position = [33, 19];
+  context.players.push({ ...a, id: "far", position: [35, 19] });
+  fight.summon(boss, context);
+  fight.now = Math.max(...fight.tasks.map((task) => task.tick));
+  fight.runTasks(context);
+  const hits = fight.flush();
+  assert.deepEqual(hits.map((hit) => hit.baseDamage).sort(), [[0, 78], [8, 12]]);
+  assert.ok(hits.every((hit) => hit.source === "Verzik Vitur's purple bomb" && hit.targetPlayerId !== "far"));
+}
+
 // OBS: lightning can bounce 9 tiles. The upper bound is inferred.
 for (const [distance, bounces] of [[9, true], [10, false]]) {
   const { fight, context, players: [a, b], events } = room("p2");
