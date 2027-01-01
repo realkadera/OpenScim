@@ -36,12 +36,13 @@
 import { getMonsterFormulaStats, getMonsterHitpoints } from "../../engine/monsterStats.js";
 import { createSeededRandom } from "../../engine/random.js";
 import { CollisionFlag } from "../../engine/collision.js";
+import { scheduleNpcHitpointRegen } from "../../engine/npcState.js";
 import { setArenaConfig, getArenaDefaultWalkable } from "../../engine/arena.js";
 import { defineNpc, NpcDefinitionRegistry } from "../shared/npcDefinitions.js";
 import { rollNpcAttack } from "../shared/npcAttack.js";
 import { buildActorVisualTarget, healNpc } from "../shared/npcHelpers.js";
 import { emitInfernoVisual } from "../inferno/events.js";
-import { npcTypeIds, statTypeIds, locSeqIds, spotAnims, mapSquare, playerStart, roomEntryY, barrier, onBarrier, sameTile, sides, headRow, partSize, chebyshev } from "./ids.js";
+import { npcTypeIds, statTypeIds, locSeqIds, spotAnims, mapSquare, playerStart, roomEntryY, barrier, onBarrier, sameTile, sides, headRow, floorX, partSize, chebyshev } from "./ids.js";
 import { powers } from "./powers.js";
 import { greatOlmLoadouts } from "./loadouts.js";
 import { olmSoundIds } from "./audio.js";
@@ -54,6 +55,11 @@ export const leftClawActorId = "great-olm-left-claw";
 export const rightClawActorId = "great-olm-right-claw";
 const startPhaseKey = "greatOlmStartPhase";
 const firstWallKey = "greatOlmFirstWall";
+const setupDefaults = {
+  [startPhaseKey]: "first", [firstWallKey]: "random", greatOlmElement: "random",
+  greatOlmAutos: true, greatOlmPowers: true, greatOlmSpecials: true,
+};
+const defaults = { ...setupDefaults, greatOlmVision: false, greatOlmCycle: false };
 
 // The three powers, each a pair of the head's specials (WIKI; OBS crystal and acid).
 export const powersOf = {
@@ -190,9 +196,15 @@ const leftDefinition = part("great-olm-left-claw");
 const rightDefinition = part("great-olm-right-claw");
 const fireDefinition = part("great-olm-fire");
 
+export function inView(side, facing, row) {
+  const offset = (row - headRow) * sides[side].leftward;
+  return offset >= views[facing][0] && offset <= views[facing][1];
+}
+
 class GreatOlmEncounter {
   kind = greatOlmKind;
-  runStartMechanicsKeys = [startPhaseKey, firstWallKey];
+  runStartMechanicsKeys = Object.keys(setupDefaults);
+  setup = setupDefaults;
   constructor() {
     this.definitions = new NpcDefinitionRegistry([headDefinition, leftDefinition, rightDefinition, fireDefinition].map((definition) => definition.register(this)));
     this.startPhase = 0;
@@ -221,6 +233,14 @@ class GreatOlmEncounter {
     const names = Object.keys(powersOf);
     const first = names.splice(Math.floor(this.random() * names.length), 1)[0];
     this.phasePowers = [first, names[Math.floor(this.random() * names.length)]];
+    // Preserve both random draws and distinct elements, including P2 starts.
+    const element = this.setup.greatOlmElement;
+    if (this.startPhase < 2 && Object.hasOwn(powersOf, element)) {
+      const other = 1 - this.startPhase;
+      if (this.phasePowers[other] === element) this.phasePowers[other] = this.phasePowers[this.startPhase];
+      this.phasePowers[this.startPhase] = element;
+    }
+    this.lastBeat = null;
     this.phase = "rising"; // "rising" | "active" | "sinking" | "dead"
     this.finalStand = false;
     this.finalStandAt = Infinity;
@@ -257,7 +277,7 @@ class GreatOlmEncounter {
     this.discardInputAt = -1;
     this.heldUntil = -1; // after a death: the ticks he is gone, up the rope and back down
     this.passedOn = null; // the barrier's tile he was let through on, while the interface still hands it in
-    this.clawHp = { leftClaw: null, rightClaw: null };
+    this.lastScan = -Infinity;
     this.clawHurtAt = { leftClaw: -Infinity, rightClaw: -Infinity };
   }
   randomInt([low, high]) {
@@ -277,7 +297,7 @@ class GreatOlmEncounter {
     return { encounterSeed: this.seed };
   }
   getDefaultMechanicsConfig() {
-    return { [startPhaseKey]: "first", [firstWallKey]: "random" };
+    return { ...defaults };
   }
   getDefaultPlayerStart() {
     return [...playerStart];
@@ -290,7 +310,10 @@ class GreatOlmEncounter {
   }
   configureRunStart(mechanics, context) {
     const index = startPhases.indexOf(mechanics?.[startPhaseKey]);
-    this.startPhase = Math.max(0, index);
+    this.setup = Object.fromEntries(Object.entries(setupDefaults).map(([key, fallback]) => [key, mechanics?.[key] ?? fallback]));
+    this.headStart = ["head", "halfHead"].includes(this.setup[startPhaseKey]);
+    this.meleeStart = this.setup[startPhaseKey] === "melee";
+    this.startPhase = this.headStart ? phaseCount - 1 : Math.max(0, index);
     this.firstWall = firstWalls.includes(mechanics?.[firstWallKey]) ? mechanics[firstWallKey] : "random";
     this.random = createSeededRandom(this.seed);
     this.startRun();
@@ -340,7 +363,9 @@ class GreatOlmEncounter {
       this.tickAcid(context);
       this.tickBurn(context);
     }
-    if (this.phase !== "dead" && this.finalStand) this.rainCrystals(context, this.nextStepAt);
+    if (this.phase !== "dead" && this.finalStand && (!this.headStart || this.now >= this.finalStandAt + firstStepAfterActive)) {
+      this.rainCrystals(context, this.nextStepAt);
+    }
     this.syncTargets(context);
     const damages = this.pending;
     this.pending = [];
@@ -355,7 +380,7 @@ class GreatOlmEncounter {
     }
   }
   processPostTick(context) {
-    // Read actual HP after all hits, including thralls that bypass playerDamage.
+    // Read actual HP after all hits, including thralls.
     if (this.phase === "active" && !this.finalStand) {
       const head = context.world.getNpc(headActorId);
       if (head?.alive && head.vitals.hp < head.vitals.maxHp) {
@@ -455,10 +480,15 @@ class GreatOlmEncounter {
     this.switchChance = openingStyleChance;
     this.side = phase.side;
     this.phase = "rising";
+    this.lastScan = -Infinity;
+    this.lastBeat = null;
     this.floor.healingHand = false;
     if (phase.announce) this.message(context, phase.announce);
     const head = context.world.getNpc(headActorId);
     if (head) {
+      // Inferred: start the engine's natural regeneration clock on first rise.
+      // The head survives wall changes, each newly raised claw gets a fresh clock.
+      if (!transition) scheduleNpcHitpointRegen(head, context.tick);
       this.placeHead(head);
       head.untargetable = true;
     }
@@ -469,7 +499,10 @@ class GreatOlmEncounter {
     this.look("head", "rising", -1);
     this.later(animationDelay, () => this.look("head", "rising", this.headSeqs().rise));
     this.sound(context, olmSoundIds.rise, 15);
-    for (const name of ["leftClaw", "rightClaw"]) this.raiseClaw(context, name, animationDelay);
+    if (!this.headStart) {
+      this.raiseClaw(context, "leftClaw", animationDelay);
+      if (transition || !this.meleeStart) this.raiseClaw(context, "rightClaw", animationDelay);
+    }
     this.later(activeAfterRise, (ctx) => {
       this.phase = "active";
       this.facing = "mid";
@@ -479,7 +512,8 @@ class GreatOlmEncounter {
       // scans as it becomes active. Only a missed scan owes a shot on that beat.
       // Not a later phase the setup starts at: in the raid those always rise after a sink.
       const player = ctx.world.getPlayer();
-      this.catchUp = this.phaseIndex === 0 && this.inRoom && player.alive && !this.sees("mid", player.position);
+      // The 4:1 drill starts on the normal empty beat with no entry shot owed.
+      this.catchUp = !this.meleeStart && this.phaseIndex === 0 && this.inRoom && player.alive && !this.sees("mid", player.position);
       if (this.catchUp) this.facing = this.turnTowards(player.position);
       // OBS: after a sink, 33/33 first actions at +44 (31 shots, 2 turns),
       // then a claw burst at +56. Resume on the S before E, not the entry beat.
@@ -489,6 +523,10 @@ class GreatOlmEncounter {
       const olm = ctx.world.getNpc(headActorId);
       if (olm) olm.untargetable = !this.headAttackable();
       this.nextStepAt = ctx.tick + (transition ? 3 : firstStepAfterActive);
+      if (this.headStart) {
+        this.startFinalStand(ctx);
+        if (olm && this.setup[startPhaseKey] === "halfHead") olm.vitals.hp = Math.ceil(olm.vitals.maxHp / 2);
+      }
     });
   }
   // A claw up out of its socket: an NPC the player can hit 6 ticks on, its fighting loc a tick after.
@@ -500,7 +538,9 @@ class GreatOlmEncounter {
     const definition = left ? leftDefinition : rightDefinition;
     const actor = definition.createActor(this.baseActor(id, "minion", left ? npcTypeIds.leftClaw : npcTypeIds.rightClaw, left ? statTypeIds.leftClaw : statTypeIds.rightClaw, hp, sides[this.side][name]), {});
     actor.untargetable = true;
+    scheduleNpcHitpointRegen(actor, context.tick);
     context.spawnNpc(actor);
+    this.clawHurtAt[name] = -Infinity;
     this.claws[name] = "rising";
     if (left) this.clenchCheckpointHp = hp;
     if (!left) this.aloneAt = -Infinity;
@@ -667,45 +707,62 @@ class GreatOlmEncounter {
   mouthHeight() {
     return this.facing === "left" ? 355 : this.facing === "right" ? 360 : 340;
   }
-  // A tile's row from the head's, counted towards its left.
-  alongOf(tile) {
-    return (tile[1] - headRow) * sides[this.side].leftward;
-  }
   sees(facing, tile) {
-    const along = this.alongOf(tile);
-    return along >= views[facing][0] && along <= views[facing][1];
+    return inView(this.side, facing, tile[1]);
   }
   // Outside the middle only one side sees him. OBS: cEhyuva1WCW_xiAkqWPluA, ticks 2913 and 2945,
   // turned left despite damage on the right claw one tick before. In the overlap a recent hit can
   // force the head past the middle to the other claw (WIKI, Strategies).
   turnTowards(tile, pendingHits = []) {
     if (!this.sees("mid", tile)) return this.sees("left", tile) ? "left" : "right";
-    const recently = (name) => this.now - this.clawHurtAt[name] <= forcedTurnTicks;
+    const recently = (name) => this.recentClawHit(name) !== -Infinity;
     if (recently("rightClaw") && this.facing !== "right") return "right";
     // OBS: Outside cEhyuva1WCW_xiAkqWPluA turned from left to right at 2889 and 2921.
     // Trident casts at 2886 and 2919 landed at 2889 and 2922. Splashes at 2857 and 2945
     // turned it only to the middle. Inferred: a positive magic roll in flight counts for
-    // this turn within one beat of launch. Leave damage and the claw's HP history alone.
+    // this turn within one beat of launch. Accurate zeros hit for one (CombatSystem.applyHit).
     if (this.facing === "left" && this.incomingClawHit(pendingHits, "right")) return "right";
     if (recently("leftClaw") && this.facing !== "left") return "left";
     return "mid";
   }
+  recentClawHit(name) {
+    // Inferred: even if the room empties and the rotation stops, a
+    // hit expires after the usual interval between two scans.
+    const hit = this.clawHurtAt[name];
+    const fresh = Number.isFinite(this.lastScan)
+      ? hit >= this.lastScan && this.now - hit < 2 * stepTicks
+      : this.now - hit <= forcedTurnTicks;
+    return fresh ? hit : -Infinity;
+  }
   incomingClawHit(pendingHits, side) {
     const right = side === "right";
     if (this.claws[right ? "rightClaw" : "leftClaw"] !== "up") return false;
-    return pendingHits.some((hit) => hit.sourceId === "player" &&
+    if (!right && this.now < this.clenchedUntil) return false;
+    return pendingHits.some((hit) => hit.sourceId === "player" && !hit.ignoresFlatArmour &&
       hit.targetId === (right ? rightClawActorId : leftClawActorId) &&
-      hit.style === (right ? "magic" : "melee") && hit.rolledDamage > 0 &&
-      this.now - hit.launchTick <= stepTicks);
+      hit.style === (right ? "magic" : "melee") && hit.accuracySucceeded !== false &&
+      (hit.rolledDamage > 0 || hit.accuracySucceeded === true) &&
+      hit.launchTick >= this.lastScan && this.now - hit.launchTick <= stepTicks &&
+      (right || !this.healsAt(hit.impactTick)));
   }
-  // The claws' damage, whatever dealt it (a player, a thrall, a burn): read off their hitpoints each tick.
-  noteClawDamage(context) {
-    for (const [name, id] of [["leftClaw", leftClawActorId], ["rightClaw", rightClawActorId]]) {
-      const claw = context.world.getNpc(id);
-      const hp = claw?.alive ? claw.vitals.hp : null;
-      if (hp !== null && this.clawHp[name] !== null && hp < this.clawHp[name]) this.clawHurtAt[name] = context.tick - 1;
-      this.clawHp[name] = hp;
+  healsAt(tick) {
+    const elapsed = tick - this.floor.healCastAt;
+    return elapsed > 0 && elapsed <= healingHandTicks;
+  }
+  // OBS b23xFqmF: casts at 2590 and 2602, turns to middle at 2596
+  // and to the magic side at 2608. Inferred: an empty or special beat
+  // spends the launch even if the projectile lands after that scan.
+  // CombatSystem calls playerDamage for thralls and burn pulses too.
+  // Date these by impact so regeneration cannot mask a hit. Only the
+  // player's on-style attacks can have drawn the head while in flight.
+  clawImpact(name, damage, attack) {
+    if (damage > 0) {
+      const style = name === "rightClaw" ? "magic" : "melee";
+      const direct = attack?.style === style && !attack.ignoresFlatArmour; // engine/thralls.js
+      const delay = direct ? attack.impactDelayTicks ?? 0 : 0;
+      this.clawHurtAt[name] = Math.max(this.clawHurtAt[name], this.now - delay);
     }
+    return damage;
   }
   // OBS: Outside TD_ZTlJc323oXp2w8tgpdA, 3143 opens the claw, 3151 teleports.
   // OBS: 35/35 stance changes start 3 or 4 ticks after animation 7352,
@@ -729,7 +786,6 @@ class GreatOlmEncounter {
     this.now = context.tick;
     const none = { environmentalDamages: [] };
     const player = context.world.getPlayer();
-    this.noteClawDamage(context);
     if (!head.alive || this.phase !== "active" || context.tick < this.nextStepAt) return none;
     this.nextStepAt = context.tick + stepTicks;
     // OBS: EoxO6hOlK6iPQ5Zk121ncw, no players on the 306 beats from
@@ -737,6 +793,7 @@ class GreatOlmEncounter {
     // At 10241 the turn skips teleport, then burst fires at 10257.
     if (!this.inRoom) return none;
     const step = beat[this.stepIndex];
+    if (!Number.isFinite(this.lastScan)) this.lastScan = this.now - stepTicks;
     if (step !== "S" && this.phaseIndex < 2 && this.claws.leftClaw === "up" && this.claws.rightClaw === "up") {
       const left = context.world.getNpc(leftClawActorId);
       if (left?.alive) {
@@ -755,7 +812,15 @@ class GreatOlmEncounter {
     const missed = player.alive && !this.sees(this.facing, seen);
     // OBS: a special is lost when the player is out of sight. A turn while still in sight can
     // coincide with the special (Outside cEhyuva1WCW_xiAkqWPluA, ticks 3169, 3185 and 3329).
-    if (step === "X" && !held) this.clawSpecial(context, missed);
+    if (step === "X" && !held && this.setup.greatOlmSpecials) this.clawSpecial(context, missed);
+    this.lastBeat = { step, missed, catchUp: this.catchUp, held, facing: this.facing };
+    const action = this.resolveBeat(head, player, context, step, missed);
+    if (step !== "S") this.lastScan = this.now;
+    return action;
+  }
+  resolveBeat(head, player, context, step, missed) {
+    const none = { environmentalDamages: [] };
+    const seen = player.position;
     if (missed) {
       this.followingClaw = false;
       this.turn(this.turnTowards(seen, context.world.pendingHits));
@@ -774,25 +839,21 @@ class GreatOlmEncounter {
     // even with the player in view. Inferred window: since the previous empty/special beat
     // (damage 5 or 6 ticks earlier in the examples above). Only follow a side that sees him.
     if (player.alive && (this.facing === "mid" || this.followingClaw)) {
-      const { leftClaw, rightClaw } = this.clawHurtAt;
-      // OBS: at 2833 a cast launched at 2832 was still flying. At 3409 the melee hit
-      // launched at 3408 landed on the turn tick. Neither had reduced the claw's HP yet.
-      const pending = context.world.pendingHits;
-      let side = null;
-      if (this.incomingClawHit(pending, "right")) side = "right";
-      else if (this.incomingClawHit(pending, "left")) side = "left";
-      else if (this.now - Math.max(leftClaw, rightClaw) < 2 * stepTicks) side = rightClaw >= leftClaw ? "right" : "left";
-      // OBS: 2w8tgpdA 3475 and fR7ONEKA 2429 followed the visible claw
-      // when both were hit. Inferred in solo: a hidden claw cannot win over
-      // the other recent hit. Preserve the usual priority on the centre row.
-      if (side && !this.sees(side, seen)) {
-        const other = side === "right" ? "left" : "right";
-        if (this.now - this.clawHurtAt[other + "Claw"] < 2 * stepTicks || this.incomingClawHit(pending, other)) side = other;
-      }
+      // OBS: at 2833 a cast launched at 2832 was still flying. At 3409
+      // the melee hit launched at 3408 landed on the turn tick.
+      // OBS: 2w8tgpdA 3475 and fR7ONEKA 2429 followed the visible
+      // claw when both were hit. Filter hidden sides before ranking.
+      const priority = (side) => {
+        if (!this.sees(side, seen)) return -Infinity;
+        if (this.incomingClawHit(context.world.pendingHits, side)) return this.now;
+        return this.recentClawHit(side + "Claw");
+      };
+      const left = priority("left");
+      const right = priority("right");
       // OBS: 3185, 3329 and 3409 each turned left, then back to the middle eight ticks later
       // without another hit. Inferred: reconsider only a turn made while the player was visible.
-      this.followingClaw = side !== null && this.sees(side, seen);
-      const next = this.followingClaw ? side : "mid";
+      this.followingClaw = Number.isFinite(Math.max(left, right));
+      const next = !this.followingClaw ? "mid" : right >= left ? "right" : "left";
       if (next !== this.facing && this.sees(next, seen)) this.turn(next);
     }
     return none;
@@ -838,7 +899,7 @@ class GreatOlmEncounter {
     const ready = this.powerCooldown <= 0;
     if (this.openingAttacksLeft > 0) {
       this.openingAttacksLeft--;
-    } else if ((ready || this.finalStand) && this.random() < powerChance[this.phaseIndex]) {
+    } else if (this.setup.greatOlmPowers && (ready || this.finalStand) && this.random() < powerChance[this.phaseIndex]) {
       const powers = this.finalStand ? [...phase.powers, "lifeSiphon"] : phase.powers;
       const pool = powers.filter((name) =>
         (name !== this.lastPower || repeatablePowers.has(name)) &&
@@ -862,13 +923,14 @@ class GreatOlmEncounter {
       }
     }
     this.powerCooldown--;
-    if (context.tick >= (this.powerReadyAt.sphere ?? 0) && this.random() < sphereChance) {
+    if (this.setup.greatOlmPowers && context.tick >= (this.powerReadyAt.sphere ?? 0) && this.random() < sphereChance) {
       this.powerReadyAt.sphere = context.tick + sphereReuseTicks;
       this.sphere(player, context);
       return none;
     }
     if (this.random() < this.switchChance) this.style = this.style === "magic" ? "ranged" : "magic";
     this.switchChance = 0;
+    if (!this.setup.greatOlmAutos) return none;
     return { environmentalDamages: [], npcAttacks: [this.standard(head, player, context)] };
   }
   standard(head, player, context) {
@@ -944,9 +1006,12 @@ class GreatOlmEncounter {
       if (this.claws.leftClaw === "up" && this.looks.leftClaw === look) this.look("leftClaw", "active", this.leftSeqs().idle);
     });
   }
+  clawSequence() {
+    return this.phaseIndex === 2 ? finalClawRotation : clawRotation;
+  }
   clawSpecial(context, skipped = false) {
     if (this.claws.leftClaw !== "up" || context.tick < this.clenchedUntil) return;
-    const rotation = this.phaseIndex === 2 ? finalClawRotation : clawRotation;
+    const rotation = this.clawSequence();
     const special = rotation[this.clawIndex % rotation.length];
     this.clawIndex = (this.clawIndex + 1) % rotation.length;
     if (skipped) return;
@@ -1081,15 +1146,14 @@ class GreatOlmEncounter {
     if (own && attack?.style && attack.style !== own) damage = Math.floor(damage * offStyleLeaves);
     if (target.id === leftClawActorId) {
       if (this.claws.leftClaw !== "up" || this.now < this.clenchedUntil) return 0;
-      const sinceCast = this.now - this.floor.healCastAt;
-      if (sinceCast > 0 && sinceCast <= healingHandTicks && damage > 0) {
+      if (this.healsAt(this.now) && damage > 0) {
         // OBS: the healing hand's hits are heals on the claw.
         healNpc(target, damage, this.context.tickEvents);
         return 0;
       }
-      return damage;
+      return this.clawImpact("leftClaw", damage, attack);
     }
-    if (target.id === rightClawActorId) return this.claws.rightClaw === "up" ? damage : 0;
+    if (target.id === rightClawActorId) return this.claws.rightClaw === "up" ? this.clawImpact("rightClaw", damage, attack) : 0;
     if (target.id === headActorId) {
       if (this.phase !== "active") return 0;
       if (!this.finalStand && damage > 0) {
@@ -1163,7 +1227,15 @@ class GreatOlmEncounter {
       state: {
         phase: this.phase,
         // The phase this run started at (the setup's "Start at" as the run began; a change applies at the next run).
-        startPhase: startPhases[this.startPhase],
+        startPhase: this.headStart || this.meleeStart ? this.setup[startPhaseKey] : startPhases[this.startPhase],
+        practice: !this.setup.greatOlmAutos || !this.setup.greatOlmPowers || !this.setup.greatOlmSpecials ||
+          (this.startPhase < 2 && Object.hasOwn(powersOf, this.setup.greatOlmElement)),
+        cycle: {
+          autos: this.setup.greatOlmAutos, powers: this.setup.greatOlmPowers,
+          step: beat[this.stepIndex], catchUp: this.catchUp, last: this.lastBeat && { ...this.lastBeat },
+          special: this.setup.greatOlmSpecials && this.claws.leftClaw === "up"
+            ? this.clawSequence()[this.clawIndex] : null,
+        },
         phaseName: this.phaseAt(this.phaseIndex).name,
         phasePowers: [...this.phasePowers],
         side: this.side,
@@ -1229,6 +1301,14 @@ class GreatOlmEncounter {
 }
 Object.assign(GreatOlmEncounter.prototype, powers);
 
+// Inferred practice routes tested with a four-tick trident and a lance
+// (test-great-olm-rules.mjs). Mark the clicks on both walls, mirrored
+// about the head. Labels are ticks after the opening attack.
+function routeMarkers(steps, color) {
+  return floorX.flatMap((x, wall) => steps.map(([tick, row]) =>
+    [x, wall === 0 ? row : 2 * headRow - row, color, tick === 0 ? "Start" : "+" + tick]));
+}
+
 const powerAction = (power, label) => ({ command: { encounter: greatOlmKind, type: "power", power }, label });
 const clawAction = (special, label) => ({ command: { encounter: greatOlmKind, type: "claw", special }, label });
 
@@ -1266,17 +1346,40 @@ export const greatOlmDefinition = {
       id: "great_olm_safespots", name: "Head-turning spots", description: "The wiki's spots 1 to 8, where the head turns (with it on the far wall): 1 and 8 turn it left, 4 and 5 right, 2 and 7 to the middle from the right, 3 and 6 to the middle from the left",
       link: "https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Safespotting",
       markers: [[28, 38, "1"], [28, 41, "2"], [28, 47, "3"], [28, 50, "4"], [37, 38, "5"], [37, 42, "6"], [37, 46, "7"], [37, 50, "8"]].map(([x, y, label]) => [x, y, "#CCFFFF00", label]),
+    }, {
+      id: "great_olm_mage_run", name: "3:0 magic run",
+      description: "Use the markers on Olm's wall. Attack the magic hand from Start with a four-tick staff, then attack every four ticks. Move on the labelled ticks, return to Start at +9 and repeat after 12 ticks.",
+      markers: routeMarkers([[0, 50], [1, 43], [5, 47]], "#CC68D7FF"),
+    }, {
+      id: "great_olm_melee_run", name: "4:1 melee run",
+      description: "Use the markers on Olm's wall. Attack the melee hand with a lance every four ticks. Move on the labelled ticks, return to Start at +9 and repeat after 16 ticks.",
+      markers: routeMarkers([[0, 50], [2, 47], [5, 43], [7, 48]], "#CC9BEB89"),
     }],
   },
   controls: {
-    defaultMechanicsConfig: { [startPhaseKey]: "first", [firstWallKey]: "random" },
+    defaultMechanicsConfig: defaults,
     mechanicsToggles: [{
       key: startPhaseKey, label: "Start at", setup: true,
-      choices: [{ value: "first", label: "First phase" }, { value: "second", label: "Second phase" }, { value: "final", label: "Last phase" }],
+      choices: [
+        { value: "first", label: "First phase" }, { value: "second", label: "Second phase" },
+        { value: "final", label: "Last phase" }, { value: "melee", label: "Melee hand only (P1, 4:1)" },
+        { value: "head", label: "Head only" }, { value: "halfHead", label: "Head only (50% HP)" },
+      ],
+    }, {
+      key: "greatOlmElement", label: "Starting power", setup: true,
+      choices: [{ value: "random", label: "Random" }, { value: "acid", label: "Acid" },
+        { value: "flame", label: "Flame" }, { value: "crystal", label: "Crystal" }],
+      info: "Applies to the starting phase in P1 or P2. The last phase and head use every power.",
     }, {
       key: firstWallKey, label: "First phase on", setup: true,
       choices: [{ value: "random", label: "Either wall" }, { value: "west", label: "West wall" }, { value: "east", label: "East wall" }],
-    }],
+    },
+      { key: "greatOlmAutos", label: "Standard shots", setup: true, info: "Switch off to practise turns without damage from magic and ranged shots. The attack clock keeps running." },
+      { key: "greatOlmPowers", label: "Head powers and spheres", setup: true, info: "Includes Life Siphon. Falling crystals during transitions and the final stand continue." },
+      { key: "greatOlmSpecials", label: "Claw specials", setup: true, info: "Crystal burst, lightning, portals and healing hand." },
+      { key: "greatOlmVision", label: "Show head vision", group: "aid", info: "Highlights floor tiles Olm can currently see. Move outside the band before a beat to force a turn." },
+      { key: "greatOlmCycle", label: "Show attack cycle", group: "aid", info: "Shows the next beat, queued shots and the result of your last turn." },
+    ],
     debugActions: [
       powerAction("fallingCrystals", "Falling crystals now"),
       powerAction("crystalBombs", "Crystal bombs now"),

@@ -15,24 +15,25 @@
 import { unless } from "../../combatAchievements/judges.js";
 
 const perfectSources = ["Teleport", "Flame wall", "Crystal bomb", "Crystal burst", "Life Siphon", "Sphere of magic", "Sphere of ranged", "Sphere of melee"];
-const startedLate = (run) => Boolean(run.facts.startedLate);
+const practiceStart = (run) => Boolean(run.facts.startedLate || run.facts.practice);
 
 export const greatOlmCombatAchievements = {
   observe(state, facts) {
     // The phase the run started at, not the setting: a change of "Start at" mid-fight applies only at the next run.
     if (state.startPhase && state.startPhase !== "first") facts.startedLate = true;
+    if (state.practice) facts.practice = true;
     if (state.regrowths > 0) facts.regrown = true;
     if (state.acidBackToBack) facts.acidBackToBack = true;
     if (state.lastPhaseSpecials > 0) facts.lastPhaseSpecial = true;
   },
   judges: {
     "Perfect Olm (Solo)": unless(
-      (run) => startedLate(run) || perfectSources.some((source) => (run.hits[source]?.damaged ?? 0) > 0) || Boolean(run.facts.regrown) || Boolean(run.facts.acidBackToBack),
-      "You started after the first phase, were hit by a portal, fire wall, Life Siphon, crystal bomb, crystal burst or sphere, let a claw regrow, or stood in one acid pool twice.",
+      (run) => practiceStart(run) || perfectSources.some((source) => (run.hits[source]?.damaged ?? 0) > 0) || Boolean(run.facts.regrown) || Boolean(run.facts.acidBackToBack),
+      "You used a practice setup, were hit by a portal, fire wall, Life Siphon, crystal bomb, crystal burst or sphere, let a claw regrow, or stood in one acid pool twice.",
     ),
     "A Not So Special Lizard": unless(
-      (run) => startedLate(run) || Boolean(run.facts.lastPhaseSpecial),
-      "You started after the first phase, or the Olm used a special of its left claw in its last phase.",
+      (run) => practiceStart(run) || Boolean(run.facts.lastPhaseSpecial),
+      "You used a practice setup, or the Olm used a special of its left claw in its last phase.",
     ),
   },
 };

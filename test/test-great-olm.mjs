@@ -47,7 +47,7 @@ try {
 
   // Risen, its parts are the game's locs in one wall; acid and the flame wall are drawn where they lie.
   const drawn = await page.evaluate(() => {
-    engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: true });
+    engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: true, greatOlmCycle: true, greatOlmVision: true });
     const draw = () => {
       const encounter = engine.getEncounterSnapshot();
       return scene.sceneObjectController.update({ state: { encounter, tick: engine.worldState.tick }, interpolatedTick: engine.worldState.tick });
@@ -72,6 +72,11 @@ try {
   assert.deepEqual(drawn.risen, [29879, 29881, 29882, 29884, 29885, 29887, 29888], "the barrier, the head and claws in one wall, the other wall's three sockets");
   assert.ok(drawn.pools && drawn.pools.drawn === drawn.pools.pools, JSON.stringify(drawn.pools));
   assert.equal(drawn.flames, 20, "two walls of 10 flames");
+
+  // The scene owns the practice panel and removes it when the aid is disabled.
+  await page.waitForFunction(() => /in [0-9]+t/.test(document.querySelector(".olm-cycle")?.textContent), null, { timeout: 120000 });
+  await page.evaluate(() => engine.setMechanicsConfig({ ...engine.mechanicsConfig, greatOlmCycle: false, greatOlmVision: false }));
+  await page.locator(".olm-cycle").waitFor({ state: "detached", timeout: 120000 });
 
   // A raid's death is not the end: the player stands up outside the barrier and the application shows no death screen.
   const death = await page.evaluate(() => {

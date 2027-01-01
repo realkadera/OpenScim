@@ -48,6 +48,80 @@ const weaken = (npc) => {
 // The head's standard attacks and spheres on the player, by tick.
 const shotsOf = (engine) => engine.getLastTickEvents().filter((event) => event.type === "zuk_attack" && String(event.attack).startsWith("great_olm_"));
 
+// Practice starts use the normal barrier, rising and head clock.
+for (const start of ["first", "second", "melee", "head", "halfHead"]) {
+  const headOnly = start === "head" || start === "halfHead";
+  const mechanics = {
+    greatOlmStartPhase: start, greatOlmFirstWall: "east", greatOlmElement: "acid",
+    greatOlmAutos: false, greatOlmPowers: false, greatOlmSpecials: false, infiniteHealth: true,
+  };
+  let firstBeat, firstShadow, regenAt;
+  await run({ ticks: 130, mechanics, script: (tick, api) => tick === 1 && api.moveTo(32, 44) }, (tick, engine) => {
+    const view = state(engine);
+    if (view.phase !== "active") return;
+    const world = engine.worldState;
+    const head = world.getNpc(HEAD);
+    assert.equal(view.startPhase, start);
+    assert.equal(view.finalStand, headOnly);
+    assert.equal(view.side, start === "second" ? "west" : "east");
+    assert.equal(view.phaseName, headOnly ? "final" : "acid");
+    assert.equal(new Set(view.phasePowers).size, 2);
+    assert.equal(Boolean(world.getNpc(LEFT)), !headOnly);
+    assert.equal(Boolean(world.getNpc(RIGHT)), !headOnly && start !== "melee");
+    assert.equal(view.practice, true);
+    assert.equal(view.cycle.special, null);
+    assert.equal(shotsOf(engine).length, 0);
+    if (!firstBeat) {
+      firstBeat = view.nextStepAt;
+      regenAt = head.hitpointRegenNextTick;
+      if (!headOnly) world.getNpc(LEFT).vitals.hp -= 2;
+    }
+    if (view.shadows.length) firstShadow ??= tick;
+    const max = head.vitals.maxHp;
+    assert.equal(head.vitals.hp, start === "halfHead" ? max / 2 + Number(tick >= regenAt) : max);
+    if (!headOnly) {
+      const claw = world.getNpc(LEFT);
+      assert.equal(claw.vitals.hp, claw.vitals.maxHp - 2 + Number(tick >= regenAt));
+    }
+  });
+  assert.ok(firstBeat && regenAt < 130);
+  assert.equal(firstShadow, headOnly ? firstBeat : undefined);
+}
+
+// Only the visible band is marked. User markers stay hidden when disabled.
+{
+  const { visionMarkers, cycleText } = await import("../client/encounters/great-olm/presentation.js");
+  const { greatOlmCombatAchievements } = await import("../client/encounters/great-olm/combatAchievements.js");
+  const { registry } = await loadEnvironment();
+  const olm = registry.factories.get(KIND)();
+  const own = { x: 32, y: 44, color: "#FFFFFF" };
+  const input = { options: { showTileMarkers: false }, tileMarkers: [own] };
+  assert.equal(visionMarkers(input), input);
+  for (const side of ["west", "east"]) for (const facing of ["left", "mid", "right"]) {
+    const view = { phase: "active", side, facing, nextStepAt: 44, cycle: { step: "X", special: "lightning", autos: true, catchUp: true } };
+    input.simulationState = { currentTick: 41, playerPosition: [32, 44], encounter: { state: view },
+      mechanicsConfig: { greatOlmCycle: true, greatOlmVision: true } };
+    const marked = visionMarkers(input);
+    olm.side = side;
+    assert.equal(marked.tileMarkers.includes(own), false);
+    for (let y = 35; y <= 52; y++) {
+      assert.equal(marked.tileMarkers.filter(tile => tile.y === y).length, olm.sees(facing, [32, y]) ? 10 : 0);
+    }
+    assert.equal(cycleText(input.simulationState), "Catch-up + Lightning in 3t\nIn sight");
+    view.cycle.autos = false;
+    view.cycle.powers = true;
+    assert.match(cycleText(input.simulationState), /^Power roll/);
+    assert.equal(cycleText({ ...input.simulationState, playerPosition: [32, 23] }), "");
+    assert.equal(visionMarkers({ ...input, options: { showTileMarkers: true } }).tileMarkers.at(-1), own);
+  }
+  for (const key of ["greatOlmAutos", "greatOlmPowers", "greatOlmSpecials", "greatOlmElement"]) {
+    olm.configureRunStart({ [key]: key === "greatOlmElement" ? "flame" : false });
+    const facts = {};
+    greatOlmCombatAchievements.observe(olm.getSnapshot().state, facts);
+    assert.equal(facts.practice, true, key);
+  }
+}
+
 // --- outside the barrier it waits: it rises 7 ticks after the player first comes in ---
 {
   let rose = null;
@@ -143,6 +217,8 @@ for (const side of ["east", "west"]) {
   olm.clawHurtAt = { leftClaw: -Infinity, rightClaw: -Infinity };
   assert.equal(olm.turnTowards([37, 43], [cast]), "right");
   assert.equal(olm.turnTowards([37, 43], [{ ...cast, rolledDamage: 0 }]), "mid");
+  assert.equal(olm.turnTowards([37, 43], [{ ...cast, accuracySucceeded: false }]), "mid");
+  assert.equal(olm.turnTowards([37, 43], [{ ...cast, accuracySucceeded: true, rolledDamage: 0 }]), "right");
   assert.equal(olm.turnTowards([37, 43], [{ ...cast, targetId: LEFT }]), "mid");
   assert.equal(olm.turnTowards([37, 43], [{ ...cast, launchTick: 95 }]), "mid");
   assert.equal(olm.clawHurtAt.rightClaw, -Infinity, "a cast does not record damage before impact");
@@ -334,6 +410,34 @@ for (const [death, expected] of [[28, 40], [30, 40], [null, 72]]) {
   assert.deepEqual(casts, [expected], `clench with right death at ${death}`);
 }
 
+// A thrall hit and natural regeneration can cancel in the HP bar.
+await run({ ticks: 26, script: (tick, api) => tick === 1 && api.moveTo(32, 44) }, (tick, engine) => {
+  if (tick < 24) return;
+  const world = engine.worldState;
+  const target = world.getNpc(RIGHT);
+  if (tick === 24) {
+    target.hitpointRegenNextTick = 25;
+    engine.combatSystem.queuePendingHit(world, {
+      sourceId: "player", targetId: RIGHT, style: "magic", attackKind: "magic_shadow",
+      launchTick: tick, impactTick: 25, rolledDamage: 1, accuracySucceeded: true,
+      ignoresFlatArmour: true, sourceDeathPolicy: "persist",
+    }, { source: engine.player(), target });
+  }
+  if (tick === 26) {
+    assert.equal(target.vitals.hp, target.vitals.maxHp);
+    assert.equal(engine.encounter.clawHurtAt.rightClaw, 25);
+  }
+});
+
+// Waiting outside holds the rotation, but old damage must expire.
+{
+  const { registry } = await loadEnvironment();
+  const olm = registry.factories.get(KIND)();
+  Object.assign(olm, { side: "west", facing: "left", now: 300, lastScan: 20 });
+  olm.clawHurtAt.rightClaw = 21;
+  assert.equal(olm.turnTowards([32, 43]), "mid");
+}
+
 // OBS: Outside cEhyuva1WCW_xiAkqWPluA, 2833 (magic) and 3409 (melee). On a special
 // beat in view a successful roll can draw the head before damage, then it looks back
 // on the empty beat if nothing else hit that claw (3193, 3337 and 3417).
@@ -360,27 +464,57 @@ for (const [death, expected] of [[28, 40], [30, 40], [null, 72]]) {
       assert.equal(olm.facing, damage ? facing : "mid");
       assert.equal(specials, 1);
       world.pendingHits = [];
-      if (damage) olm.clawHurtAt[targetId === LEFT ? "leftClaw" : "rightClaw"] = hit.impactTick;
+      if (hit.impactTick > 100) step(hit.impactTick);
+      olm.playerDamage(damage, { id: targetId }, { ...hit, impactDelayTicks: hit.impactTick - hit.launchTick });
       step(104);
       assert.equal(shots, 1, "the intervening standard shot is still due");
       assert.equal(olm.facing, damage ? facing : "mid");
       step(108);
-      assert.equal(olm.facing, damage && hit.impactTick > 100 ? facing : "mid", "only fresh damage keeps the head on the claw");
+      assert.equal(olm.facing, "mid", "the impact cannot renew the launch already used to turn");
       assert.equal(shots, 1);
     }
   }
 }
 
+// OBS b23xFqmF, mirrored for west. A standard beat between launch and
+// impact preserves the turn. An empty or special beat consumes it.
+{
+  const { registry } = await loadEnvironment();
+  for (const side of ["east", "west"]) for (const index of [0, 1, 2, 3]) {
+    const olm = registry.factories.get(KIND)();
+    const player = { alive: true, position: [31, side === "east" ? 37 : 51] };
+    const claw = { alive: true, id: RIGHT, vitals: { hp: 100 } };
+    const hit = { sourceId: "player", targetId: RIGHT, style: "magic", launchTick: 2590, impactTick: 2593, rolledDamage: 12 };
+    const world = { getPlayer: () => player, getNpc: id => id === RIGHT ? claw : null, pendingHits: [hit] };
+    Object.assign(olm, {
+      side, phase: "active", inRoom: true, facing: "mid", stepIndex: index, nextStepAt: 2592,
+      claws: { leftClaw: "down", rightClaw: "up" },
+    });
+    const step = tick => olm.headTurn({ alive: true }, { tick, world });
+    step(2592);
+    assert.equal(olm.facing, "left");
+    step(2593);
+    claw.vitals.hp -= olm.playerDamage(12, claw, { ...hit, impactDelayTicks: 3 });
+    world.pendingHits = [];
+    player.position = [31, side === "east" ? 45 : 43];
+    step(2594);
+    step(2596);
+    assert.equal(olm.facing, index % 2 ? "right" : "mid", side + " beat " + index);
+  }
+}
+
 // Solo 3:0 with and without a ghost, and 4:1 with a lance. Mirror the inputs on the other wall.
-for (const wall of ["west", "east"]) for (const route of ["trident", "ghost", "lance"]) {
-  const mage = route !== "lance";
+for (const wall of ["west", "east"]) for (const route of ["trident", "ghost", "lance", "meleeStart"]) {
+  const meleeStart = route === "meleeStart";
+  const mage = !meleeStart && route !== "lance";
   const first = mage ? 24 : 21;
   const moves = mage ? { 1: 43, 5: 47, 9: 50 } : { 2: 47, 5: 43, 7: 48, 9: 50 };
   const swings = [];
   const shots = [];
   await runScenario({
     kind: KIND, seed: 1, ticks: 68,
-    mechanics: { greatOlmStartPhase: "final", greatOlmFirstWall: wall, infiniteHealth: true },
+    mechanics: { greatOlmStartPhase: meleeStart ? "melee" : "final", greatOlmFirstWall: wall,
+      greatOlmPowers: !meleeStart, infiniteHealth: true },
     ...route === "ghost" ? {
       equipment: { ...magicGear.equipment, weapon: 12899, shield: 25818 },
       attackStyles: { powered_staff: 0 }, inventory: [27281],
@@ -403,7 +537,7 @@ for (const wall of ["west", "east"]) for (const route of ["trident", "ghost", "l
   }, { onTick(tick, engine) {
     // With this seed the third 4:1 attack is Deep Burn. Powers do not
     // emit the standard attack_started event. Neither 3:0 route allows one.
-    assert.equal(engine.encounter.lastPower, !mage && tick === 68 ? "deepBurn" : null, wall);
+    assert.equal(engine.encounter.lastPower, route === "lance" && tick === 68 ? "deepBurn" : null, wall);
     if (route === "trident" && tick >= 24 && tick % 4 === 0) {
       assert.equal(engine.encounter.facing, ["left", "right", "mid"][(tick / 4) % 3], `${wall} tick ${tick}`);
     }
@@ -414,7 +548,7 @@ for (const wall of ["west", "east"]) for (const route of ["trident", "ghost", "l
     }
   } });
   assert.deepEqual(swings, Array.from({ length: 12 }, (_, i) => first + 4 * i));
-  assert.deepEqual(shots, mage ? [] : [36, 52], wall);
+  assert.deepEqual(shots, mage ? [] : meleeStart ? [36, 52, 68] : [36, 52], wall);
 }
 
 // OBS: Outside -25VcTB57JPaaJfR7ONEKA, head shot 2057, one crystal at 2065
