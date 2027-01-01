@@ -545,13 +545,17 @@ export class VerzikEncounter {
     npc.vitals = { ...npc.vitals, hp: npc.vitals.hp - dealt };
     context.tickEvents.emit({ type: "hitsplat_spawned", targetId: npc.id, amount: dealt, hitsplatType });
   }
-  // A walkable tile up to `tiles` away from `from`, straight away from `origin` (a knock-back).
+  // A walkable tile up to `tiles` away from `from`, away from `origin` (a knock-back), along one of the 8 directions.
+  // OBS (16 third-party Normal Mode team recordings, 2026-12, all 76 slams on a player beside her): the direction
+  // from her middle to the player, turned on to the next of the 8 in the game's angles (south, west, north, east):
+  // from 30,25 he goes due west, from 34,25 south-east, from 34,28 north-east to 37,31. OBS (Blert, 5 of 5): from her
+  // very middle, south.
   pushedFrom(origin, from, distance) {
-    const dx = Math.sign(from[0] - origin[0]);
-    const dy = Math.sign(from[1] - origin[1]);
+    const turn = Math.atan2(origin[0] - from[0], origin[1] - from[1]) / (Math.PI / 4); // 0 south, 2 west, 4 north, -2 east
+    const [dx, dy] = [[0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [1, -1]][(Math.ceil(turn - 1e-9) + 8) % 8];
     let tile = [...from];
     for (let i = 0; i < distance; i++) {
-      const next = [tile[0] + (dx || (dy ? 0 : 1)), tile[1] + dy];
+      const next = [tile[0] + dx, tile[1] + dy];
       if (!isArenaTileWalkable(next[0], next[1])) break;
       tile = next;
     }

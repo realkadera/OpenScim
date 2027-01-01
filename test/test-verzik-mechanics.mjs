@@ -221,6 +221,16 @@ for (const [dx, damage] of [[0, 56], [2, 40], [3, 24], [4, 7], [5, undefined]]) 
   assert.ok(hits.every((hit) => hit.source === "Verzik Vitur's purple bomb" && hit.targetPlayerId !== "far"));
 }
 
+// OBS: her slam throws a player along the next of the 8 directions on from the line out of her middle (32,26).
+{
+  const { fight } = room("p2");
+  fight.arenaSet = true;
+  fight.refreshArena();
+  for (const [from, to] of [[[30, 25], [27, 25]], [[34, 25], [37, 22]], [[34, 28], [37, 31]], [[32, 24], [32, 21]], [[30, 26], [27, 26]], [[30, 27], [27, 30]], [[33, 28], [36, 31]], [[32, 26], [32, 23]]]) {
+    assert.deepEqual(fight.pushedFrom([32, 26], from, 3), to, "from " + from);
+  }
+}
+
 // OBS: lightning can bounce 9 tiles. The upper bound is inferred.
 for (const [distance, bounces] of [[9, true], [10, false]]) {
   const { fight, context, players: [a, b], events } = room("p2");
