@@ -56,6 +56,8 @@ import { VoidPhase } from "./voidPhase.js";
 import { CursePhase } from "./cursePhase.js";
 import { Censers } from "./censers.js";
 import { VoidBombs, bombDefinition, isBombId } from "./bombs.js";
+import { rehearse } from "./rehearsal.js";
+import { ocellusKindOf, readOcellusTakeover } from "./takeover.js";
 import { setArenaConfig, getArenaDefaultWalkable } from "../../engine/arena.js";
 
 export const ocellusKind = "ocellus";
@@ -232,7 +234,9 @@ export function centreCrack(facing, side) {
 
 class OcellusEncounter {
   kind = ocellusKind;
-  constructor() {
+  constructor(takeover = null) {
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     this.definitions = new NpcDefinitionRegistry([bossDefinition, bladeDefinition, bombDefinition].map((definition) => definition.register(this)));
     this.blade = new BladePhase(this);
     this.void = new VoidPhase(this);
@@ -279,6 +283,11 @@ class OcellusEncounter {
     this.bombs?.reset();
     this.bombs?.place(createSeededRandom((this.seed ^ 0x626f6d62) >>> 0)); // the same
     this.dead = false;
+  }
+  // What the fight draws by chance, or, as a run catches up with the recorded fight it takes over, what the game drew
+  // then (rehearsal.js).
+  choose(what, draw) {
+    return this.rehearsal?.cue(what) ?? draw();
   }
   randomInt([low, high]) {
     return low + Math.floor(this.random() * (high - low + 1));
@@ -332,7 +341,7 @@ class OcellusEncounter {
     return { [startPhaseKey]: "phase1" };
   }
   getDefaultPlayerStart() {
-    return [...playerStart];
+    return [...(this.takeover?.playerStart ?? playerStart)];
   }
   getIntroConfig() {
     return null;
@@ -354,25 +363,42 @@ class OcellusEncounter {
     this.startPhase = startPhases.some(({ value }) => value === mechanics?.[startPhaseKey]) ? mechanics[startPhaseKey] : "phase1";
     const boss = context?.world.actors.get(bossActorId);
     if (!boss) return;
+    // The switches of a run that takes over change nothing of where it begins: it catches up again.
+    if (this.takeover) {
+      const { world } = context;
+      for (const { id } of world.getNpcs()) if (id !== bossActorId) world.removeActor(id);
+      world.occupancy.remove(boss);
+      const { history, ...anew } = this.createBoss();
+      Object.assign(boss, { overheadPrayers: undefined, lockedFacing: undefined }, anew);
+      const others = rehearse(this, boss, this.takeover);
+      world.occupancy.add(boss);
+      for (const other of others) {
+        world.registerNpc(other);
+        other.history.set(0, other.position);
+      }
+      return;
+    }
     Object.assign(boss, { position: [...bossStart], previousPosition: [...bossStart], npcTypeId: npcTypeIds.dormant, untargetable: true, overheadPrayers: undefined, lockedFacing: undefined });
     // His third phase takes the arms and quadrants away: a new run has the whole floor again.
     setArenaConfig(this.getArenaConfig(), getArenaDefaultWalkable());
   }
   createNpcs() {
-    return [
-      bossDefinition.createActor(
-        {
-          id: bossActorId, kind: "npc", role: "boss", npcTypeId: npcTypeIds.dormant, archetypeId: "ocellus", size: bossSize, alive: true,
-          untargetable: true, // until the fight starts
-          position: [...bossStart], previousPosition: [...bossStart], facing: 1024, history: new Map(), // OBS (REC, 17 of 17): north
-          vitals: { hp: shieldHitpoints, maxHp: shieldHitpoints },
-          formulaStats: bossStats(),
-          defenceDrainFloor: defenceFloor,
-          combat: { attackSpeed: slotTicks, attackRange: 15, attackStyle: "magic", nextActionTick: Infinity, targetId: "player", lastAttackTick: null, animations: { ...animations } },
-        },
-        {},
-      ),
-    ];
+    const boss = this.createBoss();
+    return this.takeover ? [boss, ...rehearse(this, boss, this.takeover)] : [boss];
+  }
+  createBoss() {
+    return bossDefinition.createActor(
+      {
+        id: bossActorId, kind: "npc", role: "boss", npcTypeId: npcTypeIds.dormant, archetypeId: "ocellus", size: bossSize, alive: true,
+        untargetable: true, // until the fight starts
+        position: [...bossStart], previousPosition: [...bossStart], facing: 1024, history: new Map(), // OBS (REC, 17 of 17): north
+        vitals: { hp: shieldHitpoints, maxHp: shieldHitpoints },
+        formulaStats: bossStats(),
+        defenceDrainFloor: defenceFloor,
+        combat: { attackSpeed: slotTicks, attackRange: 15, attackStyle: "magic", nextActionTick: Infinity, targetId: "player", lastAttackTick: null, animations: { ...animations } },
+      },
+      {},
+    );
   }
 
   // --- every tick ------------------------------------------------------------------
@@ -387,7 +413,7 @@ class OcellusEncounter {
         if (this.startPhase === "blade" || this.startPhase === "void" || this.startPhase === "curses") this.startLater(boss, context);
         else this.start(boss, context);
       }
-      if (this.swordStanding() && (context.tick - wakeTick) % 3 === 1) this.visual(context, { graphics: [onTile(spotAnims.swordGlow, middleTile)] });
+      if (this.swordStanding() && (context.tick - (this.takeover?.startedAt ?? wakeTick)) % 3 === 1) this.visual(context, { graphics: [onTile(spotAnims.swordGlow, middleTile)] });
       if (this.blade.active) this.blade.tick(context);
       if (this.void.active && !this.curse.active) this.void.tick(context);
       if (this.void.active || this.curse.active) this.bombs.tick(context);
@@ -451,8 +477,10 @@ class OcellusEncounter {
     boss.untargetable = false;
     this.say(context, boss, "Now... ascension...");
     this.prayingMelee = true; // OBS (REC, 17 of 17): Protect from Melee from his fighting form's first tick
-    let roll = this.random() * tours.reduce((sum, [, weight]) => sum + weight, 0);
-    this.tour = (tours.find(([, weight]) => (roll -= weight) < 0) ?? tours[0])[0];
+    this.tour = this.choose("tour", () => {
+      let roll = this.random() * tours.reduce((sum, [, weight]) => sum + weight, 0);
+      return (tours.find(([, weight]) => (roll -= weight) < 0) ?? tours[0])[0];
+    });
     this.heading = this.tour[0];
     this.later(firstTravelTicks, (ctx) => this.setOff(ctx));
   }
@@ -503,7 +531,8 @@ class OcellusEncounter {
     if (!isNpcBoundAtTick(boss, context.tick)) this.step(boss, context);
     if (context.tick < this.slotAt) return none;
     this.slotAt = context.tick + slotTicks;
-    if (this.thresholdsPassed < thresholds.length && boss.vitals.hp <= Math.floor(shieldHitpoints * thresholds[this.thresholdsPassed])) {
+    const isPassed = this.thresholdsPassed < thresholds.length && boss.vitals.hp <= Math.floor(shieldHitpoints * thresholds[this.thresholdsPassed]);
+    if (this.choose("charge", () => isPassed)) {
       this.charge(boss, context);
       return none;
     }
@@ -516,7 +545,7 @@ class OcellusEncounter {
       this.travelStarted = true;
       this.visual(context, { animations: [[bossActorId, "travel"]] });
     }
-    if (!player.alive) return none;
+    if (!player.alive || this.rehearsal) return none;
     return { environmentalDamages: [], npcAttacks: [this.attack(boss, player, context, before)] };
   }
   // A tile a tick to the quadrant, straight along the longer way until it is as far as the other, then
@@ -579,7 +608,7 @@ class OcellusEncounter {
     this.lastQuadrant = this.heading;
     this.face(boss, quadrant.inward);
     this.visual(context, { animations: [[bossActorId, "gather"]] });
-    const shapes = this.pickCracks(this.heading);
+    const shapes = this.choose("cracks", () => this.pickCracks(this.heading));
     for (let i = 0; i < cracksPerQuadrant; i++) {
       const telegraphAt = i * crackEveryTicks;
       const crack = { ...quadrantCrack(boss.position, quadrant.inward, shapes[i]), strikeAt: this.now + telegraphAt + quadrantStrikeTicks, withSlam: false };
@@ -668,7 +697,7 @@ class OcellusEncounter {
       const ocellus = this.boss(ctx.world);
       this.teleport(ocellus, ctx);
       // OBS (REC, 34 of 34): he faces his first round's way from the tick he is there.
-      const facing = this.firstFacing();
+      const facing = this.choose("facing", () => this.firstFacing());
       this.face(ocellus, facing);
       this.later(teleportToRoundTicks, (c) => this.centreRound(c, 0, facing));
     });
@@ -997,9 +1026,20 @@ const phasePresets = [
   { label: "Shield at 1", hp: 1, hint: "The next hit breaks it: he breaks in the centre, and 7 ticks later his second phase, the Blade, starts." },
 ];
 
+// What the reader of a recording (takeover.js) needs of the fight's numbers.
+const ocellusTakeoverRules = {
+  kind: ocellusKind, tours: tours.map(([tour]) => tour), cracksPerQuadrant, crackEveryTicks, quadrantCrack, centreCrack, secondCentreCrack: telegraphDelay / 30,
+  shieldHitpoints, remainderHitpoints: remainderHitpointsSolo, attackHitTicks: (projectile) => Math.floor((projectile.endCycle - projectile.c) / 30),
+};
+
 export const ocellusDefinition = {
   kind: ocellusKind,
-  factory: () => new OcellusEncounter(),
+  factory: (options) => new OcellusEncounter(options?.takeover),
+  // Taking over a recording of a fight of his (engine/recordingTakeover.js, takeover.js).
+  recordingTakeover: {
+    kindOf: (observation) => ocellusKindOf(observation, ocellusTakeoverRules),
+    read: (observation, { toLocal, recording }) => readOcellusTakeover(observation, { toLocal, recording }, ocellusTakeoverRules),
+  },
   descriptor: {
     kind: ocellusKind,
     displayName: "Ocellus",

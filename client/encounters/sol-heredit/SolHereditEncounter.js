@@ -6,10 +6,10 @@ import { solArenaBounds, solBasePosition, solPlayerStart, enrageSandDelayTickRan
 import { buildLightBeamGraphics, beamCrystalEdges, beamCrystalNpcDefinition, getBeamCrystalEdgeTile, getBeamCrystalDirection, LightBeamRuntime } from "./lightBeams.js";
 import { solPhases, solDefeatOverheadTexts, getSolPhaseForHp, isSolEnragePhase } from "./phases.js";
 import { solHereditAttackStyleKey, buildSolHereditControls } from "./controls.js";
-import { buildGroundAttackArea, createSolAttackScheduler, isSolAttackDue, clearSolPendingAttacks, clearSolAttackState } from "./bossAttacks.js";
+import { buildGroundAttackArea, createSolAttackScheduler, restoreSolAttackScheduler, delaySolAttacksForPhase, isSolAttackDue, clearSolPendingAttacks, clearSolAttackState } from "./bossAttacks.js";
 import { createColosseumActor } from "./actors.js";
-import { grappleOverheadTextColor, buildGrappleTauntSegments, buildGrappleTauntMessage, resolveSolGrapple } from "./grapple.js";
-import { solNpcDefinition, canSolLaunchAttackFrom, tryLaunchSolAttack } from "./boss.js";
+import { grappleTargets, grappleOverheadTextColor, buildGrappleTauntSegments, buildGrappleTauntMessage, resolveSolGrapple } from "./grapple.js";
+import { solNpcDefinition, canSolLaunchAttackFrom, tryLaunchSolAttack, immobileTicksOfAttack } from "./boss.js";
 import { warbanderNpcDefinition, beeSwarmNpcDefinition } from "./minions.js";
 import { solarflareNpcDefinition } from "./solarflare.js";
 import { SolModifierState } from "./modifiers.js";
@@ -20,7 +20,8 @@ var solHereditSeedsSchema = zObject({
 }).strict();
 // Sol Heredit: the encounter class. The encounter registry (in
 // client/assets/rendering.js) constructs it as `new SolHereditEncounter(undefined,
-// modifiers)`: no seed, and the modifiers chosen in the menu.
+// modifiers)`: no seed, and the modifiers chosen in the menu. A third argument
+// is a recorded fight's state (takeover.js), which the run begins in.
 //
 // The order of the hooks within one tick (docs/ARCHITECTURE.md, "One tick").
 // Sol's own turn is not processNpcTick: it is completeNpcBand.
@@ -86,6 +87,8 @@ function createBeamCrystalActor(crystalSetup) {
     },
   );
 }
+// How long Sol stands still from the start of a new phase on.
+const phaseHoldTicks = 5;
 var SolHereditEncounter = class {
   kind = "sol_heredit";
   encounterSeed;
@@ -118,7 +121,8 @@ var SolHereditEncounter = class {
   modifiers;
   modifierState;
   modifierEffects;
-  constructor(encounterSeed = Math.floor(Math.random() * 4294967296), modifiers = {}) {
+  constructor(encounterSeed = Math.floor(Math.random() * 4294967296), modifiers = {}, takeover = undefined) {
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     this.encounterSeed = solHereditSeedsSchema.parse({
       encounterSeed: encounterSeed,
     }).encounterSeed;
@@ -132,7 +136,7 @@ var SolHereditEncounter = class {
     this.attacksWereEnabled = mechanics.solHereditAttacks !== false;
   }
   getDefaultPlayerStart() {
-    return [...solPlayerStart];
+    return [...(this.takeover?.playerStart ?? solPlayerStart)];
   }
   getIntroConfig() {
     return null;
@@ -150,7 +154,43 @@ var SolHereditEncounter = class {
       holdUntilTick: 6,
       relentless: this.modifiers.relentless ?? 0,
     });
-    return [this.boss];
+    return this.takeover?.boss ? [this.boss, ...this.restore(this.takeover)] : [this.boss];
+  }
+  // The tick Sol landed on: 0, or before it in a fight taken over.
+  get landedTick() {
+    return this.takeover?.landedTick ?? 0;
+  }
+  // A fight taken over from a recording (takeover.js): it goes on as it stood,
+  // `landedTick` ticks after he landed. Returns the actors beside Sol.
+  restore(takeover) {
+    const { boss, events, grapple, crystals, strikes, pools, beams, warbander, totem } = takeover;
+    const [playerTileBefore] = takeover.playerTiles;
+    this.phase = takeover.phase;
+    this.modifierState.doomStacks = takeover.doomStacks;
+    this.boss.position = [...boss.position];
+    this.boss.previousPosition = [...boss.position];
+    this.boss.vitals.hp = boss.hp;
+    // His hitpoints come back every 100 ticks from the tick after he landed.
+    scheduleNpcHitpointRegen(this.boss, this.landedTick + 100 * Math.max(0, Math.floor((-this.landedTick - 1) / 100)));
+    const { state } = this.boss;
+    state.scheduler = restoreSolAttackScheduler(this.landedTick + 5, events);
+    state.immobileUntilTick = Math.max(this.landedTick + 6, ...events.map(({ tick, action }) => tick + (action === "phase" ? phaseHoldTicks : immobileTicksOfAttack[action])));
+    if (grapple) state.grapple.pending = { target: { ...grappleTargets.find(({ slot }) => slot === grapple.slot) }, startTick: grapple.startTick, defendedTick: null };
+    state.guaranteedMaxHitUntilTick = takeover.guaranteedMaxHitUntilTick;
+    this.sand.restore({ strikes, pools });
+    const changed = events.filter(({ action }) => action === "phase").at(-1);
+    if (changed) {
+      this.pendingTransitions = this.getPhaseTransitions(changed.tick).filter(({ tick }) => tick > 0);
+      if (isSolEnragePhase(this.phase)) this.nextEnrageSandTick = takeover.enrageSandTick ?? changed.tick + 1 + this.rollEnrageSandDelay();
+    }
+    const crystalActors = crystals.map(({ index, position, spawnTick, firstStepTaken, direction, nextStepTick }) => {
+      const crystal = createBeamCrystalActor({ id: `sol_crystal_${index}`, index: index, tick: spawnTick, charging: false });
+      Object.assign(crystal, { position: [...position], previousPosition: [...position] });
+      Object.assign(crystal.state, { firstStepTaken, direction, nextStepTick });
+      return crystal;
+    });
+    this.beams.restore(beams, crystalActors, { phase: this.phase, random: this.random, playerTile: playerTileBefore });
+    return [...crystalActors, ...this.modifierEffects.restoreForTakeover({ landedTick: this.landedTick, warbander, totem, playerTile: playerTileBefore })];
   }
   getSeeds() {
     return {
@@ -296,14 +336,18 @@ var SolHereditEncounter = class {
     this.modifierState.configureRunStart(mechanics);
     this.modifierEffects.advanceBeeRespawns(context);
     this.sand.advance(context.tick);
+    // What the warbander had sent off as a run took the fight over (takeover.js).
+    const taken = (this.takeover?.warbandHits ?? [])
+      .filter((hit) => hit.tick === context.tick)
+      .map(({ damage }) => ({ baseDamage: damage, attackType: "typeless", source: "FremennikWarbandAttack", playerPosition: [...context.playerPos] }));
     if (
       mechanics.solHereditSand !== false &&
       this.boss?.alive &&
       context.world.actors.get(this.boss.id) === this.boss
     ) {
-      return this.sand.resolve(context);
+      return [...taken, ...this.sand.resolve(context)];
     } else {
-      return [];
+      return taken;
     }
   }
   completeNpcBand(context, mechanics) {
@@ -313,7 +357,7 @@ var SolHereditEncounter = class {
     }
     this.attacksWereEnabled = attacksEnabled;
     const bossAlive = this.boss?.alive === true;
-    const damages = this.modifierEffects.processTick(context, bossAlive, this.random);
+    const damages = this.modifierEffects.processTick(context, bossAlive, this.random, this.landedTick);
     this.modifierEffects.processTotems(context, bossAlive ? this.boss : null);
     const definitionContext = {
       ...context,
@@ -335,15 +379,20 @@ var SolHereditEncounter = class {
     if (!boss?.alive || context.world.actors.get(boss.id) !== boss) {
       return damages;
     }
-    if (context.tick === 1) {
+    const fightTick = context.tick - this.landedTick;
+    if (fightTick === 1) {
       context.tickEvents.emit({
         type: "game_message",
         kind: "game",
         segments: solEntranceMessage,
       });
     }
-    if (context.tick === 3) {
+    if (fightTick === 3) {
       this.say(context, "Let's start by testing your footwork.");
+    }
+    // A fight taken over in a grapple: the player is told what it is of.
+    if (context.tick === 1 && this.takeover?.grapple && boss.state.grapple.pending) {
+      context.tickEvents.emit(this.buildGrappleOverheadTextEvent(boss.state.grapple.pending.target));
     }
     this.startPhaseTransition(context, boss);
     this.resolvePendingTransitions(context, mechanics);
@@ -589,23 +638,17 @@ var SolHereditEncounter = class {
     // lookup is this.phase + 1.
     this.phase = [0, 1, 2, 3, 4, 5][this.phase + 1];
     this.say(context, enteredPhase.taunt);
-    boss.state.immobileUntilTick = Math.max(boss.state.immobileUntilTick, context.tick + 5);
-    boss.state.scheduler.nextAttackTick = context.tick + 7;
-    boss.state.scheduler.forceSpearNext = true;
-    this.pendingTransitions.push({
-      tick: context.tick + 1,
-      kind: "sand",
-    });
-    if (enteredPhase.addsCrystal) {
-      this.pendingTransitions.push({
-        tick: context.tick + 2,
-        kind: "crystal",
-      });
-    }
+    boss.state.immobileUntilTick = Math.max(boss.state.immobileUntilTick, context.tick + phaseHoldTicks);
+    delaySolAttacksForPhase(boss.state.scheduler, context.tick);
+    this.pendingTransitions.push(...this.getPhaseTransitions(context.tick));
     if (isSolEnragePhase(this.phase)) {
       this.nextEnrageSandTick = context.tick + 1 + this.rollEnrageSandDelay();
       this.beams.capReadyTick(context.tick);
     }
+  }
+  // What comes of the phase he is in now, entered on `tick`.
+  getPhaseTransitions(tick) {
+    return [{ tick: tick + 1, kind: "sand" }, ...(solPhases[this.phase - 1].addsCrystal ? [{ tick: tick + 2, kind: "crystal" }] : [])];
   }
   resolvePendingTransitions(context, mechanics) {
     const dueTransitions = this.pendingTransitions.filter((transition) => transition.tick === context.tick);

@@ -1,7 +1,8 @@
 // A run that takes over a recorded run of the Fortis Colosseum (client/engine/recordingTakeover.js, encounters/
-// colosseum/takeover.js) begins where nothing has been drawn yet: a wave being fought from the tick before its
-// monsters appeared, on their recorded tiles, with its reinforcements on theirs; the countdown after a choice; or
-// Minimus to come with his offer. The modifiers are the run's, the varbits' and the Glory's. The recording is
+// colosseum/takeover.js) begins on the tick asked for in a wave being fought (test-colosseum-wave-takeover.mjs has the
+// fight itself); with The Bees!, whose swarm a recording does not tell enough of, from the tick before the wave's
+// monsters appeared, on their recorded tiles, with its reinforcements on theirs; in the countdown after a choice; or
+// with Minimus to come with his offer. The modifiers are the run's, the varbits' and the Glory's. The recording is
 // written by test/colosseum-recording.mjs. Needs no cache.
 import assert from "node:assert/strict";
 import { installHooks } from "../tools/determinism/node-hooks.mjs";
@@ -10,7 +11,7 @@ installHooks();
 globalThis.self ??= globalThis;
 globalThis.location ??= { pathname: "/" };
 const { buildSimulationEngine } = await import("../client/engine/createSimulationEngine.js");
-const { parseRecording, RecordingError } = await import("../client/engine/gameRecording.js");
+const { parseRecording } = await import("../client/engine/gameRecording.js");
 const { takeOverRecording } = await import("../client/engine/recordingTakeover.js");
 const { writeColosseumRun } = await import("./colosseum-recording.mjs");
 
@@ -35,19 +36,20 @@ function playOn(T, count) {
 }
 
 {
-  // In wave 1 (its monsters out on 23): the wave from 22, the tick before; the player as he was then; the warband
-  // and the shaman on their recorded tiles one tick on; Blasphemy chosen on 18.
-  const { taken, engine, seen } = playOn(50, 1);
+  // In wave 1 (its monsters out on 23): the wave as it stood on 50; the player as he was then; the warband and the
+  // shaman on their recorded tiles; Blasphemy chosen on 18.
+  const { taken, engine } = playOn(50, 0);
   assert.equal(taken.kind, "colosseum");
-  assert.equal(taken.tick, 22);
-  assert.deepEqual([taken.config.startPosition, taken.config.carriedPlayer.hp], [meAt(22), hpAt(22)]);
-  assert.deepEqual(engine.encounter.getDefaultPlayerStart(), meAt(22));
-  assert.ok(taken.notes.includes("wave-restarted"));
+  assert.equal(taken.tick, 50);
+  assert.deepEqual([taken.config.startPosition, taken.config.carriedPlayer.hp], [meAt(50), hpAt(50)]);
+  assert.deepEqual(engine.encounter.getDefaultPlayerStart(), meAt(50));
+  assert.ok(!taken.notes.includes("wave-restarted"));
   assert.deepEqual(engine.encounter.modifiers, { blasphemy: 1 });
-  assert.deepEqual(seen[1], { phase: "active", monsters: ["archer 28,37", "berserker 29,38", "seer 30,37", "shaman 40,35"] });
+  assert.equal(engine.encounter.phase, "active");
+  assert.deepEqual(monsters(engine), ["archer 28,37", "berserker 29,38", "seer 30,37", "shaman 40,35"]);
   // The warband takes its turns first, berserker, archer, seer; then the monsters.
   assert.deepEqual(
-    taken.config.encounterConfig.options.takeover.spawns.map((spawn) => spawn.kind),
+    taken.config.encounterConfig.options.takeover.fight.monsters.map((monster) => monster.kind),
     ["berserker", "archer", "seer", "shaman"],
   );
 }
@@ -84,6 +86,7 @@ function playOn(T, count) {
   assert.ok(before.notes.includes("modifier-guessed"));
   const { taken, engine, seen } = playOn(160, 67);
   assert.equal(taken.tick, 81);
+  assert.ok(taken.notes.includes("wave-restarted"));
   assert.ok(!taken.notes.includes("modifier-guessed"));
   assert.deepEqual(engine.encounter.modifiers, { blasphemy: 1, bees: 1 });
   // The swarm is the simulator's; the monsters are the recording's. The jaguar came 66 ticks after the wave, on
@@ -114,15 +117,24 @@ function playOn(T, count) {
 }
 
 {
-  // Sol Heredit's fight, after wave 11, is not taken over yet.
+  // After wave 11: Minimus comes with the offer before Sol Heredit; once it is made (Myopia, on 46), till he lands,
+  // the run begins with the offer again (test-sol-heredit-takeover.mjs has his fight).
   const lines = [
     { t: 0, e: "header", format: 6, area: "Fortis Colosseum" },
     { t: 10, e: "chat", type: "GAMEMESSAGE", text: "@mes_hl_red@Wave: 11" },
     { t: 40, e: "chat", type: "GAMEMESSAGE", text: "Wave 11 completed! Wave duration: @mes_hl_red@0:18.00" },
+    { t: 46, e: "widget_close", group: 865 },
+    { t: 46, e: "var", varp: 4128, varbit: 9795, value: 1 },
   ];
   const tickLines = recording.lines.filter((line) => line.e === "tick" || line.e === "stat" || line.e === "items").filter((line) => line.t <= 50);
-  const sol = parseRecording([...lines, ...tickLines].sort((a, b) => a.t - b.t).map((line) => JSON.stringify(line)).join("\n"));
-  assert.throws(() => takeOverRecording(sol, 45), (error) => error instanceof RecordingError && error.reason === "sol-heredit");
+  const last = parseRecording([...lines, ...tickLines].sort((a, b) => a.t - b.t).map((line) => JSON.stringify(line)).join("\n"));
+  for (const [asked, begun] of [[42, 42], [48, 45]]) {
+    const taken = takeOverRecording(last, asked);
+    assert.deepEqual([taken.kind, taken.tick], ["colosseum", begun]);
+    const engine = buildSimulationEngine({ ...taken.config, objTypeLoader, combatSeed: 5 }, { encounterSeed: 7 });
+    for (let n = 1; n <= 3; n++) engine.advanceTick(taken.config.startPosition);
+    assert.deepEqual([engine.encounter.phase, engine.encounter.offer.wave, engine.encounter.modifiers], ["intermission", 12, {}]);
+  }
 }
 
 console.log("colosseum takeover: ok");

@@ -1,3 +1,4 @@
+export const mapSquare = { x: 61, y: 84 };
 export const invocationPoints = Object.freeze({
   blood: 15,
   spray: 10,
