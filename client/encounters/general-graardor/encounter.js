@@ -4,9 +4,10 @@ import { createSeededRandom } from "../../engine/random.js";
 import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import { isNpcInAttackRange, rollNpcAttack } from "../shared/npcAttack.js";
 import { defineNpc, NpcDefinitionRegistry } from "../shared/npcDefinitions.js";
-import { activeOutcome, buildNpcProjectileVisual, scheduleNextActionTick } from "../shared/npcHelpers.js";
+import { activeOutcome, buildNpcProjectileVisual, faceActorToward, scheduleNextActionTick } from "../shared/npcHelpers.js";
 import { getNpcPursuitMoves } from "../shared/npcMovement.js";
 import { generalGraardorLoadouts } from "./loadouts.js";
+import { graardorKindOf, readGraardorTakeover } from "./takeover.js";
 
 export const generalGraardorKind = "general_graardor";
 export const generalGraardorMapSquare = { x: 44, y: 83 }; // CACHE: region 11347 (44 << 8 | 83), Bandos' Stronghold
@@ -450,7 +451,9 @@ export class GeneralGraardorEncounter {
   redXInteractionActive = false;
   definitions;
 
-  constructor() {
+  constructor(takeover = null) {
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     const config = {
       isFightActive: () => this.outcome.phase === "active",
       // WIKI: https://oldschool.runescape.wiki/w/Red-X — suppress pathfinding
@@ -535,6 +538,7 @@ export class GeneralGraardorEncounter {
   }
 
   getDefaultPlayerStart(mechanics = {}) {
+    if (this.takeover) return [...this.takeover.playerStart]; // where the recording had the player
     if (getStartMode(mechanics) === startModeSixZero) return [...sixZeroPlayerStart];
     return getStartMode(mechanics) === startModeStandardDoor
       ? [...standardDoorPlayerStart]
@@ -619,7 +623,22 @@ export class GeneralGraardorEncounter {
     if (this.spawnMinions) {
       npcs.push(...this.createMinionNpcs());
     }
-    return npcs;
+    return this.takeover ? this.restoreActors(npcs, this.takeover) : npcs;
+  }
+
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is).
+  restoreActors([graardor, ...minions], { graardor: was, bodyguards, playerStart }) {
+    const stand = (actor, { position, hp, nextAttackTick, lastAttackTick, bound }) => {
+      actor.position = [...position];
+      actor.previousPosition = [...position];
+      actor.vitals = { ...actor.vitals, hp };
+      Object.assign(actor.combat, { nextActionTick: nextAttackTick, lastAttackTick });
+      if (bound) actor.debuffs = { boundFromTick: bound.fromTick, boundUntilTick: bound.untilTick };
+      faceActorToward(actor, { position: playerStart, size: 1 });
+      return actor;
+    };
+    stand(graardor, was).combat.retaliation.lastIncomingAttackTick = was.lastHitTick;
+    return [graardor, ...bodyguards.map((guard) => stand(minions.find(({ id }) => id === actorIdOf[guard.role]), guard))];
   }
 
   resolveHazards(context) {
@@ -628,7 +647,10 @@ export class GeneralGraardorEncounter {
     // turn. Attacking or choosing another destination cancels the interaction.
     // Inferred: door/altar destinations represent the existing object-click path.
     this.redXInteractionActive = player.attackTarget === null && isRedXObjectTile(context.inputs.targetTile);
-    return [];
+    // What was on its way to the player as a run took the fight over lands as the recording has it (takeover.js).
+    return (this.takeover?.landing ?? [])
+      .filter(({ tick }) => tick === context.tick)
+      .map(({ damage, by }) => ({ baseDamage: damage, attackType: "typeless", source: this.getNpcDamageSourceLabel(actorIdOf[by]), playerPosition: [...context.playerPos] }));
   }
 
   processNpcTick(npc, context) {
@@ -655,6 +677,12 @@ export class GeneralGraardorEncounter {
   }
 
   processPostTick(context) {
+    // His bodyguards, where a run took the fight over before they had come.
+    for (const { role } of (this.takeover?.arriving ?? []).filter(({ tick }) => tick === context.tick)) {
+      const minion = this.createMinionNpcs().find(({ id }) => id === actorIdOf[role]);
+      minion.combat.nextActionTick = context.tick + 1;
+      context.spawnNpc(minion);
+    }
     for (const minionId of [strongstackActorId, steelwillActorId, grimspikeActorId]) {
       const minion = context.world.getNpc(minionId);
       if (
@@ -716,9 +744,33 @@ export class GeneralGraardorEncounter {
   }
 }
 
+const actorIdOf = { graardor: graardorActorId, strongstack: strongstackActorId, steelwill: steelwillActorId, grimspike: grimspikeActorId };
+const npcTypeIds = { graardor: graardorNpcTypeId, strongstack: strongstackNpcTypeId, steelwill: steelwillNpcTypeId, grimspike: grimspikeNpcTypeId };
+
+// How a run takes over a recorded fight (takeover.js): its numbers, handed to it.
+export const graardorTakeoverRules = {
+  kind: generalGraardorKind,
+  npcTypeIds,
+  attackSequences: { graardor: [7018, 7021], strongstack: [6154] }, // CACHE: his punch and his slam; Strongstack's swing
+  projectiles: { graardor: graardorRangedProjectile.spotAnimId, steelwill: steelwillMagicProjectile.spotAnimId, grimspike: grimspikeRangedProjectile.spotAnimId },
+  attackSpeed: { graardor: graardorAttackSpeedTicks, bodyguards: minionAttackSpeedTicks },
+  flinchTicks: Math.floor(graardorAttackSpeedTicks / 2), // WIKI (Flinching), as his `retaliation` above; OBS: hit on 114, his first attack on 117
+  freezeSpot: 369, // CACHE: Ice Barrage's; OBS: a Zamorak godsword's special shows it as well
+  freezeTicks: 32, // WIKI (Ice Barrage, Zamorak godsword): 20 seconds; the immunities here have him at 0
+  bindImmunityTicks: 5, // as the engine's (npcState.js)
+  bodyguardsAfterTicks: 4, // OBS (REC, one coming)
+  maxHits: { graardor: graardorRangedMaxHit, steelwill: steelwillMaxHit, grimspike: grimspikeMaxHit },
+  hitpoints: Object.fromEntries(Object.entries(npcTypeIds).map(([role, id]) => [role, getMonsterHitpoints(id)])), // TABLE
+};
+
 export const generalGraardorDefinition = {
   kind: generalGraardorKind,
-  factory: () => new GeneralGraardorEncounter(),
+  factory: (options) => new GeneralGraardorEncounter(options?.takeover),
+  // Taking over a recording of his fight (engine/recordingTakeover.js, takeover.js).
+  recordingTakeover: {
+    kindOf: (observation) => graardorKindOf(observation, generalGraardorKind, graardorTakeoverRules),
+    read: (observation, { toLocal, recording }) => readGraardorTakeover(observation, { toLocal, recording }, graardorTakeoverRules),
+  },
   descriptor: {
     kind: generalGraardorKind,
     displayName: "General Graardor",

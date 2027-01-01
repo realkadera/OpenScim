@@ -126,6 +126,11 @@ function getBeamCrystalEdgeTile(crystalIndex, along) {
 }
 // A round of beams is prepared 3 ticks before its crystals start to charge.
 var beamPrepareLeadTicks = 3;
+// In his last phase the next round is ready so long after the beams.
+var enragedBeamCooldownTicks = 5;
+var beamChargeTicks = { normal: 4, enraged: 3 };
+// A charge of 3 ticks is the enraged round.
+var getResumeAfterFireTicks = (chargeTicks) => (chargeTicks === beamChargeTicks.enraged ? 2 : 3);
 function getBeamLineTiles(crystalIndex, crystalTile) {
   const crystalEdge = beamCrystalEdges[crystalIndex];
   return Array.from(
@@ -150,6 +155,17 @@ var LightBeamRuntime = class {
     this.readyTick = null;
     this.fired = null;
     this.hitTick = null;
+  }
+  // The beams of a fight taken over from a recording (takeover.js). A round
+  // whose beams fired on tick 0 hits on the next who stood in one; a wait the
+  // recording ends in goes on from its start.
+  restore({ round, prepared, readyTick, firedTick }, crystals, { phase, random, playerTile }) {
+    const lines = crystals.map((crystal) => ({ actorId: crystal.id, index: crystal.state.index, tiles: getBeamLineTiles(crystal.state.index, crystal.position) }));
+    if (round) this.round = { chargeTick: round.chargeTick, fireTick: round.chargeTick + round.chargeTicks, resumeAfterFireTicks: getResumeAfterFireTicks(round.chargeTicks), lines };
+    this.prepared = prepared;
+    if (!this.hasActiveRound() && crystals.length > 0) this.readyTick = readyTick ?? (firedTick === null ? 0 : firedTick + this.rollCooldownTicks(phase, random));
+    if (firedTick === 0 && playerTile && lines.some((line) => line.tiles.some(([x, y]) => x === playerTile[0] && y === playerTile[1]))) this.hitTick = 1;
+    for (const crystal of crystals) crystal.state.charging = this.hasActiveRound();
   }
   hasActiveRound() {
     return this.round !== null || this.prepared !== null;
@@ -184,7 +200,7 @@ var LightBeamRuntime = class {
     if (!this.isReady(crystals, tick)) {
       return null;
     }
-    const chargeTicks = enraged ? 3 : 4;
+    const chargeTicks = enraged ? beamChargeTicks.enraged : beamChargeTicks.normal;
     this.prepared = {
       chargeTick: tick + beamPrepareLeadTicks,
       chargeTicks: chargeTicks,
@@ -201,8 +217,7 @@ var LightBeamRuntime = class {
       this.round = {
         chargeTick: tick,
         fireTick: tick + prepared.chargeTicks,
-        // A charge of 3 ticks is the enraged round (see prepare).
-        resumeAfterFireTicks: prepared.chargeTicks === 3 ? 2 : 3,
+        resumeAfterFireTicks: getResumeAfterFireTicks(prepared.chargeTicks),
         lines: crystals.map((crystal) => ({
           actorId: crystal.id,
           index: crystal.state.index,
@@ -284,10 +299,10 @@ var LightBeamRuntime = class {
   rollCooldownTicks(phase, random) {
     const cooldownRoll = random();
     if (isSolEnragePhase(phase)) {
-      return 5;
+      return enragedBeamCooldownTicks;
     }
     const [minCooldownTicks, maxCooldownTicks] = beamCooldownTickRange;
     return minCooldownTicks + Math.floor(cooldownRoll * (maxCooldownTicks - minCooldownTicks + 1));
   }
 };
-export { buildLightBeamGraphics, beamCrystalEdges, beamCrystalNpcDefinition, getBeamCrystalEdgeTile, getBeamCrystalDirection, LightBeamRuntime };
+export { buildLightBeamGraphics, beamCrystalEdges, beamCrystalNpcDefinition, getBeamCrystalEdgeTile, getBeamCrystalDirection, beamPrepareLeadTicks, enragedBeamCooldownTicks, beamChargeTicks, getResumeAfterFireTicks, LightBeamRuntime };

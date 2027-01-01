@@ -122,6 +122,20 @@ export const acidScene = () => ({
   },
 });
 
+/** A projectile `elapsed` cycles after it was sent, as one sent now from where it has come to; null once it has landed. */
+export function resumeProjectile(projectile, elapsed) {
+  const { startDelayCycles, endDelayCycles, sourcePosition, target, startHeight, endHeight } = projectile;
+  const start = startDelayCycles - elapsed, end = endDelayCycles - elapsed;
+  if (end <= 0) return null;
+  if (start >= 0) return { ...projectile, startDelayCycles: start, endDelayCycles: end };
+  const flown = -start / (end - start);
+  const to = target.position.map((value) => value + 0.5);
+  return {
+    ...projectile, startDelayCycles: 0, endDelayCycles: end, startHeight: startHeight + (endHeight - startHeight) * flown,
+    sourcePosition: sourcePosition.map((value, axis) => value + (to[axis] - value) * flown),
+  };
+}
+
 export class ZebakPhases {
   constructor(random, walkable, emit) {
     this.random = random;
@@ -235,6 +249,60 @@ export class ZebakPhases {
   move(object, position) {
     object.destination = position;
   }
+  // What a recording had of the fight (takeover.js), at tick 0. `spawnNpc` takes each NPC of it.
+  restore({ specials, enraged, acid, rocks, jugs, clouds, crests, usedBlood, water, thrown, rows, cameFrom }, settings, spawnNpc) {
+    const context = { tick: 0, spawnNpc };
+    if (specials.next !== null) this.next = specials.next;
+    this.crossed = specials.crossed;
+    this.queue = [...specials.queue];
+    this.count = { ...specials.count };
+    this.active = specials.active && { ...specials.active };
+    if (specials.notBefore !== null) this.notBefore = specials.notBefore;
+    this.enraged = enraged;
+    this.raid = settings.raid;
+    for (const { tile: position, crests: crestsRemaining } of acid) this.acid.set(key(position), { position, crestsRemaining });
+    for (const { tile: position, hp } of rocks) Object.assign(this.spawn(context, "rock", 11737, position, 150).actor.vitals, { hp });
+    for (const { tile: position, step, remaining, isBroken } of jugs) {
+      const jug = this.spawn(context, "jug", step ? 11736 : 11735, position);
+      if (step) Object.assign(jug, { step: [...step], remaining });
+      if (isBroken) {
+        Object.assign(jug, { kind: "broken-jug", breakCause: "weapon", shatterTick: 1 });
+        Object.assign(jug.actor, { npcTypeId: 11735, untargetable: true, healthBarWhenUntargetable: true });
+        jug.actor.vitals.hp = 0;
+      }
+    }
+    for (const { tile: position, at, hp, maxHp, aggro, contactDue, restsUntil, diedAt } of clouds) {
+      const cloud = this.spawn(context, "cloud", settings.clouds ? 11743 : 11742, position, maxHp);
+      cloud.actor.spawnTick = at;
+      cloud.actor.vitals.hp = hp;
+      cloud.aggro = aggro;
+      if (typeof contactDue === "number") Object.assign(cloud, { contactDue, restsUntil, decayResumes: contactDue <= 0 ? contactDue + 2 : undefined });
+      if (diedAt === undefined) continue;
+      cloud.diedTick = diedAt;
+      if (diedAt + cloudDeath.animation <= 0) cloud.actor.combat.animations.idle = cloudDeath.sequence;
+    }
+    for (const { at, direction, gap, waves } of crests) {
+      const front = { startTick: at, direction, gap, gapWidth: settings.gap, actors: [], y: crestShore(direction) - direction * at, tick: 0 };
+      for (const { tile: position, isBloody } of waves) {
+        const wave = this.spawn(context, "wave", isBloody ? 11739 : 11738, position);
+        wave.actor.facing = direction > 0 ? 1024 : 0;
+        wave.actor.spawnTick = at;
+        front.actors.push(wave);
+      }
+      this.waveFronts.push(front);
+    }
+    for (const position of usedBlood) this.shoreBlood.delete(key(position));
+    this.water = water && { ...water };
+    if (thrown) this.thrown = { tick: 0, lastStep: thrown };
+    else if (rows) this.lastStep = { tick: 0, rows };
+    if (cameFrom) this.cameFrom = { tick: 0, tile: cameFrom };
+  }
+  redrawThrows(context, boss) {
+    const { throws, start, throwDelay } = this.active ?? {};
+    if (!throws) return;
+    const elapsed = (context.tick - start) * cyclesPerTick;
+    this.graphics(context, [], undefined, this.drawThrows(boss, throws, throwDelay).map((each) => resumeProjectile(each, elapsed)).filter(Boolean));
+  }
   movementFor(actor) {
     const object = this.actors.get(actor.id);
     if (!object?.destination) return [];
@@ -327,7 +395,7 @@ export class ZebakPhases {
       }
   }
   canBegin(tick) {
-    return !this.enraged && (!this.active || (
+    return !this.enraged && !(tick < this.notBefore) && (!this.active || (
       this.active.kind === "waves" && tick - this.active.start >= 39
     ));
   }
@@ -344,23 +412,25 @@ export class ZebakPhases {
     };
     const throws = specialDrops(kind, iteration, this.random, this.walkable());
     this.active.throws = throws;
-    const boss = context.world.actors.get("zebak");
-    const mouth = [boss.position[0] + boss.size - 0.5, boss.position[1] + boss.size / 2];
     this.graphics(
       context,
       [],
       "attack",
-      throws.map(({ kind, position, spotAnimId }) => ({
-        spotAnimId,
-        sourcePosition: mouth,
-        target: tile(position),
-        startDelayCycles: specialThrow.release + throwDelay * cyclesPerTick,
-        endDelayCycles: ((kind === "acid" ? specialThrow.acidLandingTick : specialThrow.solidLandingTick) + throwDelay) * cyclesPerTick,
-        startOffset: 0,
-        ...specialThrowArc,
-      })),
+      this.drawThrows(context.world.actors.get("zebak"), throws, throwDelay),
       {headOnly: true, animationDelayCycles: specialThrow.animation, throwDelayCycles: throwDelay * cyclesPerTick},
     );
+  }
+  drawThrows(boss, throws, throwDelay) {
+    const mouth = [boss.position[0] + boss.size - 0.5, boss.position[1] + boss.size / 2];
+    return throws.map(({ kind, position, spotAnimId }) => ({
+      spotAnimId,
+      sourcePosition: mouth,
+      target: tile(position),
+      startDelayCycles: specialThrow.release + throwDelay * cyclesPerTick,
+      endDelayCycles: ((kind === "acid" ? specialThrow.acidLandingTick : specialThrow.solidLandingTick) + throwDelay) * cyclesPerTick,
+      startOffset: 0,
+      ...specialThrowArc,
+    }));
   }
   landThrows(context, settings, age) {
     if (age === specialThrow.acidLandingTick) {
@@ -621,6 +691,7 @@ export class ZebakPhases {
   }
   lastStepOf(player, tick) {
     if (this.thrown?.tick === tick - 1) return this.thrown.lastStep;
+    if (this.cameFrom?.tick === tick - 1) return this.cameFrom.tile;
     const path = player.movementPath ?? [];
     return path.length > 1 ? path.at(-2) : path.length ? player.previousPosition : player.position;
   }

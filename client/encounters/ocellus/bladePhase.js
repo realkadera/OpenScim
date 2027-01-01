@@ -167,7 +167,7 @@ export class BladePhase {
     const e = this.e;
     const boss = e.boss(context.world);
     this.started = context.tick;
-    this.patternStart = Math.floor(e.random() * gapPatterns.length); // OBS (REC): A 1, B 3, C 2 of 6 to start
+    this.patternStart = e.choose("pattern", () => Math.floor(e.random() * gapPatterns.length)); // OBS (REC): A 1, B 3, C 2 of 6 to start
     boss.npcTypeId = npcTypeIds.phase2;
     boss.untargetable = true; // CACHE: no "Attack" in this form
     boss.vitals = { hp: remainderHitpoints, maxHp: remainderHitpoints };
@@ -215,7 +215,7 @@ export class BladePhase {
   }
   // The quadrant a set is for: the player's as its portals start to charge (inferred: the game's is the team's).
   telegraph(context, turn, n) {
-    const quadrant = quadrantOf(context.world.getPlayer().position);
+    const quadrant = this.e.choose("laneQuadrant", () => quadrantOf(context.world.getPlayer().position));
     const gap = gapPatterns[(this.patternStart + turn) % gapPatterns.length][n];
     this.turnQuadrant = quadrant;
     this.next = { quadrant, lanes: setLanes(quadrant, gap) };
@@ -279,6 +279,11 @@ export class BladePhase {
   // OBS (REC): 13 pools across the quadrant; one where each player stands (22 bursts in 11 raids: a pool on the
   // tile of 55 of the 82 players then, where 13 tiles in a quadrant's 100 would be on 11).
   pools(context) {
+    const chosen = this.e.choose("pools", () => this.pickPools(context));
+    this.e.visual(context, { graphics: chosen.map((tile) => this.e.onTile(spotAnims.pool, tile)) });
+    this.e.poolsCome(chosen);
+  }
+  pickPools(context) {
     const quadrant = this.turnQuadrant;
     const player = context.world.getPlayer();
     const tiles = [];
@@ -287,13 +292,17 @@ export class BladePhase {
     const under = player.alive ? tiles.findIndex(([x, y]) => x === player.position[0] && y === player.position[1]) : -1;
     if (under >= 0) chosen.push(tiles.splice(under, 1)[0]);
     for (let i = chosen.length; i < poolsPerTurn && tiles.length; i++) chosen.push(tiles.splice(Math.floor(this.e.random() * tiles.length), 1)[0]);
-    this.e.visual(context, { graphics: chosen.map((tile) => this.e.onTile(spotAnims.pool, tile)) });
-    this.e.poolsCome(chosen);
+    return chosen;
   }
   // OBS (REC, 26 orange portals in 11 raids): in the quadrant, 5 to 9 tiles across from the middle and 4 to 6 along
   // (23 of 26); beside a player, a tile off, in 16, and never on one's tile. inferred: beside the player as often,
   // else anywhere in that reach.
   openPortal(context) {
+    const tile = this.e.choose("portal", () => this.pickPortalTile(context));
+    this.orangePortal = { tile, quadrant: this.turnQuadrant, openedAt: context.tick, closesAt: context.tick + script.portalOpenTicks };
+    this.e.visual(context, { graphics: [this.e.onTile(spotAnims.orangePortalOpen, tile)] });
+  }
+  pickPortalTile(context) {
     const quadrant = this.turnQuadrant;
     const [sx, sy] = sides[quadrant];
     const player = context.world.getPlayer();
@@ -310,9 +319,7 @@ export class BladePhase {
       const candidate = [middle[0] + sx * this.e.randomInt(portalReach.across), middle[1] + sy * this.e.randomInt(portalReach.along)];
       if (inside(candidate) && !(candidate[0] === player.position[0] && candidate[1] === player.position[1])) tile = candidate;
     }
-    tile ??= [middle[0] + sx * 6, middle[1] + sy * 5];
-    this.orangePortal = { tile, quadrant, openedAt: context.tick, closesAt: context.tick + script.portalOpenTicks };
-    this.e.visual(context, { graphics: [this.e.onTile(spotAnims.orangePortalOpen, tile)] });
+    return tile ?? [middle[0] + sx * 6, middle[1] + sy * 5];
   }
   // Through the orange portal to the next quadrant clockwise. OBS (REC, 10 crossings of the recorders in 5 raids): he
   // lands within 2 tiles of where the portal's tile comes turned a quarter round the middle (22,37 to 28,51 and 28,52,
