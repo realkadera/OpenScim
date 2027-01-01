@@ -44,9 +44,12 @@ export const dawnbringerId = 22516;
 const insulatedBootsId = 7159;
 const araneaBootsId = 29806; // TABLE: Aranea boots
 
-// WIKI (Theatre of Blood): the bosses' hitpoints are for five players; with one to three they have 75%.
+// WIKI (Theatre of Blood): the bosses' hitpoints are for five players; with one to three they have 75%. OBS (24
+// third-party Normal Mode team recordings, 2026-12): her room's other NPCs scale the same way, rounded down (94
+// Matomenos killed: 150 with three players, 175 with four).
 const hitpointsShare = 0.75;
-const scaled = (npcTypeId) => Math.floor(getMonsterHitpoints(npcTypeId) * hitpointsShare); // TABLE 2000, 3500, 3500
+const share = (hitpoints) => Math.floor(hitpoints * hitpointsShare);
+const scaled = (npcTypeId) => share(getMonsterHitpoints(npcTypeId)); // TABLE 2000, 3500, 3500; 180 (Athanatos), 200 (Matomenos)
 
 const p1 = {
   firstAttack: 20, // OBS: attackable on tick 46 of the room, her first projectile on 66
@@ -163,6 +166,10 @@ const p2 = {
   nylocasMaxHit: 46, // WIKI (Strategies); the monster page says 63
   nylocasFarMaxHit: 8, // WIKI: "up to 8 if three tiles away"
   nylocasGoneTicks: 3, // OBS: gone 3 ticks after it bursts
+  // WIKI (Strategies): 25 with five players, not the table's 11. OBS (third-party recording, four players): a full one
+  // died to a single hitsplat of 21 (87.5% of 25), and bars of 2, 12 and 27 thirtieths fit 21. inferred: 75% for one
+  // to three, as the others; none of 97 solo ones in the Blert recordings was attacked.
+  nylocasHitpoints: share(25),
   redsShare: 0.35, // WIKI
   redsPauseTicks: 12, // OBS: 259 to 271, 311 to 323
   redsHealTicks: 5, // WIKI: "During the first three seconds after she summons them, any damage inflicted will heal her"
@@ -218,7 +225,9 @@ const p3 = {
   webOpeningWest: 20,
   webOpeningEast: 45,
   webLifeTicks: 14, // OBS: each web's object 14 ticks
-  webHitpoints: 10, // WIKI
+  // WIKI: 10, with five players. OBS (third-party recordings): webs broke to 5 + 2 and to 7 with three players, to
+  // 3 + 1 + 4 with four.
+  webHitpoints: share(10),
   // OBS (Normal Mode, 10 snaps on a bound player): 30, 31, 34, 40, 41, 51, 52, 56, 58 and 60. WIKI: "the web will snap,
   // dealing high damage". inferred: an even roll.
   webSnapHit: [30, 60],
@@ -994,7 +1003,7 @@ export class VerzikEncounter {
       this.sound(ctx, "crabRises", target);
       for (const player of this.players(ctx)) if (sameTile(player.position, target)) this.hurt(player, "Verzik Vitur's purple bomb", [0, p2.purpleMaxHit]);
       const id = `verzik-athanatos-${this.nextId++}`;
-      ctx.spawnNpc(this.actor({ id, npcTypeId: npcTypeIds.athanatos, size: sizes.athanatos, position: [target[0] - 1, target[1] - 1], hp: getMonsterHitpoints(npcTypeIds.athanatos), extra: { blocksNpcMovement: false, passThruNpcs: true } }));
+      ctx.spawnNpc(this.actor({ id, npcTypeId: npcTypeIds.athanatos, size: sizes.athanatos, position: [target[0] - 1, target[1] - 1], hp: scaled(npcTypeIds.athanatos), extra: { blocksNpcMovement: false, passThruNpcs: true } }));
       // OBS (2 of 2): it turns to her as it lands, and plays its rising sequence for 2 ticks.
       const crab = ctx.world.getNpc(id);
       const her = this.verzik(ctx);
@@ -1015,7 +1024,7 @@ export class VerzikEncounter {
       const position = players.length === 1 ? tiles.loneNylocasSpawn : spawns.splice(Math.floor(this.random() * spawns.length), 1)[0];
       const type = pick(this.random, ["ischyros", "toxobolos", "hagios"]);
       const id = `verzik-nylocas-${this.nextId++}`;
-      context.spawnNpc(this.actor({ id, npcTypeId: npcTypeIds[type], size: sizes.nylocas, position, hp: getMonsterHitpoints(npcTypeIds[type]), extra: { blocksNpcMovement: false, passThruNpcs: true } }));
+      context.spawnNpc(this.actor({ id, npcTypeId: npcTypeIds[type], size: sizes.nylocas, position, hp: p2.nylocasHitpoints, extra: { blocksNpcMovement: false, passThruNpcs: true } }));
       this.nylocas.set(id, { type, targetId: player.id, moveFrom: this.now + p2.nylocasWaitTicks, dieAt: this.now + p2.nylocasLifeTicks, fuseAt: null, burstAt: null });
     }
   }
@@ -1122,7 +1131,7 @@ export class VerzikEncounter {
     const count = Math.min(2, this.players(context).length);
     for (const position of tiles.matomenos.slice(0, count)) {
       const id = `verzik-matomenos-${this.nextId++}`;
-      context.spawnNpc(this.actor({ id, npcTypeId: npcTypeIds.matomenos, size: sizes.matomenos, position, hp: getMonsterHitpoints(npcTypeIds.matomenos), extra: { blocksNpcMovement: false, passThruNpcs: true } }));
+      context.spawnNpc(this.actor({ id, npcTypeId: npcTypeIds.matomenos, size: sizes.matomenos, position, hp: scaled(npcTypeIds.matomenos), extra: { blocksNpcMovement: false, passThruNpcs: true } }));
       this.clip(context, id, "spawn");
       this.sound(context, "crabRises", position);
       this.matomenos.set(id, this.now + p2.redsAbsorbTicks);

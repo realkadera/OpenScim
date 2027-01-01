@@ -314,7 +314,7 @@ for (const [position, cycles, delay] of [[[30, 34], 50, 1], [[28, 31], 95, 3], [
   // them 8 ticks earlier.
   assert.ok(projectileTicks(ticks, 1591).length >= 3);
   assert.deepEqual(clipTicks(ticks, red[0] + ":death"), [reds[0] + 40]);
-  assert.deepEqual(healsOn(ticks[reds[0] + 40], P2), [200]);
+  assert.deepEqual(healsOn(ticks[reds[0] + 40], P2), [150]); // OBS: 75% of its 200 with up to three players
   assert.equal(reds[1], reds[0] + 44);
   assert.ok(attacks.includes(reds[1] - 8) && !attacks.includes(reds[1] - 4));
   // OBS: from her death: the changing form 2 ticks on, phase 3 and "Behold my true nature!" 6 ticks on.
