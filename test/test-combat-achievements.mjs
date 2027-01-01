@@ -101,10 +101,10 @@ async function trackScenario(script, storage = memoryStorage()) {
 }
 
 {
-  // The whole fight: a kill, but with infinite health, so it does not count and completes nothing.
+  // The whole fight: a kill with infinite health and prayer, so it does not count and completes nothing.
   const { run, store, completed, failed, aids } = await track("kill");
   assert.equal(run.ended, "kill");
-  assert.deepEqual([...run.assisted], ["infinite health"]);
+  assert.deepEqual([...run.assisted], ["infinite health", "infinite prayer"]);
   assert.deepEqual(completed, []);
   assert.deepEqual(store.getState().kills, {});
   // Counted all the same among the boss's fights: one kill, no death.
@@ -133,7 +133,7 @@ async function trackScenario(script, storage = memoryStorage()) {
   expect("working_overtime", false);
   // As it ran: told once that it would not count, on its first tick (the harness shows tick 0); each task told failed once, the tick it could no
   // longer be met. The flame special on the tick its breath starts; the speed tasks on the first tick past their time.
-  assert.deepEqual(aids, [[["infinite health"], 0]]);
+  assert.deepEqual(aids, [[["infinite health", "infinite prayer"], 0]]);
   const failedAt = Object.fromEntries(failed.map(([id, tick]) => [id, tick]));
   const reasonOf = Object.fromEntries(failed.map(([id, , reason]) => [id, reason]));
   assert.ok(failed.every(([, , , repeat]) => repeat === false), "none completed before");
@@ -156,7 +156,7 @@ async function trackScenario(script, storage = memoryStorage()) {
   const rowsOf = (summary) => summary.rows.map(({ task, status, reason, tick }) => [task.id, status, reason, tick]);
   const chosen = ["the_flame_skipper", "alcleanical_hydra", "alchemical_veteran"];
   const assisted = runSummary(run, hydra, chosen);
-  assert.deepEqual(assisted.notCounted, { reasons: ["infinite health"], tick: 0 });
+  assert.deepEqual(assisted.notCounted, { reasons: ["infinite health", "infinite prayer"], tick: 0 });
   assert.equal(assisted.chosen, true);
   assert.deepEqual(rowsOf(assisted), [
     ["alchemical_veteran", "failed", "The kill did not count.", 0],
@@ -319,11 +319,16 @@ async function trackScenario(script, storage = memoryStorage()) {
   assert.deepEqual(tracker.currentRun().progress.killTicks, [2], "and new kill times");
   kill();
   assert.equal(tracker.streak(), 2, "the next fight after a kill keeps the streak");
-  // Infinite stamina is an aid, as infinite health is; an aided kill breaks the streak.
-  engine.mechanicsConfig = { infiniteStamina: true };
-  kill();
-  assert.deepEqual([...tracker.currentRun().assisted], ["infinite stamina"]);
-  assert.equal(tracker.streak(), 0);
+  // Each practice aid makes a kill ineligible and breaks the streak.
+  for (const [key, label] of [["infiniteRunEnergy", "infinite run energy"], ["infinitePrayer", "infinite prayer"]]) {
+    engine.mechanicsConfig = {};
+    kill();
+    assert.ok(tracker.streak() > 0);
+    engine.mechanicsConfig = { [key]: true };
+    kill();
+    assert.deepEqual([...tracker.currentRun().assisted], [label]);
+    assert.equal(tracker.streak(), 0);
+  }
 }
 
 {
