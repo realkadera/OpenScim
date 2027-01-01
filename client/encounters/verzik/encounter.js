@@ -221,7 +221,12 @@ const p3 = {
   rangedFlightBase: 62,
   magicFlightBase: 53,
   flightCap: 179,
-  aggroTicks: 17, // WIKI: "more than 10 seconds" out of melee distance
+  // WIKI: "more than 10 seconds" out of melee distance. OBS (Blert, 250 Normal Mode raids archived 2026-12-18): it is
+  // 10 ticks: she changed target in all 20 stretches of 11 ticks or more out of reach and in 4 of 2,573 of 9 or
+  // fewer. OBS (24 third-party Normal Mode team recordings, 2026-12): 38 of 41 changes on the 9th or 10th tick, and
+  // no tank kept her through 10. In reach is beside one of her four sides; under her is out of it. Her webs and her
+  // pools keep her tank (Blert: 177 of 178 and 127 of 131): the ticks she stands still for them are not counted.
+  aggroTicks: 10,
   // OBS (18 raids, 30 web specials): she is immune and walks to the middle a tile a tick, and plays her throwing
   // sequence the tick after she is there, 7 to 17 ticks after her last attack; from that sequence, the webs from 3
   // ticks on (19; 4 ticks, 10), three a tick for 28 ticks (17; 27, 9), and her next attack 40 on (24 of 28).
@@ -310,6 +315,8 @@ function lineTiles(from, to) {
   }
   return line;
 }
+// Beside one of its four sides: not at a corner, not under it.
+const besideSide = (position, size, [x, y]) => edgeDistance(position, size, [x, y]) === 1 && ((x >= position[0] && x < position[0] + size) || (y >= position[1] && y < position[1] + size));
 const inFootprint = (position, size, [x, y]) => x >= position[0] && x < position[0] + size && y >= position[1] && y < position[1] + size;
 const lineCrosses = (from, to, position, size) => lineTiles(from, to).some((tile) => inFootprint(position, size, tile));
 // OBS: Outside, 55 player passes and 104 interceptions. Inferred from the
@@ -1199,10 +1206,13 @@ export class VerzikEncounter {
   chooseTank(npc, context) {
     const players = this.players(context);
     let tank = this.player(this.tankId, context);
-    const away = tank && edgeDistance(npc.position, npc.size, tank.position) > 1;
-    if (!away) this.tankAwaySince = null;
+    const away = tank && !besideSide(npc.position, npc.size, tank.position);
+    const still = this.heldStill();
+    if (still) {
+      if (this.tankAwaySince !== null) this.tankAwaySince++;
+    } else if (!away) this.tankAwaySince = null;
     else if (this.tankAwaySince === null) this.tankAwaySince = this.now;
-    if (!tank || (away && this.now - this.tankAwaySince > p3.aggroTicks && players.length > 1)) {
+    if (!tank || (away && !still && this.now - this.tankAwaySince + 1 >= p3.aggroTicks && players.length > 1)) {
       const others = players.filter((player) => player.id !== this.tankId);
       tank = pick(this.random, others.length ? others : players);
       this.tankId = tank.id;

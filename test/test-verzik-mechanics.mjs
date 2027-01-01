@@ -740,6 +740,23 @@ for (const [special, nextAttackAt, expected] of [
   assert.equal(fight.nextAttackAt, expected);
 }
 
+// OBS: she leaves her tank on his 10th tick in a row out of reach, under her and at her corners included, and not
+// before; the ticks she stands still for her webs are not counted.
+for (const [spot, still, changes] of [[[32, 20], false, null], [[32, 19], false, 10], [[32, 24], false, 10], [[28, 20], false, 10], [[32, 19], true, null]]) {
+  const { fight, context, boss, players: [a, b] } = room("p3");
+  boss.position = [29, 21];
+  a.position = spot;
+  b.position = [36, 24];
+  fight.tankId = a.id;
+  if (still) fight.special = { name: "webs", castAt: null };
+  let changedOn = null;
+  for (let tick = 1; tick <= 12 && changedOn === null; tick++) {
+    fight.now = tick;
+    if (fight.chooseTank(boss, context).id === b.id) changedOn = tick;
+  }
+  assert.equal(changedOn, changes);
+}
+
 // Both seeds roll accurate attacks at the top of the damage range.
 // OBS: no swings on the first attack, or when moving from under or out of range.
 for (const [previousY, opening, swing] of [[21, false, true], [21, true, false], [20, false, false], [22, false, false]]) {
