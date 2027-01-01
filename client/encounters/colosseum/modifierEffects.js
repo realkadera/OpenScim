@@ -22,6 +22,7 @@ import {
   getVolatilityGraphicDelayCycles,
 } from "../sol-heredit/modifierEffects.js";
 import { solarflareNpcDefinition, createSolarflareOrb } from "../sol-heredit/solarflare.js";
+import { colosseumMonsters } from "./constants.js";
 import { registerWithInfernoVisuals, withInfernoVisuals } from "./visuals.js";
 
 // Solarflare: an orb circles each of the four pillars, on the ring of tiles
@@ -231,6 +232,29 @@ export class WaveModifierEffects {
       }
       this.orbLevel = solarflare;
     }
+  }
+  // A wave taken over from a recording in the middle of its fight (takeover.js),
+  // placed on `placeTick`, 0 or before: the sand on `sand`, what is about to
+  // explode, and the orbs where their ring has them by now. Returns the orbs.
+  restoreForWave({ placeTick, sand, explosions }) {
+    const { solarflare = 0, reentry = 0 } = this.getModifiers();
+    for (const tile of sand) {
+      this.sand.set(tileKey(tile), reentry >= 2);
+    }
+    this.explosions = explosions.map(({ tick, position, kind }) => ({ tick, position: [...position], size: colosseumMonsters[kind]?.size ?? 1, kind: explosionOfKind[kind] ?? "human" }));
+    this.orbLevel = solarflare;
+    if (solarflare === 0) {
+      return [];
+    }
+    return solarflareRings.map((corners, index) => {
+      const orb = createSolarflareOrb({ id: `colosseum_solarflare_${solarflare}_${index}`, corners, tier: solarflare, spawnTick: placeTick, firstStepTick: placeTick + 1 });
+      const tileAt = (tick) => orb.state.route.getPositionAfterTicks(tick - orb.state.firstStepTick);
+      orb.position = tileAt(0);
+      orb.previousPosition = [...orb.position];
+      // Only an orb that arrived on the last tick may hit on the next.
+      this.solarflareDamage.arrivals.set(orb.id, isSameTile(tileAt(-1), tileAt(0)) ? -1 : 0);
+      return orb;
+    });
   }
   // A wave is completed: its totem leaves with it, and the sand that is not
   // permanent.
