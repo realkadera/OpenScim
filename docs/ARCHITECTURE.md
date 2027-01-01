@@ -338,7 +338,11 @@ the one `client/data/combatXpBonus.js` keeps for the NPC id; a player's
 combat experience from a hit is multiplied by 1 + bonus / 100.
 `playerDamageOnNpc`, `(damage, { attacker, target, attack }) =>
 damage`, decides a player's hit on one of the encounter's NPCs as it lands
-(the Doom of Mokhaiotl's larvae and shield). `predictPlayerDamageOnNpc`, of
+(the Doom of Mokhaiotl's larvae and shield). With `playerHitMaximums: true`
+in the rules its `attack` carries `maximumRolledDamage`, the most the hit
+could have rolled, and the hook may set `attack.hitsplatType` to draw the
+hit with a hitsplat of its own (a max hit on Verzik Vitur's shield:
+`"shieldMax"`). `predictPlayerDamageOnNpc`, of
 the same form, says what such a hit will do as the attack is launched,
 without side effects: the experience and the XP drop's hit are given from it
 (the Alchemical Hydra's shield). `isDemonbaneAttack(attack)` of

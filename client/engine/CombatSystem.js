@@ -421,6 +421,7 @@ var CombatSystem = class {
         prayerCheckAt: attack.prayerCheckAt ?? "launch",
         // What the encounter's playerDamageOnNpc reads at impact; kept only when it has one.
         ...(combatContext.playerDamageOnNpc ? { weaponId: attack.weaponId, spellId: attack.spellId,
+          ...(attack.maximumRolledDamage === undefined ? {} : { maximumRolledDamage: attack.maximumRolledDamage }),
           ...(attack.protectedByNpcPrayer === undefined ? {} : { protectedByNpcPrayer: attack.protectedByNpcPrayer }) } : {}),
         judgedProtectionPrayer: this.getActivePrayer(target),
         applyPoison: attack.applyPoison,
@@ -567,6 +568,7 @@ var CombatSystem = class {
                 prayerCheckAt: pendingHit.prayerCheckAt,
                 weaponId: pendingHit.weaponId,
                 spellId: pendingHit.spellId,
+                ...(pendingHit.maximumRolledDamage === undefined ? {} : { maximumRolledDamage: pendingHit.maximumRolledDamage }),
                 ...(pendingHit.ignoresFlatArmour ? { ignoresFlatArmour: true } : {}),
                 ...(pendingHit.protectedByNpcPrayer === undefined ? {} : { protectedByNpcPrayer: pendingHit.protectedByNpcPrayer }),
               },
@@ -787,6 +789,7 @@ var CombatSystem = class {
         onKillEffect: resolvedAttack.onKillEffect,
         postHitEffects: resolvedAttack.postHitEffects,
         weaponId: resolvedAttack.weaponId,
+        ...(resolvedAttack.maximumRolledDamage === undefined ? {} : { maximumRolledDamage: resolvedAttack.maximumRolledDamage }),
         ...(resolvedAttack.specialAttackItemId === undefined ? {} : { specialAttackItemId: resolvedAttack.specialAttackItemId }),
         ...(resolvedAttack.attackAnimationId === undefined ? {} : { attackAnimationId: resolvedAttack.attackAnimationId }),
         ...(resolvedAttack.hitGraphicId === undefined ? {} : { hitGraphicId: resolvedAttack.hitGraphicId }),
@@ -836,7 +839,10 @@ var CombatSystem = class {
     if ("standard" === damageMode && "player" === attacker.kind && this.isNpc(target)) {
       baseDamage = applyFlatArmour(baseDamage, target, attack);
     }
-    // The encounter's say over a player's hit on one of its NPCs, at impact.
+    // The encounter's say over a player's hit on one of its NPCs, at impact. Where its rules have
+    // `playerHitMaximums: true`, `attack.maximumRolledDamage` is the most the hit could have rolled (absent for a hit
+    // that is not a player's own roll). The encounter may set `attack.hitsplatType` to draw this hit with a hitsplat
+    // of its own (Verzik Vitur: a max hit on her shield).
     if (combatContext.playerDamageOnNpc && "player" === attacker.kind && this.isNpc(target)) {
       baseDamage = Math.max(0, Math.floor(combatContext.playerDamageOnNpc(baseDamage, { attacker, target, attack })));
     }
@@ -878,7 +884,9 @@ var CombatSystem = class {
       targetId: target.id,
       amount: appliedDamage.effectiveDamage,
       hitsplatType:
-        attack.hitsplatType ?? (appliedDamage.effectiveDamage > 0 ? "damage" : "block"),
+        // `damageHitsplatType`: set on an NPC by its encounter, the hitsplat a hit that damages it is drawn with
+        // (Verzik Vitur's shield: "shield"). A hit of 0 is the block as ever.
+        attack.hitsplatType ?? (appliedDamage.effectiveDamage > 0 ? (target.damageHitsplatType ?? "damage") : "block"),
     };
     combatContext.events.emit(hitsplatEvent);
     combatContext.onDamageApplied?.(appliedDamage);

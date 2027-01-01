@@ -789,6 +789,11 @@ Without touching a bundle, an encounter gets:
 - the default scene, visual events, an audio layer of its own (sections 5
   and 6). A graphic of a visual event with `onGround: true` lies on the
   floor and is drawn over it, not into it (the Doom's falling-rock shadows);
+- the game's cyan hitsplat for damage to an NPC that is a shield: `damageHitsplatType: "shield"` on its
+  actor, as Verzik Vitur's first form has it (a hit of 0 stays the block);
+- the game's max-hit hitsplat on such a shield: `playerHitMaximums: true` in the engine rules gives
+  `playerDamageOnNpc` the most each hit could have rolled (`attack.maximumRolledDamage`), and the hook sets
+  `attack.hitsplatType = "shieldMax"` on a hit that is that much;
 - a colour for an NPC's name in the menus: `menuColor` ("#RRGGBB") on its
   actor, as the Doom's Larva Tracker sets it (`larvaTracker.js`);
 - infoboxes beside the Inferno's: `infoboxes` in the state of its snapshot,

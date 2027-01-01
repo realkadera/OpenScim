@@ -165,6 +165,15 @@ export const sandboxCatalogExclusions = {
   12205: "the Whisperer as she binds the player and walks after them: only drawn for that chase",
   12825: "the healing totem of a Colosseum modifier: it heals and never moves",
   14709: "the Doom of Mokhaiotl burrowed: the Doom himself under the floor, between his shield and his surfacing",
+  8370: "Verzik Vitur on her throne: her shield, the Dawnbringer and the pillars are her room's: she is fought in her own room",
+  8372: "Verzik Vitur in her second phase hangs in the middle of her room and throws at tiles: as above",
+  8373: "Verzik Vitur changing into her last form: only drawn for the 4 ticks of her change",
+  8374: "Verzik Vitur's last form: her webs, pools, green ball and tornadoes are her room's: as above",
+  8381: "the Nylocas Ischyros of Verzik Vitur's room does not attack: it walks to a player and bursts",
+  8382: "the Nylocas Toxobolos of Verzik Vitur's room: as above",
+  8383: "the Nylocas Hagios of Verzik Vitur's room: as above",
+  8384: "the Nylocas Athanatos does not attack: it heals Verzik Vitur until it is killed or poisoned",
+  8385: "the Nylocas Matomenos of Verzik Vitur's room does not attack: she takes what is left of its hitpoints",
 };
 
 export const sandboxNpcCatalog = curatedNpcCatalog;

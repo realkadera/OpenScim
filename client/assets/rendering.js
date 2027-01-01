@@ -31828,6 +31828,22 @@ var qL = {
     hitSpotanimHeight: 60,
     sourceName: "trident (purple and silver)",
   },
+  // Dawnbringer: its ordinary attack is the purple and gold line above. OBS (8 Theatre of Blood recordings read
+  // 2026-12-31, 4 own attacks): graphic 1543 on the player, projectile 1544 leaving 51 cycles on from height 92 to
+  // 60, graphic 1545 on the target at height 60.
+  22516: {
+    attackAnimation: 1167,
+    castSpotanim: 1543,
+    castSpotanimHeight: 92,
+    projectileId: 1544,
+    projectileStartHeight: 92,
+    projectileEndHeight: 60,
+    projectileSlope: 16,
+    projectileStartDelay: 51,
+    hitSpotanim: 1545,
+    hitSpotanimHeight: 60,
+    sourceName: "Dawnbringer",
+  },
   9144: {
     attackAnimation: 7552,
     castSpotanim: -1,
@@ -33031,6 +33047,21 @@ var PD = {
     projectileStartDelay: 51,
     hitSpotanim: 4430,
     hitSpotanimHeight: 124,
+  },
+  // Dawnbringer, Pulsate: the purple and silver line of the weapon table. OBS (the same recordings, 21 own
+  // Pulsates): projectile 1547 leaving 51 cycles on from height 92 to 60, graphic 1548 on the target at height 60.
+  // The animation and the graphic on the player (1546) are the special's definition's.
+  22516: {
+    attackAnimation: 1167,
+    castSpotanim: -1,
+    castSpotanimHeight: 0,
+    projectileId: 1547,
+    projectileStartHeight: 92,
+    projectileEndHeight: 60,
+    projectileSlope: 16,
+    projectileStartDelay: 51,
+    hitSpotanim: 1548,
+    hitSpotanimHeight: 60,
   },
   26374: zaryteEvokeVisuals,
   27186: zaryteEvokeVisuals,
@@ -44432,6 +44463,8 @@ var K_ = {
   burn: "burn",
   bleed: "bleed",
   absorb: "absorb",
+  shield: "shield",
+  shieldMax: "shieldMax",
 };
 var q_ = [7, 4, 7, 6, 5, 6, 7, 6, 7, 7];
 var Z_ = [9, 7, 9, 8, 8, 8, 9, 7, 9, 9];
@@ -61404,6 +61437,11 @@ var lZ = {
   // CACHE: hitsplat 44 (OBS: type 44 in recordings), sprite 4556 (a hit absorbed by one of Yama's glyphs);
   // 44 picks hitsplat 51 by varbit 14196, as 2 does for 70; 0 is the new style, like burn's 4767.
   absorb: "/assets/ui/hitsplat-absorb.png",
+  // CACHE: hitsplat 18 (OBS: type 18 in recordings; it picks hitsplat 34 by varbit 10236), sprite 1419: damage to a
+  // shield, as Verzik Vitur's in her first phase.
+  shield: "/assets/ui/hitsplat-shield.png",
+  // CACHE: hitsplat 44 again, the sprite absorb has (4556): in the game it is the player's max hit on a shield.
+  shieldMax: "/assets/ui/hitsplat-absorb.png",
 };
 function oZ() {
   return (

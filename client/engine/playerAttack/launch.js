@@ -567,6 +567,7 @@ function launchPlayerAttack(attack) {
       procSpotAnimId: primaryLanded ? primaryHit.procSpotAnimId : undefined,
       equipmentHitEffects: equipmentHitEffects,
       weaponId: attack.player.equipment.weapon,
+      ...(attack.deps.encounterRules?.playerHitMaximums ? { maximumRolledDamage: primaryHit.maximumRolledDamage } : {}),
       // The item whose special this is, where it is not the weapon (the Rondache's Shield Slam), for its animation.
       ...(attack.attackAnimationId === undefined ? {} : { attackAnimationId: attack.attackAnimationId }),
       ...(hitGraphicId === undefined ? {} : { hitGraphicId: hitGraphicId }),
@@ -636,6 +637,8 @@ function launchPlayerAttack(attack) {
         targetId: attack.target.id,
         attackType: primaryHit.style,
         attackKind: primaryHit.attackKind,
+        // Whether it is the weapon's special attack (Verzik Vitur: the Dawnbringer's message).
+        usingSpecialAttack: attack.isSpecialAttack === true,
       });
     },
   };
@@ -665,6 +668,7 @@ function launchPlayerAttack(attack) {
                 : rollSpellSecondaryEffects(attack.spellId, random, attack.player),
               equipmentHitEffects: equipmentHitEffects,
               weaponId: attack.player.equipment.weapon,
+              ...(attack.deps.encounterRules?.playerHitMaximums ? { maximumRolledDamage: hit.maximumRolledDamage } : {}),
               ...(hit.protectedByNpcPrayer === undefined ? {} : { protectedByNpcPrayer: hit.protectedByNpcPrayer }),
               ammoId:
                 "ammo" === attack.resources.kind ? attack.resources.ammoId : undefined,
@@ -706,6 +710,7 @@ function launchPlayerAttack(attack) {
           postHitEffects: attack.isSpecialAttack && attack.specialAttackDef?.postHitEffectsOnFirstHitOnly ? undefined : rollPostHitEffects(),
           equipmentHitEffects: equipmentHitEffects,
           ...(attack.deps.encounterRules?.playerDamageOnNpc ? { weaponId: attack.player.equipment.weapon, spellId: attack.spellId } : {}),
+          ...(attack.deps.encounterRules?.playerHitMaximums ? { maximumRolledDamage: followUpHit.maximumRolledDamage } : {}),
           ...(primaryHit.protectedByNpcPrayer === undefined ? {} : { protectedByNpcPrayer: primaryHit.protectedByNpcPrayer }),
           sourceSelfDamageRatio:
             !forcedMiss && followUpHit.accurate ? followUpHit.procSelfDamageRatio : undefined,
@@ -1453,7 +1458,11 @@ function performPlayerAutoAttack(player, deps) {
     const oneHitOnly = isSpecialAttack && specialAttackDef?.shieldBash === true && (!isPrimaryTarget || !shieldBashArea);
     targetOutcomes.push({
       target: targetNpc,
-      hits: oneHitOnly ? attackOutcome.hits.slice(0, 1) : attackOutcome.hits,
+      // Each hit with the most it could have rolled, for an encounter's playerDamageOnNpc (a max-hit hitsplat); kept
+      // only for an encounter whose rules ask for it (`playerHitMaximums: true`).
+      hits: (oneHitOnly ? attackOutcome.hits.slice(0, 1) : attackOutcome.hits).map((hit, index) =>
+        deps.encounterRules?.playerHitMaximums ? { ...hit, maximumRolledDamage: attackOutcome.maximumRolledDamages[index] } : hit,
+      ),
       expectedHit: oneHitOnly ? attackOutcome.expectedHit / attackOutcome.hits.length : attackOutcome.expectedHit,
     });
   }

@@ -158,21 +158,17 @@ var specialAttackDefinitionByWeaponId = {
   // Dawnbringer, "Pulsate" (oldschool.runescape.wiki/w/Dawnbringer, read 2026-12-01): 35 % of the energy, a
   // magic hit that needs no runes. What it does to Verzik Vitur's shield (75 to 150, never a miss) is her
   // encounter's rule (client/encounters/verzik/). A recording of the game (2026-11-30, five casts): the animation
-  // and the effect on the player on the tick of the cast, the hitsplat 2 ticks after.
+  // and the effect on the player on the tick of the cast. OBS (8 recordings read 2026-12-31, 21 own casts): the
+  // hitsplat 2 ticks after at 3 tiles (17) and 4 ticks after at 8 tiles (4), as the staff's ordinary attack, so no
+  // delay of its own is set. The projectile and the graphic on the target are the renderer's (rendering.js).
   22516: {
     energyCost: 35,
     poweredSpellWeaponId: 22516,
     styleOverride: "magic",
     attackKindOverride: "magic_fire",
     attackRange: 10,
-    hitDelayTicks: 2,
     animationId: 1167,
     graphicId: 1546,
-    targetGraphic: {
-      spotAnimId: 1548,
-      delayCycles: 0,
-      height: 0,
-    },
   },
   27665: accursedSceptreSpecial,
   27679: accursedSceptreSpecial,

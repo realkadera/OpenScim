@@ -655,6 +655,7 @@
 {"path":"assets/ui/hitsplat-doom-skull.png","bytes":416,"sha256":"e8f94c940dbf521862f727d63d039a3fccce6b69ca64cfa052749daf56b8b15a","source":null,"standIn":"sprite:8/1359/0"},
 {"path":"assets/ui/hitsplat-heal.png","bytes":184,"sha256":"e419125a46fe0a28bf8bae7b4e84a4b0f7622a753151e78b4ce59fd8be865cd8","source":null,"standIn":"sprite:8/1629/0"},
 {"path":"assets/ui/hitsplat-poison.png","bytes":233,"sha256":"574e5e5e6bbc72fe09501b05bc7b3623ee92771620e6eca64ba6a750f5043569","source":null,"standIn":"sprite:8/1360/0"},
+{"path":"assets/ui/hitsplat-shield.png","pixels":"720e0536d2dbef1990d543ca8d73eae08908830cdcd6e2e75bb9432c6d12916d","source":"sprite:8/1419/0"},
 {"path":"assets/ui/hitsplat-venom.png","pixels":"5bc9baebfc4b2e6d565897f557e79f4d48d87feb02f28677d6139224eca78df8","source":"sprite:8/1632/0"},
 {"path":"assets/ui/overhead_magic.png","bytes":299,"sha256":"cbd9873fe9cd7f1c4a55e2e9c9b844e26ade264ecaa77e05232c778927ee1753","source":null,"standIn":"sprite:8/440/2/canvas"},
 {"path":"assets/ui/overhead_melee.png","bytes":325,"sha256":"bafabc4a8114247efa54f8dc864324896721981f93fcd53406a64b0439dc40b8","source":null,"standIn":"sprite:8/440/0/canvas"},
