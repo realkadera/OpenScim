@@ -18,6 +18,10 @@
 // TABLE the stats (client/data/monsters.js, 8370 to 8385); CACHE the ids (ids.js); OBS the recordings of the room (ids.js: one in Entry
 // Mode with three players, which gives the ticks, the tiles and the order of things, and three in Normal Mode with
 // four, named where a number is theirs). A number no source gives says "inferred".
+// Two sets of recordings are not this project's own, and are read through their published counts: "third-party
+// recordings", 16 to 24 Normal Mode raids of three to five players recorded in December 2026; and "Blert",
+// blert.io's public recordings (250 Normal Mode raids that reach her, 50 for each party size, archived 2026-12-18),
+// which have tiles, hitpoints and attacks but no projectiles. Where one of them disagrees with the wiki, it wins.
 import { getMonsterFormulaStats, getMonsterHitpoints } from "../../engine/monsterStats.js";
 import { createSeededRandom } from "../../engine/random.js";
 import { getArenaDefaultWalkable, isArenaTileWalkable, setArenaConfig } from "../../engine/arena.js";
