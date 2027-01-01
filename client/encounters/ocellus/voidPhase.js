@@ -120,6 +120,11 @@ const obliteration = { second: 2, destroy: 11, objects: 13, appear: 17, rocksFal
 const chargeAfterTicks = 2;
 const voidHit = (player) => [player.vitals.hp, player.vitals.hp]; // WIKI: "instantly killed"
 
+// Debris or a crack, on the ground from tick `from`.
+const groundPiece = (locId, tile, from) => ({
+  kind: locId === voidLocs.debris ? "debris" : "crack", locId, tile, rotation: (tile[0] * 7 + tile[1] * 13) % 4,
+  from, until: from + (locId === voidLocs.debris ? debrisTicks : crackTicks),
+});
 
 export class VoidPhase {
   constructor(encounter) {
@@ -167,7 +172,7 @@ export class VoidPhase {
     enterThirdForm(boss);
     e.later(script.split, (ctx) => this.splitArena(ctx));
     e.later(script.armsSettle, () => (this.armsSettled = true));
-    e.later(script.appear, (ctx) => this.appear(ctx, this.islandForHim(ctx)));
+    e.later(script.appear, (ctx) => this.appear(ctx, this.nextIsland(ctx)));
     e.later(script.firstAttack, (ctx) => this.startCycle(ctx));
   }
   // OBS (REC): the arms' graphics run out from the middle, 15 cycles every 3 tiles.
@@ -189,6 +194,9 @@ export class VoidPhase {
     // inferred: a player on an arm as it falls is put on the nearest island (the recordings have none there).
     const player = context.world.getPlayer();
     if (player.alive && !this.standable(player.position)) context.teleportPlayer(this.nearestIslandTile(player.position));
+  }
+  nextIsland(context) {
+    return this.e.choose("island", () => this.islandForHim(context));
   }
   islandForHim(context) {
     const own = islandOf(context.world.getPlayer().position);
@@ -214,6 +222,16 @@ export class VoidPhase {
     if (this.destroyed.length < thresholds.length) {
       this.poolBurst(context, this.e.arrivalRandom, () => this.active && !this.obliterating && this.quadrant === island);
     }
+  }
+  // A run that takes over a recorded fight (rehearsal.js): his third phase as his next Obliteration began, on
+  // `quadrant` with `destroyed` gone and `ground` on it.
+  resume({ started, quadrant, destroyed, ground, nextIsSpin, nextOther }, boss) {
+    enterThirdForm(boss);
+    Object.assign(this, { started, quadrant, nextIsSpin, nextOther, split: true, splitAt: started + script.split, armsSettled: true, thresholdsPassed: destroyed.length });
+    this.destroyed = destroyed.map(({ name }) => name);
+    this.destroyedAt = Object.fromEntries(destroyed.map(({ name, at }) => [name, at]));
+    this.ground = ground.map(({ locId, tile, at }) => groundPiece(locId, tile, at));
+    this.fallenArms = Object.keys(arms).filter((name) => this.destroyed.includes(arms[name].inner) || this.destroyed.includes(arms[name].outer));
   }
   // A practice start in his fourth phase: the arena as his third phase leaves it, three quadrants gone and every rock
   // fallen, he and the player on the last one (the south-east, as in 4 raids of 6).
@@ -291,9 +309,9 @@ export class VoidPhase {
     if (player.alive && onGround) this.e.hurt(onGround.kind === "crack" ? "Insolence's crack" : "Debris", groundDamage);
     const boss = this.e.boss(context.world);
     if (!boss?.alive || this.obliterating || this.thresholdsPassed >= thresholds.length) return;
-    if (boss.vitals.hp > Math.floor(boss.vitals.maxHp * thresholds[this.thresholdsPassed])) return;
-    if (context.tick < this.lastActionAt + chargeAfterTicks || context.tick <= this.busyUntil || this.quadrant === null) return;
-    this.obliterate(context, boss);
+    if (this.quadrant === null) return;
+    const isDue = () => boss.vitals.hp <= Math.floor(boss.vitals.maxHp * thresholds[this.thresholdsPassed]) && context.tick >= this.lastActionAt + chargeAfterTicks && context.tick > this.busyUntil;
+    if (this.e.choose("obliterate", isDue)) this.obliterate(context, boss);
   }
 
   // --- his turn -----------------------------------------------------------------------
@@ -316,8 +334,8 @@ export class VoidPhase {
       this.swing(boss, player, context);
       return none;
     }
-    this.nextAt = context.tick + standardTicks;
-    if (!player.alive) return none;
+    this.nextAt = context.tick + this.e.choose("shotRest", () => standardTicks);
+    if (!player.alive || this.e.rehearsal) return none;
     if (meleeReach(boss.position, player.position)) return { environmentalDamages: [this.melee(boss, player, context)] };
     this.voidShot(boss, player, context);
     return none;
@@ -371,7 +389,7 @@ export class VoidPhase {
   }
   // OBS (REC): his swing, and a tick later the band's graphics, ring by ring, and its hit on a player in it.
   swing(boss, player, context) {
-    const direction = sweepDirection(boss.position, player.position);
+    const direction = this.e.choose("sweep", () => sweepDirection(boss.position, player.position));
     boss.facing = orientation(direction);
     const rings = sweepTiles(boss.position, direction, this.quadrant);
     this.sweep = { tiles: rings.flat(), at: context.tick + sweepHitTicks };
@@ -389,9 +407,9 @@ export class VoidPhase {
   }
   // OBS (REC, 6 of 6): Void Spin every other special; between, Untether and Insolence in turn.
   startSpecial(boss, context) {
-    const name = this.nextIsSpin ? "spin" : this.nextOther;
-    if (!this.nextIsSpin) this.nextOther = this.nextOther === "untether" ? "insolence" : "untether";
-    this.nextIsSpin = !this.nextIsSpin;
+    const name = this.e.choose("special", () => (this.nextIsSpin ? "spin" : this.nextOther));
+    this.nextIsSpin = name !== "spin";
+    if (name !== "spin") this.nextOther = name === "untether" ? "insolence" : "untether";
     const special = specials[name](this.destroyed.length);
     this.special = { name, startedAt: context.tick };
     if (special.say) this.e.say(context, boss, special.say);
@@ -424,28 +442,37 @@ export class VoidPhase {
   }
   bindVine(context, done) {
     const player = context.world.getPlayer();
-    if (this.vine || !this.active || this.obliterating || done !== this.destroyed.length ||
+    if (this.e.rehearsal || this.vine || !this.active || this.obliterating || done !== this.destroyed.length ||
         !this.e.boss(context.world)?.alive || !this.onHisIsland(player)) return;
+    const tile = this.vineTile(context);
+    if (tile) this.growVine(context, tile, context.tick, vineHp);
+  }
+  vineTile(context) {
+    const player = context.world.getPlayer();
     // Inferred solo placement: an adjacent target so even melee can break the bind.
     // The engine cannot attack an NPC sharing the player's tile.
     const [x, y] = player.position;
     const choices = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].filter((tile) =>
       islandOf(tile) === this.quadrant && isFloor(tile) && this.standable(tile) &&
       !this.e.bombs.bombs.some(({ id }) => sameTile(context.world.getNpc(id)?.position ?? [], tile)));
-    const tile = choices.find((t) => !covers(this.e.boss(context.world).position, t)) ?? choices[0];
-    if (!tile) return;
-    const id = "ocellus-vine-" + context.tick;
-    this.e.bombs.spawnTarget(context, id, tile, voidVine, vineHp);
-    this.vine = { id, tile, expires: context.tick + vineDuration };
-    this.e.visual(context, { graphics: [this.e.onTile(voidSpots.vineStart, tile)] });
+    return choices.find((t) => !covers(this.e.boss(context.world).position, t)) ?? choices[0];
+  }
+  // A vine that came on `at`: now, or before the tick a run takes a recorded fight over on (rehearsal.js).
+  growVine(context, tile, at, hp) {
+    const id = "ocellus-vine-" + at;
+    this.e.bombs.spawnTarget({ tick: at, spawnNpc: (actor) => context.spawnNpc({ ...actor, vitals: { hp, maxHp: vineHp } }) }, id, tile, voidVine, vineHp);
+    this.vine = { id, tile, expires: at + vineDuration };
+    if (at === context.tick) this.e.visual(context, { graphics: [this.e.onTile(voidSpots.vineStart, tile)] });
     const idle = (ctx, delay = 0) => {
       if (this.vine?.id !== id || ctx.tick >= this.vine.expires) return;
       this.e.visual(ctx, { graphics: [this.e.onTile(voidSpots.vineIdle, tile, delay)] });
       const next = delay + vineIdleCycles;
       this.e.later(Math.floor(next / cyclesPerTick), (c) => idle(c, next % cyclesPerTick));
     };
-    this.e.later(vineStartTicks, (ctx) => idle(ctx));
-    this.e.later(vineDuration, (ctx) => {
+    let idleAt = at + vineStartTicks, delay = 0;
+    for (; idleAt <= context.tick; delay = (delay + vineIdleCycles) % cyclesPerTick) idleAt += Math.floor((delay + vineIdleCycles) / cyclesPerTick);
+    this.e.later(idleAt - context.tick, (ctx) => idle(ctx, delay));
+    this.e.later(at + vineDuration - context.tick, (ctx) => {
       if (this.vine?.id !== id) return;
       const alive = ctx.world.getNpc(id)?.alive;
       this.releaseVine(ctx);
@@ -506,12 +533,17 @@ export class VoidPhase {
         if (!this.active || this.destroyed.includes(islandOf(tile))) return;
         const target = c.world.getPlayer();
         if (target.alive && sameTile(target.position, tile)) this.e.hurt("Rubble", rubbleDamage);
-        this.ground.push({ kind: "debris", locId: voidLocs.debris, tile, rotation: (tile[0] * 7 + tile[1] * 13) % 4, from: c.tick, until: c.tick + debrisTicks });
+        this.ground.push(groundPiece(voidLocs.debris, tile, c.tick));
       });
     });
   }
   // OBS (REC): 12 to 14 pools during Untether. Inferred: cap placement attempts at 60.
   poolBurst(ctx, random, live) {
+    const tiles = this.e.choose("pools", () => this.pickPools(ctx, random));
+    this.e.visual(ctx, { graphics: tiles.map((tile) => this.e.onTile(spotAnims.pool, tile)) });
+    this.e.poolsCome(tiles, live);
+  }
+  pickPools(ctx, random) {
     const tiles = [];
     const r = islands[this.quadrant];
     const under = ctx.world.getPlayer();
@@ -520,8 +552,7 @@ export class VoidPhase {
       const tile = [r.minX + Math.floor(random() * (r.maxX - r.minX + 1)), r.minY + Math.floor(random() * (r.maxY - r.minY + 1))];
       if (isFloor(tile) && !tiles.some((t) => sameTile(t, tile))) tiles.push(tile);
     }
-    this.e.visual(ctx, { graphics: tiles.map((tile) => this.e.onTile(spotAnims.pool, tile)) });
-    this.e.poolsCome(tiles, live);
+    return tiles;
   }
   untether(boss, context) {
     this.floatUntil = context.tick + untetherFloat[1];
@@ -558,15 +589,16 @@ export class VoidPhase {
       this.during(at, (ctx) => {
         const ocellus = this.e.boss(ctx.world);
         const player = ctx.world.getPlayer();
-        const rings = insolenceTiles(ocellus.position, player.position, this.quadrant);
-        ocellus.facing = orientation([player.position[0] - ocellus.position[0] - 1, player.position[1] - ocellus.position[1] - 1]);
+        const aim = this.e.choose("insolence", () => player.position);
+        const rings = insolenceTiles(ocellus.position, aim, this.quadrant);
+        ocellus.facing = orientation([aim[0] - ocellus.position[0] - 1, aim[1] - ocellus.position[1] - 1]);
         this.e.later(insolenceHitTicks, (c) => {
           if (!this.active || this.obliterating) return; // dropped as he charges, as his other specials
           this.e.visual(c, { graphics: rings.flatMap((ring, r) => ring.map((tile) => this.e.onTile(voidSpots.insolence, tile, 2 * (r + 2)))) });
           const target = c.world.getPlayer();
           if (target.alive && rings.flat().some((tile) => sameTile(tile, target.position))) this.e.hurt("Insolence", insolenceDamage);
           rings.forEach((ring, r) => {
-            for (const tile of ring) this.ground.push({ kind: "crack", locId: r === rings.length - 1 ? voidLocs.crackEnd : voidLocs.crack, tile, rotation: (tile[0] * 7 + tile[1] * 13) % 4, from: c.tick, until: c.tick + crackTicks });
+            for (const tile of ring) this.ground.push(groundPiece(r === rings.length - 1 ? voidLocs.crackEnd : voidLocs.crack, tile, c.tick));
           });
         });
       });
@@ -624,7 +656,7 @@ export class VoidPhase {
       ctx.tickEvents.emit({ type: "ocellus_quadrant_destroyed", quadrant });
     });
     if (this.thresholdsPassed === thresholds.length) {
-      e.later(obliteration.appear, (ctx) => this.appear(ctx, this.islandForHim(ctx)));
+      e.later(obliteration.appear, (ctx) => this.appear(ctx, this.nextIsland(ctx)));
       e.later(obliteration.end, (ctx) => {
         this.obliterating = null;
         e.endPhaseThree(ctx);
@@ -633,7 +665,7 @@ export class VoidPhase {
       return;
     }
     e.later(obliteration.appear, (ctx) => {
-      this.appear(ctx, this.islandForHim(ctx));
+      this.appear(ctx, this.nextIsland(ctx));
       this.obliterating = null;
       this.lastActionAt = ctx.tick;
       this.nextOther = "insolence";

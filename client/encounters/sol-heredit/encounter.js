@@ -10,8 +10,10 @@ import { solHereditCombatAchievements } from "./combatAchievements.js";
 export const definition = {
   kind: "sol_heredit",
   factory: function (options) {
-    const parsedOptions = solHereditOptionsSchema.parse(options ?? {});
-    return new SolHereditEncounter(undefined, parsedOptions.modifiers);
+    // `takeover`: a recorded fight's state (takeover.js), whose modifiers are the run's.
+    const { takeover, ...setup } = options ?? {};
+    const parsedOptions = solHereditOptionsSchema.parse(setup);
+    return new SolHereditEncounter(undefined, takeover?.modifiers ?? parsedOptions.modifiers, takeover);
   },
   descriptor: {
     kind: "sol_heredit",
