@@ -196,6 +196,18 @@ for (const [dx, damage] of [[0, 56], [2, 40], [3, 24], [4, 7], [5, undefined]]) 
   }
 }
 
+// OBS: a hit on her heals her through the 10th tick after the reds come, and is damage again on the 11th.
+{
+  const { fight, boss } = room("p2");
+  boss.vitals.hp = 1000;
+  fight.redsAt = 100;
+  fight.now = 110;
+  assert.equal(fight.playerHit(30, {}, boss, { style: "melee" }), 0);
+  assert.equal(boss.vitals.hp, 1030);
+  fight.now = 111;
+  assert.equal(fight.playerHit(30, {}, boss, { style: "melee" }), 30);
+}
+
 // OBS: lightning can bounce 9 tiles. The upper bound is inferred.
 for (const [distance, bounces] of [[9, true], [10, false]]) {
   const { fight, context, players: [a, b], events } = room("p2");

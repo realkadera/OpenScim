@@ -181,7 +181,10 @@ const p2 = {
   nylocasHitpoints: share(25),
   redsShare: 0.35, // WIKI
   redsPauseTicks: 12, // OBS: 259 to 271, 311 to 323
-  redsHealTicks: 5, // WIKI: "During the first three seconds after she summons them, any damage inflicted will heal her"
+  // WIKI: "During the first three seconds after she summons them, any damage inflicted will heal her". OBS (16
+  // third-party Normal Mode team recordings, 2026-12): it is longer, a hit on her still heals her 10 ticks after she
+  // summons them and deals damage again on the 11th (121 of 123 hitsplats on her over those ticks).
+  redsHealTicks: 11,
   redsAgainTicks: 44, // OBS (Normal Mode): 4 of 4; Entry Mode's one was 52
   // OBS (Normal Mode): a Matomenos left alive plays its death sequence 40 ticks on (15 times; 41 to 43, 12 times).
   // WIKI: "she will kill off if they persist too long". inferred: she is healed by what it has left.

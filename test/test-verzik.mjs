@@ -306,8 +306,8 @@ for (const [position, cycles, delay] of [[[30, 34], 50, 1], [[28, 31], 95, 3], [
   assert.equal(red.length, 1);
   assert.deepEqual(ticks[reds[0]].position[red[0]], [27, 26], "OBS: a lone player's comes west of her");
   assert.equal(attacks.find((tick) => tick > reds[0]), reds[0] + 12);
-  // WIKI: for 3 seconds a hit on her heals her instead.
-  const early = ticks.slice(reds[0] + 1, reds[0] + 5); // (a hit that lands on the tick itself, before her turn, is before them)
+  // OBS: for 10 ticks a hit on her heals her instead.
+  const early = ticks.slice(reds[0] + 1, reds[0] + 11); // (a hit that lands on the tick itself, before her turn, is before them)
   assert.ok(early.every((tick) => hitsOn(tick, P2).every((amount) => amount === 0)));
   // OBS: after the reds the blood spell (1591) among her other attacks. Left alive, the Matomenos is absorbed 40
   // ticks on and heals her by what it had left; the reds again 44 ticks on (Normal Mode), her last attack before
