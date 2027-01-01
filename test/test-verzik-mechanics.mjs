@@ -875,10 +875,34 @@ for (const [seed, style, enragedCap] of [[2086, "magic", 34], [3821, "range", 35
     fight.now = fight.nextAttackAt;
     fight.turnPhase3(boss, context);
     assert.equal(fight.lastStyle, style);
-    fight.now = fight.tasks[0].tick;
+    fight.now = fight.tasks.at(-1).tick;
     fight.runTasks(context);
     assert.equal(fight.flush()[0].baseDamage, enraged ? enragedCap : 33);
+    assert.equal(fight.getSnapshot().state.unprayedAutos, 1);
   }
+}
+
+// OBS: the prayer against her magic or ranged attack is judged the tick before the hitsplat: up then, it halves the
+// hit whatever is up as it lands; first up on the hitsplat's own tick, it does nothing. WIKI: Perfect Verzik permits
+// the correctly protected ones.
+for (const [before, landing, damage, unprayed] of [[true, false, 16, 0], [false, true, 33, 1], [true, true, 16, 0]]) {
+  const { fight, context, boss, players: [a, b] } = room("p3", 2086); // the seed above: magic, an accurate 33
+  b.alive = false;
+  a.kind = "player";
+  a.stats = Object.fromEntries(["attack", "strength", "defence", "ranged", "magic"].map((key) => [key, { current: 99 }]));
+  a.equipmentStats = { defenceMagic: 0, defenceRanged: 0 };
+  fight.tankId = a.id;
+  fight.now = fight.nextAttackAt;
+  fight.turnPhase3(boss, context);
+  const lands = fight.tasks.at(-1).tick;
+  for (const [tick, up] of [[lands - 1, before], [lands, landing]]) {
+    a.activePrayer = up ? Prayer.ProtectMagic : null;
+    fight.now = tick;
+    fight.runTasks(context);
+  }
+  const [hit] = fight.flush();
+  assert.deepEqual([hit.baseDamage, hit.attackType, hit.prayerReduction], [damage, "magic", { type: "bypass" }]);
+  assert.equal(fight.getSnapshot().state.unprayedAutos, unprayed);
 }
 
 // OBS: Outside frog_ntoad fqqgQsCDUqnwO-ajNgSr9A 3081-3082. Separated players
@@ -901,18 +925,17 @@ for (const [seed, style, enragedCap] of [[2086, "magic", 34], [3821, "range", 35
   assert.ok(targets.some((target, i) => i > 0 && target === targets[i - 1]));
 }
 
-// WIKI: Perfect Verzik permits correctly protected P3 autos. OBS: the engine
-// resolves prayer before notifying the encounter. Zero damage never fails the task.
-for (const style of ["magic", "ranged"]) {
+// The damage that fails Pop It and Perfect Verzik; a zero hitsplat is none. (Her magic and ranged attacks off the
+// prayer are counted as they land: the test of their prayer, above.)
+{
   const { fight } = room("p3");
   const { onPlayerDamageTaken } = fight.getEngineRules();
-  const source = "Verzik Vitur's " + style + " attack";
-  onPlayerDamageTaken({ source, effectiveDamage: 0, prayedCorrectly: false });
-  onPlayerDamageTaken({ source, effectiveDamage: 5, prayedCorrectly: true });
-  assert.equal(fight.getSnapshot().state.unprayedAutos, 0);
-  onPlayerDamageTaken({ source, effectiveDamage: 5, prayedCorrectly: false });
-  assert.equal(fight.getSnapshot().state.unprayedAutos, 1);
+  onPlayerDamageTaken({ source: "Nylocas explosion", effectiveDamage: 0 });
+  onPlayerDamageTaken({ source: "Verzik Vitur's magic attack", effectiveDamage: 5 });
+  assert.deepEqual([fight.nylocasDamage, fight.verzikDamage], [false, false]);
+  fight.unprayedAutos = 1;
   onPlayerDamageTaken({ source: "Nylocas explosion", effectiveDamage: 5 });
+  assert.deepEqual([fight.nylocasDamage, fight.verzikDamage], [true, true]);
   fight.reset({ encounterSeed: 7 });
   const { unprayedAutos, nylocasDamage, verzikDamage } = fight.getSnapshot().state;
   assert.deepEqual([unprayedAutos, nylocasDamage, verzikDamage], [0, false, false]);

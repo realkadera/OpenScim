@@ -17,12 +17,12 @@ const herHits = [
   "Verzik Vitur's purple bomb", "Verzik Vitur's blood spell", "Verzik Vitur's melee", "Verzik Vitur's web", "Verzik Vitur's power blast",
   "Verzik Vitur's green ball", "Verzik Vitur's tornado", ...nylocasHits,
 ];
-// Called after prayer and other reductions. A zero hitsplat is not damage.
-export function recordVerzikDamage(fight, { source, effectiveDamage, prayedCorrectly }) {
+// Called after prayer and other reductions. A zero hitsplat is not damage. (Phase 3's magic and ranged attacks off
+// the prayer are counted by the encounter, which judges their prayer itself, a tick before they land.)
+export function recordVerzikDamage(fight, { source, effectiveDamage }) {
   if (!(effectiveDamage > 0)) return;
   if (nylocasHits.includes(source)) fight.nylocasDamage = true;
   if (herHits.includes(source)) fight.verzikDamage = true;
-  if ((source === "Verzik Vitur's magic attack" || source === "Verzik Vitur's ranged attack") && !prayedCorrectly) fight.unprayedAutos++;
 }
 
 export const verzikCombatAchievements = {

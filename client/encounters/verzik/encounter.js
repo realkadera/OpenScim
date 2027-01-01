@@ -1303,11 +1303,19 @@ export class VerzikEncounter {
         maxHit: this.enraged ? p3.enragedMaxHit[style] : p3.maxHit, impactDelayTicks: delay, sourceDeathPolicy: "persist",
       } });
       const damage = roll?.accuracySucceeded ? roll.rolledDamage : 0;
-      // inferred: the prayer counts as the projectile lands.
+      // OBS (16 third-party Normal Mode team recordings, 2026-12): the prayer is judged the tick before the hitsplat.
+      // All 595 hits with the matching prayer up a tick earlier are within the halved cap; 5 with it first up on the
+      // hitsplat's own tick are over it. So the engine is told the damage (bypass), not asked to judge the prayer,
+      // and the attacks off the prayer (combatAchievements.js) are counted here.
+      let prayed = false;
+      this.later(delay - 1, (ctx) => {
+        prayed = isCorrectProtectionPrayer(style, this.player(player.id, ctx)?.activePrayer);
+      });
       this.later(delay, (ctx) => {
         const struck = this.player(player.id, ctx);
         if (!struck) return;
-        this.hurt(struck, style === "magic" ? "Verzik Vitur's magic attack" : "Verzik Vitur's ranged attack", damage, style, { prayerReduction: { type: "reduce", value: p3.prayedShare } });
+        if (damage > 0 && !prayed) this.unprayedAutos++;
+        this.hurt(struck, style === "magic" ? "Verzik Vitur's magic attack" : "Verzik Vitur's ranged attack", prayed ? Math.floor(damage * p3.prayedShare) : damage, style, { prayerReduction: { type: "bypass" } });
       });
       projectiles.push(this.projectile(style === "magic" ? spotAnims.p3Magic : spotAnims.p3Ranged, from, buildActorVisualTarget(player), cycles, { startHeight: 400, endHeight: 100, slope: 20, startCycles: Math.min(base, cycles) }));
     }
