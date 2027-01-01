@@ -6,7 +6,7 @@
 // the ids are the game cache's (ids.js).
 import { buildScene } from "../shared/buildScene.js";
 import { greatOlmKind, greatOlmMapSquare, inView } from "./encounter.js";
-import { npcTypeIds, locIds, locSeqIds, spotAnims, sides, floorX, floorY, barrier } from "./ids.js";
+import { npcTypeIds, locIds, locSeqIds, spotAnims, sides, floorX, floorY, roomEntryY, barrier } from "./ids.js";
 import { greatOlmAudio } from "./audio.js";
 
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -99,16 +99,20 @@ const specialNames = { crystalBurst: "Burst", lightning: "Lightning", teleport: 
 export function cycleText(view) {
   const state = view?.encounter?.state;
   if (!view?.mechanicsConfig?.greatOlmCycle || state?.phase !== "active" || !state.cycle) return "";
-  const { step, special, catchUp, last, enabled } = state.cycle;
+  if (view.playerPosition[1] < roomEntryY) return "";
+  const { step, special, catchUp, last, autos, powers } = state.cycle;
   const next = [];
-  if (step === "S" || catchUp) next.push(!enabled ? "Dry run" : catchUp ? "Catch-up" : "Attack");
+  if (step === "S" || catchUp) {
+    if (autos) next.push(catchUp ? "Catch-up" : "Attack");
+    else next.push(powers ? "Power roll" : "Dry run");
+  }
   if (step === "X" && special && !state.clenched) next.push(specialNames[special]);
   const seen = inView(state.side, state.facing, view.playerPosition[1]);
   const lines = [
     (next.join(" + ") || "Scan") + " in " + (state.nextStepAt - view.currentTick) + "t",
     seen ? "In sight" : "Out of sight",
   ];
-  if (last?.missed) lines.push(catchUp ? "Turn, shot queued" : "Turn, no shot owed");
+  if (last?.missed) lines.push(catchUp && !autos ? "Turn, catch-up beat" : catchUp ? "Turn, shot queued" : "Turn, no shot owed");
   else if (last?.held) lines.push("Claw cycle held");
   else if (last?.facing && last.facing !== state.facing) lines.push("Turn while in sight");
   else if (last?.catchUp) lines.push("Catch-up resolved");

@@ -278,7 +278,6 @@ class GreatOlmEncounter {
     this.heldUntil = -1; // after a death: the ticks he is gone, up the rope and back down
     this.passedOn = null; // the barrier's tile he was let through on, while the interface still hands it in
     this.lastScan = -Infinity;
-    this.clawHp = { leftClaw: null, rightClaw: null };
     this.clawHurtAt = { leftClaw: -Infinity, rightClaw: -Infinity };
   }
   randomInt([low, high]) {
@@ -381,7 +380,7 @@ class GreatOlmEncounter {
     }
   }
   processPostTick(context) {
-    // Read actual HP after all hits, including thralls that bypass playerDamage.
+    // Read actual HP after all hits, including thralls.
     if (this.phase === "active" && !this.finalStand) {
       const head = context.world.getNpc(headActorId);
       if (head?.alive && head.vitals.hp < head.vitals.maxHp) {
@@ -513,7 +512,8 @@ class GreatOlmEncounter {
       // scans as it becomes active. Only a missed scan owes a shot on that beat.
       // Not a later phase the setup starts at: in the raid those always rise after a sink.
       const player = ctx.world.getPlayer();
-      this.catchUp = this.phaseIndex === 0 && this.inRoom && player.alive && !this.sees("mid", player.position);
+      // The 4:1 drill starts on the normal empty beat with no entry shot owed.
+      this.catchUp = !this.meleeStart && this.phaseIndex === 0 && this.inRoom && player.alive && !this.sees("mid", player.position);
       if (this.catchUp) this.facing = this.turnTowards(player.position);
       // OBS: after a sink, 33/33 first actions at +44 (31 shots, 2 turns),
       // then a claw burst at +56. Resume on the S before E, not the entry beat.
@@ -540,7 +540,6 @@ class GreatOlmEncounter {
     actor.untargetable = true;
     scheduleNpcHitpointRegen(actor, context.tick);
     context.spawnNpc(actor);
-    this.clawHp[name] = null;
     this.clawHurtAt[name] = -Infinity;
     this.claws[name] = "rising";
     if (left) this.clenchCheckpointHp = hp;
@@ -708,7 +707,6 @@ class GreatOlmEncounter {
   mouthHeight() {
     return this.facing === "left" ? 355 : this.facing === "right" ? 360 : 340;
   }
-  // A tile's row from the head's, counted towards its left.
   sees(facing, tile) {
     return inView(this.side, facing, tile[1]);
   }
@@ -717,16 +715,24 @@ class GreatOlmEncounter {
   // force the head past the middle to the other claw (WIKI, Strategies).
   turnTowards(tile, pendingHits = []) {
     if (!this.sees("mid", tile)) return this.sees("left", tile) ? "left" : "right";
-    const since = Number.isFinite(this.lastScan) ? this.lastScan : this.now - forcedTurnTicks;
-    const recently = (name) => this.clawHurtAt[name] >= since;
+    const recently = (name) => this.recentClawHit(name) !== -Infinity;
     if (recently("rightClaw") && this.facing !== "right") return "right";
     // OBS: Outside cEhyuva1WCW_xiAkqWPluA turned from left to right at 2889 and 2921.
     // Trident casts at 2886 and 2919 landed at 2889 and 2922. Splashes at 2857 and 2945
     // turned it only to the middle. Inferred: a positive magic roll in flight counts for
-    // this turn within one beat of launch. Leave damage and the claw's HP history alone.
+    // this turn within one beat of launch. Accurate zeros hit for one (CombatSystem.applyHit).
     if (this.facing === "left" && this.incomingClawHit(pendingHits, "right")) return "right";
     if (recently("leftClaw") && this.facing !== "left") return "left";
     return "mid";
+  }
+  recentClawHit(name) {
+    // Inferred: even if the room empties and the rotation stops, a
+    // hit expires after the usual interval between two scans.
+    const hit = this.clawHurtAt[name];
+    const fresh = Number.isFinite(this.lastScan)
+      ? hit >= this.lastScan && this.now - hit < 2 * stepTicks
+      : this.now - hit <= forcedTurnTicks;
+    return fresh ? hit : -Infinity;
   }
   incomingClawHit(pendingHits, side) {
     const right = side === "right";
@@ -734,7 +740,8 @@ class GreatOlmEncounter {
     if (!right && this.now < this.clenchedUntil) return false;
     return pendingHits.some((hit) => hit.sourceId === "player" && !hit.ignoresFlatArmour &&
       hit.targetId === (right ? rightClawActorId : leftClawActorId) &&
-      hit.style === (right ? "magic" : "melee") && hit.rolledDamage > 0 &&
+      hit.style === (right ? "magic" : "melee") && hit.accuracySucceeded !== false &&
+      (hit.rolledDamage > 0 || hit.accuracySucceeded === true) &&
       hit.launchTick >= this.lastScan && this.now - hit.launchTick <= stepTicks &&
       (right || !this.healsAt(hit.impactTick)));
   }
@@ -745,26 +752,17 @@ class GreatOlmEncounter {
   // OBS b23xFqmF: casts at 2590 and 2602, turns to middle at 2596
   // and to the magic side at 2608. Inferred: an empty or special beat
   // spends the launch even if the projectile lands after that scan.
-  // Account for player damage here so only other hits (thralls, burns)
-  // are dated by the HP sample. Multiple hits can land out of order.
+  // CombatSystem calls playerDamage for thralls and burn pulses too.
+  // Date these by impact so regeneration cannot mask a hit. Only the
+  // player's on-style attacks can have drawn the head while in flight.
   clawImpact(name, damage, attack) {
-    // Thralls queue as the player with flat armour ignored (engine/thralls.js).
-    // Only the player's own on-style hits can already have drawn the head.
-    const style = name === "rightClaw" ? "magic" : "melee";
-    if (damage > 0 && attack?.style === style && !attack.ignoresFlatArmour) {
-      const launch = this.now - (attack?.impactDelayTicks ?? 0);
-      this.clawHurtAt[name] = Math.max(this.clawHurtAt[name], launch);
-      if (this.clawHp[name] !== null) this.clawHp[name] -= damage;
+    if (damage > 0) {
+      const style = name === "rightClaw" ? "magic" : "melee";
+      const direct = attack?.style === style && !attack.ignoresFlatArmour; // engine/thralls.js
+      const delay = direct ? attack.impactDelayTicks ?? 0 : 0;
+      this.clawHurtAt[name] = Math.max(this.clawHurtAt[name], this.now - delay);
     }
     return damage;
-  }
-  noteClawDamage(context) {
-    for (const [name, id] of [["leftClaw", leftClawActorId], ["rightClaw", rightClawActorId]]) {
-      const claw = context.world.getNpc(id);
-      const hp = claw?.alive ? claw.vitals.hp : null;
-      if (hp !== null && this.clawHp[name] !== null && hp < this.clawHp[name]) this.clawHurtAt[name] = context.tick - 1;
-      this.clawHp[name] = hp;
-    }
   }
   // OBS: Outside TD_ZTlJc323oXp2w8tgpdA, 3143 opens the claw, 3151 teleports.
   // OBS: 35/35 stance changes start 3 or 4 ticks after animation 7352,
@@ -788,7 +786,6 @@ class GreatOlmEncounter {
     this.now = context.tick;
     const none = { environmentalDamages: [] };
     const player = context.world.getPlayer();
-    this.noteClawDamage(context);
     if (!head.alive || this.phase !== "active" || context.tick < this.nextStepAt) return none;
     this.nextStepAt = context.tick + stepTicks;
     // OBS: EoxO6hOlK6iPQ5Zk121ncw, no players on the 306 beats from
@@ -842,26 +839,21 @@ class GreatOlmEncounter {
     // even with the player in view. Inferred window: since the previous empty/special beat
     // (damage 5 or 6 ticks earlier in the examples above). Only follow a side that sees him.
     if (player.alive && (this.facing === "mid" || this.followingClaw)) {
-      const recent = (name) => this.clawHurtAt[name] >= this.lastScan ? this.clawHurtAt[name] : -Infinity;
-      const leftClaw = recent("leftClaw"), rightClaw = recent("rightClaw");
-      // OBS: at 2833 a cast launched at 2832 was still flying. At 3409 the melee hit
-      // launched at 3408 landed on the turn tick. Neither had reduced the claw's HP yet.
-      const pending = context.world.pendingHits;
-      let side = null;
-      if (this.incomingClawHit(pending, "right")) side = "right";
-      else if (this.incomingClawHit(pending, "left")) side = "left";
-      else if (this.now - Math.max(leftClaw, rightClaw) < 2 * stepTicks) side = rightClaw >= leftClaw ? "right" : "left";
-      // OBS: 2w8tgpdA 3475 and fR7ONEKA 2429 followed the visible claw
-      // when both were hit. Inferred in solo: a hidden claw cannot win over
-      // the other recent hit. Preserve the usual priority on the centre row.
-      if (side && !this.sees(side, seen)) {
-        const other = side === "right" ? "left" : "right";
-        if (this.now - recent(other + "Claw") < 2 * stepTicks || this.incomingClawHit(pending, other)) side = other;
-      }
+      // OBS: at 2833 a cast launched at 2832 was still flying. At 3409
+      // the melee hit launched at 3408 landed on the turn tick.
+      // OBS: 2w8tgpdA 3475 and fR7ONEKA 2429 followed the visible
+      // claw when both were hit. Filter hidden sides before ranking.
+      const priority = (side) => {
+        if (!this.sees(side, seen)) return -Infinity;
+        if (this.incomingClawHit(context.world.pendingHits, side)) return this.now;
+        return this.recentClawHit(side + "Claw");
+      };
+      const left = priority("left");
+      const right = priority("right");
       // OBS: 3185, 3329 and 3409 each turned left, then back to the middle eight ticks later
       // without another hit. Inferred: reconsider only a turn made while the player was visible.
-      this.followingClaw = side !== null && this.sees(side, seen);
-      const next = this.followingClaw ? side : "mid";
+      this.followingClaw = Number.isFinite(Math.max(left, right));
+      const next = !this.followingClaw ? "mid" : right >= left ? "right" : "left";
       if (next !== this.facing && this.sees(next, seen)) this.turn(next);
     }
     return none;
@@ -1014,9 +1006,12 @@ class GreatOlmEncounter {
       if (this.claws.leftClaw === "up" && this.looks.leftClaw === look) this.look("leftClaw", "active", this.leftSeqs().idle);
     });
   }
+  clawSequence() {
+    return this.phaseIndex === 2 ? finalClawRotation : clawRotation;
+  }
   clawSpecial(context, skipped = false) {
     if (this.claws.leftClaw !== "up" || context.tick < this.clenchedUntil) return;
-    const rotation = this.phaseIndex === 2 ? finalClawRotation : clawRotation;
+    const rotation = this.clawSequence();
     const special = rotation[this.clawIndex % rotation.length];
     this.clawIndex = (this.clawIndex + 1) % rotation.length;
     if (skipped) return;
@@ -1236,10 +1231,10 @@ class GreatOlmEncounter {
         practice: !this.setup.greatOlmAutos || !this.setup.greatOlmPowers || !this.setup.greatOlmSpecials ||
           (this.startPhase < 2 && Object.hasOwn(powersOf, this.setup.greatOlmElement)),
         cycle: {
-          enabled: this.setup.greatOlmAutos || this.setup.greatOlmPowers,
+          autos: this.setup.greatOlmAutos, powers: this.setup.greatOlmPowers,
           step: beat[this.stepIndex], catchUp: this.catchUp, last: this.lastBeat && { ...this.lastBeat },
           special: this.setup.greatOlmSpecials && this.claws.leftClaw === "up"
-            ? (this.phaseIndex === 2 ? finalClawRotation : clawRotation)[this.clawIndex] : null,
+            ? this.clawSequence()[this.clawIndex] : null,
         },
         phaseName: this.phaseAt(this.phaseIndex).name,
         phasePowers: [...this.phasePowers],
