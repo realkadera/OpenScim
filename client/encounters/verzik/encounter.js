@@ -1369,10 +1369,12 @@ export class VerzikEncounter {
     // under her again 31 ticks from the cast, before her next regular attack.
     this.special.solidUntil = this.now + p3.websThrowFrom + p3.websThrowTicks;
     // OBS: vaerric Wn6fybKKdTByz_shIQruCg tick 2157 and 5RUD1_2obS0KtnzjOkfsVA
-    // tick 2582. She pushes players to a side's midpoint. Inferred: nearest, west first on ties.
+    // tick 2582. She pushes players to a side's midpoint, the nearest. OBS (16 third-party Normal Mode team
+    // recordings, 2026-12, 7 players under her): east in both that were as near another side. inferred: west before
+    // south and north.
     const [cx, cy] = centreOf(npc.position, npc.size);
     const radius = Math.ceil(npc.size / 2);
-    const exits = [[cx - radius, cy], [cx + radius, cy], [cx, cy - radius], [cx, cy + radius]];
+    const exits = [[cx + radius, cy], [cx - radius, cy], [cx, cy - radius], [cx, cy + radius]];
     for (const player of this.players(context)) {
       if (!inFootprint(npc.position, npc.size, player.position)) continue;
       const nearest = exits.reduce((a, b) => chebyshev(player.position, b) < chebyshev(player.position, a) ? b : a);

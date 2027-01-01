@@ -353,6 +353,19 @@ for (const distance of [null, 9, 10]) {
   assert.equal(isArenaTileWalkable(32, 24), true);
 }
 
+// OBS: a player under her as near two sides goes east.
+{
+  const { fight, context, boss, players: [a, b] } = room("p3");
+  fight.arenaSet = true;
+  boss.position = [29, 21];
+  a.position = [34, 22]; // 2 tiles from the east side's middle and from the south side's
+  b.position = [32, 24]; // her very middle
+  fight.throwWebsSpecial(boss, context);
+  for (const player of [a, b]) fight.moveDisplacedPlayer(player, null, (position) => { player.position = [...position]; });
+  assert.deepEqual([a.position, b.position], [[36, 24], [36, 24]]);
+  fight.onNpcDefeated({ npcId: boss.id, tick: fight.now }, context, "encounter-owned");
+}
+
 // OBS: first Normal casts 2296 east, 2832 west, 2157 diagonal and 4016 one step.
 // Inferred side centres. A skipped +3 must still queue the +4 player.
 for (const [start, column] of [[[26, 22], 45], [[32, 21], 20], [[31, 23], null], [[28, 21], null], [[29, 24], null]]) {
