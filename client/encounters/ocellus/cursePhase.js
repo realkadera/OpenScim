@@ -202,7 +202,7 @@ export class CursePhase {
     const e = this.e;
     if (!player.alive) return;
     context.tickEvents.emit({ type: "game_message", kind: "game", segments: [{ text: "Ocellus manipulates your lifeforce!" }] });
-    const tile = this.standable(inRing ? this.mirrored(boss, player.position) : this.farSide(boss, player.position));
+    const tile = e.choose("fragment", () => this.standable(inRing ? this.mirrored(boss, player.position) : this.farSide(boss, player.position)));
     e.visual(context, { graphics: [e.onActor(curseSpots.siphon, player), e.onTile(inRing ? curseSpots.fragmentRing : curseSpots.fragment, tile, 30)] });
     e.later(siphonHitTicks, (ctx) => {
       const target = ctx.world.getPlayer();
@@ -294,7 +294,7 @@ export class CursePhase {
 
   // --- the Void Blast -----------------------------------------------------------------------
   chargeBlast(context, boss) {
-    const kind = blastStyles[Math.floor(this.e.random() * blastStyles.length)];
+    const kind = blastStyles[this.e.choose("blast", () => Math.floor(this.e.random() * blastStyles.length))];
     this.blast = { ...kind, hitAt: context.tick + blastHitTicks };
     this.e.visual(context, { animations: [["ocellus", "curseBlast"]], graphics: [this.e.onActor(kind.spot, boss)] });
   }

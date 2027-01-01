@@ -165,6 +165,10 @@ var ancientSceptreIdSet = new Set([27624, 28260, 28264, 28262, 28266]);
 function applyAncientSceptreBonus(effectMagnitude) {
   return (effectMagnitude * 11) / 10;
 }
+// How long an ice spell of `durationTicks` freezes for with what is worn.
+function getFreezeTicks(durationTicks, equipment) {
+  return isAncientSceptreEquipped(equipment) ? Math.floor(applyAncientSceptreBonus(durationTicks)) : durationTicks;
+}
 function isAncientSceptreEquipped(equipment) {
   const weapon = equipment.weapon;
   return weapon !== undefined && ancientSceptreIdSet.has(getCanonicalEquipmentId(weapon));
@@ -199,9 +203,7 @@ function rollSpellSecondaryEffects(spellId, random, player) {
       return [
         {
           effect: "freeze",
-          durationTicks: hasAncientSceptre
-            ? Math.floor(applyAncientSceptreBonus(secondaryEffect.durationTicks))
-            : secondaryEffect.durationTicks,
+          durationTicks: getFreezeTicks(secondaryEffect.durationTicks, equipment),
         },
       ];
     case "leech_hp":
@@ -1590,6 +1592,7 @@ function isPrimaryTargetKilledByHits(primaryTarget, targetHits, damageModifiers)
   );
 }
 export {
+  getFreezeTicks,
   rollSpellSecondaryEffects,
   resolveValueOrCallback,
   canPlayerTargetActor,
