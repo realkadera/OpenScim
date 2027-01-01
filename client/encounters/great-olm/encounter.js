@@ -28,8 +28,7 @@
 // the stats of the parts; CACHE the ids. Numbers no source gives are inferred.
 //
 // The player starts outside the barrier, and the Olm rises as he first comes in
-// (OBS). A death does not end the run (OBS): he stands up outside again, his
-// hitpoints and prayer full, and the Olm fights on (the engine's playerRespawn).
+// (OBS). Solo practice ends at death. A kill already resolving still stands.
 //
 // Left out: teams (pairing, the zone a team crowds, the extra phases), and
 // Challenge Mode.
@@ -99,13 +98,8 @@ const headHealBackTicks = 4;
 // five Outside kills: bjNXGuNOT 3605/3608, -25VcTB57 2833/2835, TD_ZTlJc 3814/3816, NnQw7JNV 4108/4111, wINC8y
 // 3502/3504). Inferred: 3 after the killing hit.
 const victoryTicks = 3;
-// OBS: a raid death is not the end: the player wakes on the floor above and walks back in (24 deaths in the Olm's
-// room, the fight going on each time). He lies dead 8 ticks (836 from the third), wakes above, and is back down the
-// rope, where the run starts, 12 ticks after the death (24 of 24); the first step he takes is the tick after.
 const knockbackSeq = 1114; // CACHE: player knockback
 const knockbackCycles = 30; // Inferred: slide over one game tick, ready to move on the next.
-const respawnTile = [...playerStart];
-const respawnHeldTicks = 12;
 // WIKI: Great Olm and Chambers of Xeric/Strategies. Solo max hit increases
 // with the glowing head and again in the final stand, after both claws fall.
 const standardMaxHits = [27, 27, 28];
@@ -277,7 +271,6 @@ class GreatOlmEncounter {
     this.respawned = false;
     this.forcedMoveAt = -2;
     this.discardInputAt = -1;
-    this.heldUntil = -1; // after a death: the ticks he is gone, up the rope and back down
     this.passedOn = null; // the barrier's tile he was let through on, while the interface still hands it in
     this.lastScan = -Infinity;
     this.clawHurtAt = { leftClaw: -Infinity, rightClaw: -Infinity };
@@ -373,8 +366,7 @@ class GreatOlmEncounter {
     this.pending = [];
     return damages.length > 1 ? this.hitsForLife(damages, this.deaths) : damages;
   }
-  // The engine applies these in order and respawns immediately on a lethal
-  // hit. A second hazard on the old tile belongs to the life that just ended.
+  // Stop processing simultaneous hazards after the first lethal hit.
   *hitsForLife(damages, life) {
     for (const hit of damages) {
       if (this.deaths !== life) return;
@@ -1072,26 +1064,22 @@ class GreatOlmEncounter {
       playerDamageOnNpc: (damage, { target, attack }) => this.playerDamage(damage, target, attack),
       playerAlwaysAccurate: (context, attack) => this.floor.fires.includes(attack.target?.id),
       // A shove consumes this step. Only a portal drops the next input.
-      // After a death he is held where he comes back down until he would be there (respawn).
       playerMovementLocked: (rules) => rules.tick < this.floor.boundUntil || rules.tick === this.forcedMoveAt,
       clearWalkTarget: (rules) => rules.tick === this.forcedMoveAt && this.discardInputAt === -1,
-      playerInputLocked: (rules) => rules.tick === this.discardInputAt || rules.tick <= this.heldUntil,
-      playerRespawn: (rules) => this.respawn(rules.tick),
+      playerInputLocked: (rules) => rules.tick === this.discardInputAt,
+      playerRespawn: () => this.onPlayerDeath(),
       onTickStart: () => this.takeRuleOutcome(),
     };
   }
-  // The engine's rule playerRespawn: a death sends him back outside the barrier, the Olm fighting on. What was on him
-  // (Deep Burn, the acid drip, a bind) goes with the death, and what was coming at him (a sphere, a portal, the falling
-  // crystals of a cry) is for a life that has ended: each of those checks `deaths` as it lands. The engine drops his
-  // queued hits.
-  // A hit thrown before the head died may still kill him as it collapses: he comes back down all the same, and the
-  // kill stands.
-  respawn(tick) {
+  // Ordinary deaths use the engine's death screen and restart. Only
+  // a lethal hit during the collapse needs the raid respawn so the
+  // victory sequence can finish after the head has already died.
+  onPlayerDeath() {
     this.deaths++;
+    if (this.phase !== "dead") return;
     this.respawned = true;
-    this.heldUntil = tick + respawnHeldTicks;
-    // Out of the room from the tick he dies: a blow of the hazards lands before the head acts in the same tick, and it
-    // must find no one to attack.
+    this.forcedMoveAt = -2;
+    this.discardInputAt = -1;
     this.inRoom = false;
     this.followingClaw = false;
     this.passedOn = null;
@@ -1101,7 +1089,7 @@ class GreatOlmEncounter {
     this.floor.portal = null;
     this.pendingDrain = 0;
     this.pendingPrayerDrain = 0;
-    return { position: [...respawnTile] };
+    return { position: [...playerStart] };
   }
   // The barrier: a click on it ("Pass") walks him up to it, and from the tile in front he steps through it to the
   // tile beyond, two tiles in one tick (OBS: the click on [31, 33] at 2098, at [32, 32] at 2102 and [32, 34] at
