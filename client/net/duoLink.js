@@ -128,6 +128,8 @@ export function createUiEngine(engine, localId, run, takeEvents, names = () => (
           }
           // One tick of the run, the one that came (Grid.js ticks when duoTickDue says one waits).
           run.playOne();
+          // His walk was dropped (the encounter moved him): the same tile clicked again is a new walk.
+          if (own(() => engine.isWalkTargetDropped())) lastWalk = lastClick = null;
           const events = takeEvents();
           shown = localId === "player" ? events : asLocal(events, localId);
         };

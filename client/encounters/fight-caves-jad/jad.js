@@ -34,7 +34,15 @@ export const healerHpThreshold = 150; // OBS (Roe, jad.md 6.1): a hit landing wh
 export const healerCount = 4; // OBS (Roe, jad.md 6.1); WIKI
 const healEvery = 4; // OBS (Roe, jad.md 6.3): heal animation every 4 ticks (576 of 578 gaps)
 const healAmount = 5; // WIKI (Yt-HurKot, Mod Ash): +5 per healer; OBS (Roe, jad.md 6.3): the healers' heal splats are 5
-const healerGiveUpTicks = 4; // OBS (Roe, jad.md 6.3): 4 ticks out of the player's reach, back to Jad
+// OBS (Roe, jad.md 6.3): 4 ticks out of the player's reach, back to Jad. Only once the player has got away from it
+// (WIKI, Yt-HurKot: "too far from the Yt-HurKot"): in an Outside recording of the wave (12/2026) one that had fought
+// the player stood behind another, a tile out of reach, for 124 ticks and never turned back, nor did one 4 tiles
+// behind. More than 4 tiles is inferred: what a running player is ahead after those 4 ticks.
+const healerGiveUpTicks = 4;
+const healerGiveUpDistance = 4;
+// WIKI (TzHaar Fight Cave): they heal themselves or one beside them "that are below half hp". OBS (that recording):
+// four of them hurt, at 44 to 59 of 60 and side by side, healed none of it in 100 ticks and more.
+const healerHealsBelow = 0.5;
 const healerMaxHit = 14; // WIKI (Yt-HurKot): crush, up to 14 in the Fight Caves
 const healSpotHeight = 256; // OBS (Roe, data.ts): 1468 of 1516 heal graphics 256 high
 const recentAttackTicks = 4; // inferred: his block animation does not cut an attack animation short
@@ -233,8 +241,8 @@ function release(actor, pending, context) {
 // --- Yt-HurKot -------------------------------------------------------------------------------------------------------
 // OBS (Roe, jad.md 6.3): each walks a tile a tick straight at Jad and heals him from a tile touching him, every 4
 // ticks. Hit by the player, it fights back (the engine's standard retaliation: its first swing 2 ticks after the
-// hit) and never heals Jad while it does; its heal goes on to the most hurt Yt-HurKot touching it, itself included.
-// Out of the player's reach 4 ticks after it reached him, it walks back to Jad.
+// hit) and never heals Jad while it does; its heal goes on to the most hurt Yt-HurKot touching it, itself included,
+// once that one is below half its hitpoints. Left behind by the player after it reached them, it walks back to Jad.
 // config: { jadOf(healer, world) }
 const isFighting = (actor) => actor.combat.targetId !== null;
 function stopFighting(actor) {
@@ -252,7 +260,7 @@ export const healerDefinition = defineNpc({
   move: ({ actor, context, config }) => {
     if (!canNpcActAtTick(actor, context.tick)) return [];
     const player = context.world.getPlayer();
-    if (isFighting(actor) && (!player?.alive || actor.state.outOfReachTicks >= healerGiveUpTicks)) stopFighting(actor);
+    if (isFighting(actor) && (!player?.alive || (actor.state.outOfReachTicks >= healerGiveUpTicks && edgeDistance(actor, player) > healerGiveUpDistance))) stopFighting(actor);
     if (isFighting(actor)) return getNpcPursuitMoves(actor, context);
     const jad = config.jadOf(actor, context.world);
     if (!jad || !isNpcAlive(jad) || edgeDistance(actor, jad) === 1) return [];
@@ -313,11 +321,11 @@ export const healerDefinition = defineNpc({
     } else if (actor.state.reachedTarget) {
       actor.state.outOfReachTicks += 1;
     }
-    // Its heal cycle goes on while it fights, on the most hurt Yt-HurKot touching it (itself included), with a splat.
+    // Its heal cycle goes on while it fights, on the most hurt Yt-HurKot below half touching it (itself included), with a splat.
     if (context.tick >= actor.state.nextHealTick) {
       const hurt = context.world
         .getNpcs()
-        .filter((npc) => healerDefinition.getState(npc) && canNpcBeHealed(npc) && npc.vitals.hp < npc.vitals.maxHp && edgeDistance(actor, npc) <= 1)
+        .filter((npc) => healerDefinition.getState(npc) && canNpcBeHealed(npc) && npc.vitals.hp < npc.vitals.maxHp * healerHealsBelow && edgeDistance(actor, npc) <= 1)
         .sort((a, b) => b.vitals.maxHp - b.vitals.hp - (a.vitals.maxHp - a.vitals.hp))[0];
       if (hurt) {
         actor.state.nextHealTick = context.tick + healEvery;

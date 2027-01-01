@@ -32,9 +32,13 @@ try {
     assert.ok(body.includes(marker));
     await route.fulfill({response, body: body.replace(marker, marker + "window.engine=this;")});
   });
-  await page.goto(process.env.TEST_ORIGIN + "/zebak/");
-  await page.waitForFunction(() => window.engine?.objTypeLoader && engine.worldState.actors.has("zebak"));
-  await page.locator(".loading-screen").waitFor({state: "hidden"});
+  // On a cold server, fetching the modules, decoding the cache and preparing
+  // the WebGL scene can each outlast Playwright's default navigation timeout.
+  const startup = {timeout: 180_000, polling: 250};
+  await page.goto(process.env.TEST_ORIGIN + "/zebak/", {waitUntil: "commit", timeout: startup.timeout});
+  await page.waitForFunction(() => !!window.engine, null, startup);
+  await page.waitForFunction(() => engine.objTypeLoader && engine.worldState.actors.has("zebak"), null, startup);
+  await page.locator(".loading-screen").waitFor({state: "hidden", timeout: startup.timeout});
   // The first click resumes the audio context; it is also a walk, so let its tick pass.
   await page.mouse.click(640, 425);
   const clickTick = await page.evaluate(() => engine.currentTick);

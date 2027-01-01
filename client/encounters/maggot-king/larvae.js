@@ -55,11 +55,10 @@ export class Larvae {
   flying(larva, tick) {
     return tick < larva.state.landsAt;
   }
-  // One larva, on the side whose turn it is.
+  // One larva, on the side whose turn it is. OBS (49 recordings, 218 of 218): every larva before it takes a turn, a
+  // fill's too, so that a fill of one or three passes it to the other side.
   launchOne(context) {
-    const side = this.nextSide;
-    this.nextSide = side === "west" ? "east" : "west";
-    this.launch(context, side === "west" ? 27 : 37, side);
+    this.launch(context, this.nextSide === "west" ? 27 : 37, this.nextSide);
   }
   // The fill: up to four in the room, two a side, each larva already there
   // counted on the side it came from (OBS: four into an empty room, five
@@ -77,6 +76,7 @@ export class Larvae {
   }
   launch(context, x, side, row = floor.minY + Math.floor(this.encounter.random() * (floor.maxY - floor.minY + 1))) {
     const id = "maggot-larva-" + this.count++;
+    this.nextSide = this.nextSide === "west" ? "east" : "west";
     const hp = getMonsterHitpoints(npcTypeIds.larva); // TABLE: 30
     context.spawnNpc(this.actor(id, [x, spawnY], hp, context.tick, { side, landsAt: context.tick + flightTicks, row, direction: 0, tally: 0, leechedAt: null }));
     emitInfernoVisual(context.tickEvents, { animations: [{ actorId: id, clipId: "flight", delayCycles: 0 }], projectiles: [], graphics: [] });

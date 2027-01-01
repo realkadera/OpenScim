@@ -54,6 +54,7 @@ import { getPlayerDefenceRoll, getPlayerFormulaStats, getPrayerMultipliers } fro
 import { rollNpcAttack, isNpcInAttackRange } from "../shared/npcAttack.js";
 import { canFootprintStepInArena, getNpcPursuitMoves } from "../shared/npcMovement.js";
 import { buildActorVisualTarget, faceActorToward } from "../shared/npcHelpers.js";
+import { getWeaponFormulaStyle, getRangedDefenceType } from "../../engine/weapons.js";
 import { createOccupancyStepCheck } from "../../engine/occupancy.js";
 import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import { getCanonicalEquipmentId } from "../../data/equipment.js";
@@ -313,6 +314,7 @@ const eggsFace = { position: fromWorld([3634, 9815]), size: 1 };
 const bossHitpoints = 1020; // TABLE, WIKI
 const eggHitpoints = 65; // CACHE
 const araxyteHitpoints = 58; // TABLE
+const noxiousHalberd = 29796; // CACHE
 
 // Projectiles, OBS (tsps): [start, end] cycles from the attack; heights,
 // slope and how far from the source they start. The magic (k1 218), the drip
@@ -1224,8 +1226,19 @@ class AraxxorEncounter {
       recoils(Math.floor(Math.min(damage, target.vitals.hp) / mirrorMeleeRecoil));
     return damage;
   }
+  // WIKI (Noxious halberd; Araxxor/Strategies): a hit of the noxious halberd, of a crush weapon or of a heavy ranged one
+  // on a hatched araxyte is always for the most it can do; the eggs roll as any target. OBS (94 recorded fights, crush
+  // weapons): every one of about 60 hits on one did 34 or more, the most, or all it had left. "If crush or ranged is
+  // their highest accuracy style" is read as attacking in that style.
+  alwaysMaxHits(player, { style, target }) {
+    if (!this.araxytes.has(target?.id)) return false;
+    const weapon = player.equipment.weapon;
+    if (style === "range") return getRangedDefenceType(weapon) === "heavy";
+    return style === "melee" && (getCanonicalEquipmentId(weapon) === noxiousHalberd || getWeaponFormulaStyle(weapon, player.selectedAttackStyleIndex) === "melee_crush");
+  }
   getEngineRules() {
     return {
+      playerMinimumHit: (maximum, { player }, attack) => (this.alwaysMaxHits(player, attack) ? maximum : 0),
       playerDamageOnNpc: (damage, { attacker, target, attack }) => this.playerHit(damage, attack, target, attacker, this.context.world),
       // His ranged drains Defence and his magic Prayer, 9% of what is left,
       // rounded down, when the hit does damage (WIKI, OBS (tsps)).

@@ -10,6 +10,8 @@ var solMapSquare = {
   x: 28,
   y: 48,
 };
+// OBS (six public recordings of the Fortis Colosseum): 6, 8, 8, 7, 6 and 6 ticks from "LET'S END THIS!" to the
+// first of the strikes that follow him.
 var enrageSandDelayTickRange = [6, 8];
 var solBeamPreparedEventType = "sol_beam_prepared";
 var beamCooldownTickRange = [22, 29];

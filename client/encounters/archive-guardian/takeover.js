@@ -225,11 +225,13 @@ export function readArchiveGuardianTakeover(observation, { toLocal, recording },
     if (scale !== null) return Math.max(0, rules.shieldHitpoints - Math.round(scale * lost(upAt(t) - 1, t, rules.ids.flying)));
     return fromBar(fight.ticks.get(t)?.bar, rules.shieldHitpoints);
   };
-  // Enraged: it rose before its time on the ground was out or under a third of its hitpoints, or a Hyper Beam has
+  // Its time on the ground at that landing, its first or a later one.
+  const groundedFor = (land) => rules.groundedTicks[Math.min(fight.lands.indexOf(land), rules.groundedTicks.length - 1)];
+  // Enraged: it rose before its time on the ground was out or under its enrage, or a Hyper Beam has
   // been seen.
   const enragedRise = rises.find((rise) => {
     const land = lands.filter((each) => each < rise).at(-1);
-    return land !== undefined && (rise < land + rules.groundedTicks || healthAt(rise - 1) < rules.groundedHitpoints * rules.enrageBelow);
+    return land !== undefined && (rise < land + groundedFor(land) || healthAt(rise - 1) < rules.groundedHitpoints * rules.enrageBelow);
   }) ?? null;
   const beams = fight.turns.filter(({ t, turn }) => upTo(t) && turn === "beam");
   const enraged = enragedRise !== null || beams.length > 0;
@@ -286,9 +288,15 @@ export function readArchiveGuardianTakeover(observation, { toLocal, recording },
   let landedAt = null, riseAt = null, nextVineAt = null;
   if (phase === "grounded" && !enraged && lastLand !== null) {
     landedAt = lastLand;
-    riseAt = lastLand + rules.groundedTicks;
+    riseAt = lastLand + groundedFor(lastLand);
     const first = lastLand + rules.vineFirstTicks;
     nextVineAt = first + rules.vineEveryTicks * Math.max(0, Math.ceil((at + 1 - first) / rules.vineEveryTicks));
+    // Under its enrage at a tick of theirs that grew none: rising.
+    for (let vineAt = first + rules.vinesAtLeast * rules.vineEveryTicks; vineAt <= at && vineAt < riseAt; vineAt += rules.vineEveryTicks) {
+      if (healthAt(vineAt) >= rules.groundedHitpoints * rules.enrageBelow || [...fight.vines.values()].some(({ born }) => born === vineAt)) continue;
+      riseAt = Math.min(riseAt, vineAt + rules.enragedRiseTicks);
+      nextVineAt = riseAt;
+    }
   }
   const vines = [...fight.vines.values()]
     .filter(({ born, gone }) => born <= at && (gone === null || gone > at))
@@ -335,6 +343,7 @@ export function readArchiveGuardianTakeover(observation, { toLocal, recording },
       mushroomsDrawn: phase === "flying" && !enraged && sinceUp.length > 0,
       sownSinceUp: Boolean(lastMushrooms),
       risen: rises.length > 0,
+      groundings: lands.length,
       underLastTick: underIt,
       lastPlayerTile: me,
       landedAt: rel(landedAt),

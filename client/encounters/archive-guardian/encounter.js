@@ -18,9 +18,10 @@
 //   up to 30 to a player beside it. Grounded, its
 //   hitpoints take the damage, it does not attack, and vines grow beside the
 //   player, one every 3 ticks, each swiping its 3 x 3 three times. 35 ticks
-//   later it flies again with its shield whole, its Defence lower and its Magic
+//   later (41 from the second time on) it flies again with its shield whole, its Defence lower and its Magic
 //   higher by the damage it took.
-// - Below a third of its hitpoints it is enraged: it rises at once, then sows
+// - Below 34% of its hitpoints it is enraged: the vines' next tick grows none,
+//   it rises 3 ticks after that, then sows
 //   mushrooms and fires its Hyper Beam in turn until it dies (96, a third less
 //   through Protect from Magic, a third less again when its line, through the
 //   player, crosses a wall of the room's east or west side; it goes on through the
@@ -79,7 +80,9 @@ export const bossActorId = "archive-guardian";
 
 const shieldHitpoints = 550; // WIKI: Flying, team size 1; OBS (REC, 12 flights of duos): 550
 const groundedHitpoints = 1100; // WIKI: Grounded, team size 1; OBS (REC, a duo's kill, its hits summed): 1,100
-const enrageBelow = 0.33; // WIKI: "Enrage begins when true HP reaches 33%"
+// WIKI: "Enrage begins when true HP reaches 33%". OBS (34 raids of 12/2026, their hits summed against the bar): at 33.9%
+// already, not at 34.1%: the whole per cent reads 33.
+const enrageBelow = 0.34;
 const wakeTicks = 5; // OBS (REC, 10 of 10)
 const wakeTick = 1; // inferred: it is touched as the fight-start countdown ends
 const firstAttackTicks = 4; // OBS (REC, 10 of 10): its first attack 4 ticks after it flies
@@ -107,10 +110,17 @@ const chaseAttackDelay = 2; // OBS (REC, 2 chases): its next attack 2 and 3 tick
 // next (20 of 20): no fall.
 const fallTicks = 3;
 const landMax = 30; // WIKI: "players adjacent when it falls take up to 30"
-const groundedTicks = 35; // OBS (REC, 10 of 10 first groundings) (WIKI: 34)
+// How long it is down, the first time and after it. OBS (REC, 10 of 10 first groundings; 34 raids of 12/2026, 34 of 34):
+// 35 (WIKI: 34); OBS (those raids, 6 of 6 seconds it was not enraged in): 41, two vines more. inferred: a third as long.
+const groundedTicks = [35, 41];
 const vineFirstTicks = 5; // OBS (REC, 2 of 2): the first vines 5 ticks after it lands (WIKI: 6)
 const vineEveryTicks = 3; // WIKI, OBS (REC)
 const vineLastBeforeRise = 6; // OBS (REC): the last vines 6 ticks before it rises
+// OBS (34 raids of 12/2026, 32 of 32): brought under its enrage on the ground, it stays till the vines' next tick, which
+// grows none, and rises 3 ticks after that, 6 after the last vine as ever (WIKI: "at once").
+const enragedRiseTicks = 3;
+// OBS (those raids, 2 of 2 it came down under its enrage in): its first two grow all the same.
+const vinesAtLeast = 2;
 const vineSwipes = [3, 6, 9]; // OBS (REC, 16 vines): it swipes 3, 6 and 9 ticks after it grows
 const vineDespawnTicks = 12; // OBS (REC, 16 of 16): it sinks 12 ticks after it grows
 const vineGoneTicks = 13; // OBS (REC, 16 of 16): gone a tick after that
@@ -238,6 +248,7 @@ class ArchiveGuardianEncounter {
     this.attacksSinceMushrooms = 0;
     this.mushroomsAfter = null; // drawn on its first turn
     this.risen = false;
+    this.groundings = 0;
     this.enragedNext = "mushrooms";
     this.landedAt = null;
     this.riseAt = null;
@@ -254,7 +265,7 @@ class ArchiveGuardianEncounter {
     if (!takeover.begun) return;
     Object.assign(this, {
       phase: takeover.phase, enraged: takeover.enraged, enragedNext: takeover.enragedNext, shield: takeover.shield, health: takeover.health,
-      nextAt: takeover.nextAt ?? Infinity, attacksSinceMushrooms: takeover.attacksSinceMushrooms, risen: takeover.risen,
+      nextAt: takeover.nextAt ?? Infinity, attacksSinceMushrooms: takeover.attacksSinceMushrooms, risen: takeover.risen, groundings: takeover.groundings,
       underLastTick: takeover.underLastTick, lastPlayerTile: takeover.lastPlayerTile && [...takeover.lastPlayerTile],
       landedAt: takeover.landedAt, riseAt: takeover.riseAt, nextVineAt: takeover.nextVineAt,
     });
@@ -390,7 +401,7 @@ class ArchiveGuardianEncounter {
     const boss = this.boss(context.world);
     if (boss?.alive && this.phase !== "dead") {
       if (this.phase === "dormant" && context.tick >= wakeTick) this.wake(boss, context);
-      this.checkEnrage(boss, context);
+      this.checkEnrage();
       if (this.phase === "grounded") this.tickGrounded(boss, context);
       this.tickMushrooms(context);
       this.tickVines(context);
@@ -685,7 +696,8 @@ class ArchiveGuardianEncounter {
     boss.vitals = { hp: this.health, maxHp: groundedHitpoints };
     if (this.enraged) return; // OBS (REC): enraged, it changes form without falling, and stays down
     this.landedAt = this.now;
-    this.riseAt = this.now + groundedTicks;
+    this.riseAt = this.now + groundedTicks[Math.min(this.groundings, groundedTicks.length - 1)];
+    this.groundings++;
     this.nextVineAt = this.now + vineFirstTicks;
     this.nextAt = Infinity;
     if (!context) return;
@@ -697,14 +709,22 @@ class ArchiveGuardianEncounter {
     this.health = boss.vitals.hp;
     if (this.enraged) return;
     if (context.tick >= this.riseAt) return this.rise(boss, context);
-    if (context.tick >= this.nextVineAt && context.tick <= this.riseAt - vineLastBeforeRise) {
-      this.nextVineAt = context.tick + vineEveryTicks;
-      this.growVine(boss, context);
+    if (context.tick < this.nextVineAt || context.tick > this.riseAt - vineLastBeforeRise) return;
+    if (this.underEnrage() && context.tick >= this.landedAt + vineFirstTicks + vinesAtLeast * vineEveryTicks) {
+      this.riseAt = context.tick + enragedRiseTicks;
+      this.nextVineAt = this.riseAt;
+      return;
     }
+    this.nextVineAt = context.tick + vineEveryTicks;
+    this.growVine(boss, context);
+  }
+  underEnrage() {
+    return this.health < groundedHitpoints * enrageBelow;
   }
   rise(boss, context) {
     this.phase = "flying";
     this.health = boss.vitals.hp;
+    if (this.underEnrage()) this.enrage();
     this.shield = shieldHitpoints;
     this.riseAt = null;
     this.landedAt = null;
@@ -723,14 +743,13 @@ class ArchiveGuardianEncounter {
     this.mushroomsAfter = null; // OBS (REC): the count starts again
     this.visual(context, { animations: [[bossActorId, "rise"]], graphics: [onActor(spotAnims.rise, boss)] });
   }
-  checkEnrage(boss, context) {
-    if (this.enraged) return;
-    const health = this.phase === "grounded" ? boss.vitals.hp : this.health;
-    if (health >= groundedHitpoints * enrageBelow) return;
+  // On the ground it enrages as it rises (tickGrounded).
+  checkEnrage() {
+    if (!this.enraged && this.phase !== "grounded" && this.underEnrage()) this.enrage();
+  }
+  enrage() {
     this.enraged = true;
     this.enragedNext = "mushrooms";
-    // WIKI: reached while grounded, it leaves the ground at once.
-    if (this.phase === "grounded") this.rise(boss, context);
   }
   holdDefenceFloor(boss) {
     const levels = boss.formulaStats?.levels;
@@ -987,8 +1006,8 @@ export const archiveGuardianTakeoverRules = {
   bossSize,
   batteries: batteries.map(({ id, position }) => ({ id, position })),
   shieldHitpoints, groundedHitpoints, batteryHitpoints, enrageBelow,
-  wakeTicks, firstAttackTicks, attackSpeed, afterRiseTicks, chaseAttackDelay, fallTicks, groundedTicks,
-  vineFirstTicks, vineEveryTicks, rockImpactTicks, slamImpactTicks, beamImpactTicks, mushroomRipeTicks,
+  wakeTicks, firstAttackTicks, attackSpeed, afterRiseTicks, chaseAttackDelay, fallTicks, groundedTicks, enragedRiseTicks,
+  vineFirstTicks, vineEveryTicks, vinesAtLeast, rockImpactTicks, slamImpactTicks, beamImpactTicks, mushroomRipeTicks,
   enragedMushroomToBeam, enragedBeamToMushroom, batteryBlastTicks,
   baseDefence, defenceFloor, baseMagic, defenceLostPerHit, magicGainedPerHit,
 };

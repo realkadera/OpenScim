@@ -76,9 +76,11 @@ const definition = {
 };
 // The whole fight's contracts: those whose first two phases are recorded (YamaFullEncounter, `this.early`).
 const fullContracts = [forfeitBreathContract];
+// Each has the setups of its contract's phase 3 (`presetsKey`): Forfeit Breath's carries the stamina and extreme energy
+// potions the fight is lost without (WIKI, Yama/Strategies, its Forfeit Breath inventory).
 const fullVariants = [
   { ...yamaContractVariants[0], encounterKind: yamaFullKind, subtitle: "The whole Yama encounter.", presetsKey: yamaFullKind },
-  ...fullContracts.map((contract) => ({ ...yamaContractVariants.find((variant) => variant.id === contract.contractId), encounterKind: yamaFullKindOf(contract), presetsKey: yamaFullKind })),
+  ...fullContracts.map((contract) => ({ ...yamaContractVariants.find((variant) => variant.id === contract.contractId), encounterKind: yamaFullKindOf(contract), presetsKey: contract.kind })),
 ];
 const fullDefinition = {
   kind: yamaFullKind,

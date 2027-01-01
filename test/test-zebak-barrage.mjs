@@ -33,8 +33,8 @@ for (const path of [0, 2, 3, 4, 6]) {
   assert.deepEqual(launches,[10,...Array.from({length:36},(_,i)=>10+firstRecovery+i*period)]);
   assert.deepEqual(clouds,[launches[7]+3,launches[31]+3]);
   assert.deepEqual(barrages,[launches[15]+3,launches[23]+3]);
-  // The spit lands 8 ticks on at path levels 0-3 (OBS, 20261125-160410-Tombs-of-Amascut.jsonl.gz) and 5 above.
-  const lead = path < 2 ? 1 : path < 4 ? 2 : 0;
+  // The spit lands 8 ticks on at path levels 0-3 (OBS, 20261125-160410-Tombs-of-Amascut.jsonl.gz) and 6 above.
+  const lead = path === 2 || path === 3 ? 2 : 1;
   assert.ok(barrages.every(tick=>impacts.includes(tick+lead)));
   assert.equal(encounter.pendingBarrages.size,0);
 }

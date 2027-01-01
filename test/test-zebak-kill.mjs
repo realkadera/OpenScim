@@ -78,7 +78,7 @@ try {
         engine.advanceTick(engine.player().position);
         if (phases.of(kind === "waves" ? "wave" : "rock").length) break;
       }
-      return [phases.active?.kind, phases.queue.length, phases.actors.size];
+      return [phases.active?.kind, phases.queue.length, phases.actors.size, phases.of("rock").length];
     }, kind);
     assert.equal(before[0], kind);
     assert.equal(before[1], 1);
@@ -214,18 +214,23 @@ try {
     const after = await page.evaluate(() => {
       const phases = engine.encounter.phases;
       return {
-        active: phases.active, queue: phases.queue,
-        hazards: [...new Set([...phases.actors.values()].map(object => object.kind))],
+        active: phases.active?.kind ?? null, queue: phases.queue,
+        fronts: phases.waveFronts.length, boulders: phases.of("rock").length,
         // A Wave (11738) or a Bloody Wave (11739) counts as a wave.
         models: [...new Set([...scene.npcInstanceManager.instanceRegistry.values()]
           .map(model => model.npcTypeId === 11739 ? 11738 : model.npcTypeId))].sort(),
       };
     });
-    // Enraged he starts no more specials and the jugs and boulders are cleared; the crests already in the
-    // water run on to the far shore.
-    assert.deepEqual(after, kind === "waves"
-      ? {active:null, queue:[], hazards:["wave"], models:[11731,11732,11738]}
-      : {active:null, queue:[], hazards:[], models:[11731,11732]});
+    // Enraged he starts no more specials, and the one he is in runs its course.
+    assert.equal(after.active, kind);
+    assert.deepEqual(after.queue, []);
+    assert.ok(after.models.includes(11731) && after.models.includes(11732) && !after.models.includes(11730));
+    if (kind === "waves") assert.ok(after.fronts > 0 && after.models.includes(11738));
+    else {
+      // The first roar can start with two or three boulders. Enrage preserves that layout.
+      assert.ok(before[3] === 2 || before[3] === 3);
+      assert.equal(after.boulders, before[3]);
+    }
     await page.evaluate(() => engine.setBossHp(0));
     await page.waitForFunction(() => !engine.worldState.actors.has("zebak-tail"));
     assert.equal(await page.evaluate(() => engine.encounter.phases.acid.size), 0);

@@ -160,7 +160,7 @@ export class BladePhase {
         landing = tile;
       }
     }
-    if (landing) context.teleportPlayer(landing);
+    if (landing) context.teleportPlayer(landing, undefined, undefined, { keepWalk: true });
   }
   // OBS (REC): his second form, 16675, 7 ticks after he breaks.
   start(context) {
@@ -331,7 +331,7 @@ export class BladePhase {
     this.orangePortal = null;
     // The click that took him onto the portal's tile is spent: he does not walk back to it (moveDisplacedPlayer).
     this.spentClick = portal.tile.join();
-    context.teleportPlayer(landing);
+    context.teleportPlayer(landing, undefined, undefined, { keepWalk: true }); // the walk kept: spentClick sees to the clicked tile
     this.e.visual(context, { graphics: [this.e.onTile(spotAnims.orangePortalClose, portal.tile)] });
   }
   // The engine's step for the player (encounter.moveDisplacedPlayer): false while the destination he holds is still

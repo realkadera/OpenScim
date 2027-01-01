@@ -18,9 +18,9 @@ export const maggotKingSandboxEntries = [
     // encounter.js: an attack every 5 ticks after his first screech (OBS, WIKI).
     id: "maggot_king", name: "Maggot King", group: "Bosses", npcTypeId: npcTypeIds.king, size: 5, attackSpeed: 5, // CACHE
     // TABLE: his sets of stats (encounter.js, versions): "Far" while he keeps
-    // away, "Nearby" once he comes in, below 1000 of his 1500 (OBS), "Roaring" as he screeches.
+    // away, "Nearby" once he comes in, below 990 of his 1500 (OBS), "Roaring" as he screeches.
     statsVersion: "Far",
-    closesIn: { belowFraction: 1000 / 1500, statsVersion: "Nearby" },
+    closesIn: { belowFraction: 989 / 1500, statsVersion: "Nearby" },
     attacks: [
       { style: "range", range: 15, clip: "range", maxHit: 46, flight: spit(spotAnims.rangedSpit) }, // WIKI; range inferred
       { style: "magic", range: 15, clip: "magic", maxHit: 46, flight: spit(spotAnims.magicSpit) },

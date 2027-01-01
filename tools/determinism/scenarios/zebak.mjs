@@ -22,14 +22,15 @@
 // roar's special he first spits 11 ticks on. The waves' boulders fall 8 ticks
 // after they start, the three crests appear 15, 22 and 29 ticks after and move
 // one row a tick; he spits 16 and 23 ticks after the start and then not before
-// the 33rd. Specials are queued when his hitpoints cross 85%, 70%, 55% and 40%;
-// under 25% he is enraged. Acid hits 6-9 a tick as poison, a wave 6-10, both
-// times the raid level's scale, and each takes a fifth of its damage in prayer
-// points. A blood cloud appears on a 3x3 by either shore, walks onto the
-// player's tile, hits him the tick after and rests two ticks; it loses 2
-// hitpoints every tick. Which special comes first, the layouts and the gaps
-// follow from the seed, so the tick numbers and tiles in the scripts below are
-// those of each scenario's seed.
+// the 33rd. Between two specials he spits twice (three times from path 4).
+// Specials are queued when his hitpoints reach 85%, 70%, 55% and 40%, and at
+// 25% he is enraged, both in whole per cents rounded down. Acid hits 6-9 a tick
+// as poison, a wave 6-10, both times the raid level's scale, and each takes a
+// fifth of its damage in prayer points. A blood cloud appears on a 3x3 by
+// either shore, walks onto the player's tile, hits him the tick after and rests
+// two ticks; it loses 2 hitpoints every tick. Which special comes first, the
+// layouts and the gaps follow from the seed, so the tick numbers and tiles in
+// the scripts below are those of each scenario's seed.
 //
 // The scripts read the encounter snapshot and fields of the actors that have
 // real names (position, facing, npcTypeId, archetypeId, vitals, attackTarget,
@@ -143,17 +144,17 @@ function dodge(api) {
 /** What a script remembers of its run, by the api it is handed. */
 const memories = new WeakMap();
 /** Ticks from the start of a Great Roar's special to the roar itself, by Zebak's attack period (a second roar: 5 fewer). */
-const ROAR_WINDUP = { 7: 34, 6: 31, 5: 29 };
+const ROAR_WINDUP = { 7: 34, 6: 32, 5: 30 };
 
 /** Great Roar: true from two ticks before the roar until its last pulse (which lands on the roar's 8th tick).
  *  Until then the player need not stand behind a rock, where the acid often is. */
 function roarIsNear(tick, api) {
-  const memory = memories.get(api) ?? memories.set(api, { roars: 0, roaring: false, start: 0 }).get(api);
+  const memory = memories.get(api) ?? memories.set(api, { roars: 0, roaring: false, start: 0, period: 7 }).get(api);
   const roaring = state(api).special === "roar";
-  if (roaring && !memory.roaring) (memory.roars++, (memory.start = tick - 1)); // the script sees it the tick after it starts
+  if (roaring && !memory.roaring) (memory.roars++, (memory.start = tick - 1), (memory.period = boss(api).combat.attackSpeed)); // the script sees it the tick after it starts
   memory.roaring = roaring;
   if (!roaring) return false;
-  const roar = memory.start + ROAR_WINDUP[boss(api).combat.attackSpeed] - (memory.roars > 1 ? 5 : 0);
+  const roar = memory.start + ROAR_WINDUP[memory.period] - (memory.roars > 1 ? 5 : 0);
   return tick >= roar - 2 && tick <= roar + 8;
 }
 
@@ -173,7 +174,7 @@ function carefulRangedFight(tick, api) {
 export const scenarios = [
   {
     // The default fight to victory on real hitpoints: both spit styles prayed against and not, the first
-    // Tidal Waves stood out in their gaps, a Great Roar sheltered from and cut short by enrage, the enraged
+    // Tidal Waves stood out in their gaps, a Great Roar sheltered from, which he enrages during, the enraged
     // spits, the kill of head and tail and the spits that still land afterwards.
     name: "zebak/careful-ranged-kill",
     kind: "zebak",
@@ -185,14 +186,14 @@ export const scenarios = [
   },
   {
     // Both Great Roars and the Tidal Waves between them, with every jug input: hit from range (twice, and
-    // once more when it is gone), pushed into the water, pulled six tiles, pushed into a rock, pushed from
+    // once more when it is gone), pushed into the water, pulled eight tiles, pushed into a rock, pushed from
     // its own tile, a pull abandoned, a rolling jug shot, a shot that waits for the bow, jugs left to the
     // roar; acid stood in and washed off by jugs and crests; a rock shot at; the first pulse taken in the
     // open, the others behind a rock.
     name: "zebak/roar-jugs",
     kind: "zebak",
     seed: 2,
-    ticks: 136,
+    ticks: 157,
     mechanics: { infiniteHealth: true },
     ...rangedGear,
     script(tick, api) {
@@ -208,7 +209,7 @@ export const scenarios = [
       if (tick === 15) jugAction(api, "Hit", "zebak-jug-6"); // the jug shot on tick 11, which has just shattered
       if (tick === 16) jugAction(api, "Push", jugAt(api, 36, 33)); // east: two tiles, then off the platform
       if (tick === 18) walkTo(api, 34, 36);
-      if (tick === 20) jugAction(api, "Pull", jugAt(api, 34, 37)); // rolls south over the player, six tiles
+      if (tick === 20) jugAction(api, "Pull", jugAt(api, 34, 37)); // rolls south over the player, eight tiles
       if (tick === 26) walkTo(api, 32, 34); // an acid pool: stands in it for five ticks
       if (tick === 31) walkTo(api, 29, 30);
       if (tick === 34) attack(api, objects(api, "rock")[0].id); // a rock can be shot at and never hit
@@ -216,23 +217,23 @@ export const scenarios = [
       // Tick 42: the first pulse hits in the open, a tile short of the rock at (25,30); behind it for the other two.
       if (tick === 41) walkTo(api, 27, 30);
 
-      // Tidal Waves: start tick 49 from the south, crests on ticks 64, 71 and 78. Stands in each gap
+      // Tidal Waves: start tick 63 from the south, crests on ticks 78, 85 and 92. Stands in each gap
       // until its crest is three rows past.
-      if (tick >= 49 && tick < 98) dodge(api);
+      if (tick >= 63 && tick < 107) dodge(api);
 
-      // Second roar: starts tick 89 while crests are still crossing, objects land tick 95, the roar on
-      // tick 118, its damage on ticks 122, 124 and 126. Rocks (29,35) (29,33) (30,31);
-      // jugs (27,31) (27,36) (28,38) (31,25) (33,26) (32,38) (36,33); a crest carries the one at (32,38) a row on.
-      if (tick === 98) walkTo(api, 26, 30);
-      if (tick === 100) jugAction(api, "Push", jugAt(api, 27, 31)); // north-east, into the rock at (29,33)
-      if (tick === 101) jugAction(api, "Pull", jugAt(api, 36, 33)); // sets off towards it ...
-      if (tick === 103) walkTo(api, 27, 36); // ... and clicks away: the pull is dropped. Onto a jug's tile.
-      if (tick === 107) jugAction(api, "Push", jugAt(api, 27, 36)); // from its own tile: a shove, no roll
-      if (tick === 108) walkTo(api, 29, 38);
-      if (tick === 110) jugAction(api, "Push", jugAt(api, 28, 38)); // rolls west
-      if (tick === 111) jugAction(api, "Hit", objects(api, "jug").find((jug) => jug.npcTypeId === ROLLING_JUG).id); // shot as it rolls
-      if (tick === 112) jugAction(api, "Hit", jugAt(api, 36, 33)); // waits four ticks for the bow
-      if (tick === 118) walkTo(api, ...shelterTile(api)); // behind a rock for all three pulses
+      // Second roar: starts tick 110 while a crest is still crossing, objects land tick 116, the roar on
+      // tick 139, its damage on ticks 143, 145 and 147. Rocks (30,32) (30,34) (29,35);
+      // jugs (27,31) (27,36) (28,38) (31,25) (33,26) (32,38) (36,33).
+      if (tick === 107) walkTo(api, 26, 30);
+      if (tick === 121) jugAction(api, "Push", jugAt(api, 27, 31)); // north-east, into the rock at (30,34)
+      if (tick === 122) jugAction(api, "Pull", jugAt(api, 36, 33)); // sets off towards it ...
+      if (tick === 124) walkTo(api, 27, 36); // ... and clicks away: the pull is dropped. Onto a jug's tile.
+      if (tick === 128) jugAction(api, "Push", jugAt(api, 27, 36)); // from its own tile: a shove, no roll
+      if (tick === 129) walkTo(api, 29, 38);
+      if (tick === 131) jugAction(api, "Push", jugAt(api, 28, 38)); // rolls west
+      if (tick === 132) jugAction(api, "Hit", objects(api, "jug").find((jug) => jug.npcTypeId === ROLLING_JUG)?.id); // shot as it rolls
+      if (tick === 133) jugAction(api, "Hit", jugAt(api, 36, 33)); // waits four ticks for the bow
+      if (tick === 139) walkTo(api, ...shelterTile(api)); // behind a rock for all three pulses
     },
   },
   {
@@ -247,7 +248,7 @@ export const scenarios = [
     name: "zebak/waves-swept",
     kind: "zebak",
     seed: 5,
-    ticks: 156,
+    ticks: 177,
     mechanics: { infiniteHealth: true },
     equipment: { ...magicGear.equipment, weapon: item.kodaiWand },
     supplies: { spellbook: "ancient", selectedSpell: "Ice Barrage" },
@@ -279,19 +280,19 @@ export const scenarios = [
       if (tick === 62) (jugAction(api, "Hit", objects(api, "jug")[0].id), protect(api, "ProtectMelee")); // refused in the water; the prayer off again
       if (tick === 66) walkTo(api, 30, 36); // west to the Rock steps' column, a tick's wait, then up onto (30,42)
 
-      // The Great Roar started on tick 44 with two crests still crossing; the roar on tick 78, its damage on
-      // ticks 82, 84 and 86.
+      // The Great Roar started on tick 51 with the last crest still crossing; the roar on tick 85, its damage on
+      // ticks 89, 91 and 93.
       if (tick === 70) setBossHp(api, bossHp(api, 0.55)); // the second Tidal Waves are queued
       if (tick === 74) jugAction(api, "Hit", objects(api, "jug")[0].id); // a jug broken with Ice Barrage
-      if (tick === 78) walkTo(api, ...shelterTile(api));
+      if (tick === 85) walkTo(api, ...shelterTile(api));
 
-      // Second waves: start tick 89 from the north; crests on row 43 on ticks 104, 111 and 118.
-      if (tick === 92) walkTo(api, 30, 34);
-      if (tick >= 105 && tick < 119) dodge(api); // lets the first crest pass in its gap
-      if (tick === 120) walkTo(api, 36, 26); // runs into the two rows behind the first crest, by the southern edge:
-      // struck on tick 123 and thrown off the platform, into the water on row 20
-      if (tick === 137) setBossHp(api, 140); // under 25%: enrage, the crests still out run on to the far shore
-      if (tick === 139) walkTo(api, 30, 30); // out by the southern Rock steps
+      // Second waves: start tick 110 from the north; crests on row 43 on ticks 125, 132 and 139.
+      if (tick === 113) walkTo(api, 30, 34);
+      if (tick >= 126 && tick < 139) dodge(api); // lets the first crest pass in its gap
+      if (tick === 140) walkTo(api, 36, 26); // runs into the two rows behind the first crest, by the southern edge:
+      // struck on tick 143 and thrown off the platform, into the water on row 20
+      if (tick === 158) setBossHp(api, 140); // under 25%: enrage, the waves run their course
+      if (tick === 160) walkTo(api, 30, 30); // out by the southern Rock steps
     },
   },
   {
@@ -346,8 +347,8 @@ export const scenarios = [
     mechanics: { infiniteHealth: true, blood: true },
     ...magicGear,
     script(tick, api) {
-      // Every sixth spit outside a special is a blood spell: the cloud, then two barrages. Two casts of
-      // the shadow first, so that Zebak has hitpoints to regain.
+      // The sixth spit is a blood spell, and the seventh after a special: the cloud, then two barrages. Two
+      // casts of the shadow first, so that Zebak has hitpoints to regain.
       if (tick === 1) attack(api, ZEBAK);
       if (tick === 8) walkTo(api, 29, 30);
       // 85%: the Great Roar starts on tick 39, the sixth spit's turn, and the cloud is cast with it: the
@@ -360,7 +361,7 @@ export const scenarios = [
       // all three pulses of the roar of tick 73, on ticks 77, 79 and 81.
       if (tick === 53) walkTo(api, 23, objects(api, "rock")[0].position[1]);
       if (tick === 85) walkTo(api, 36, 38);
-      // Tick 119: the Blood Barrage is cast with the twelfth counted spit and lands on tick 122.
+      // Tick 98: the Blood Barrage is cast with the seventh spit after the roar's start and lands on tick 101.
     },
   },
   {
@@ -403,14 +404,14 @@ export const scenarios = [
     name: "zebak/upset-stomach-path3",
     kind: "zebak",
     seed: 2,
-    ticks: 122,
+    ticks: 142,
     intro: true, // Zebak has no intro; the engine asks him
     mechanics: { infiniteHealth: true, path: "3", upset: true, spray: true, clouds: true },
     equipment: { ...meleeGear.equipment, weapon: SARADOMIN_GODSWORD, shield: undefined },
     inventory: [BANDOS_GODSWORD],
     script(tick, api) {
-      // 55%: roar (starts tick 4, the roar on tick 35, its damage on ticks 39, 41, 43), waves (tick 46; crests
-      // on ticks 61, 68, 75), second roar (tick 85, the roar on tick 111, its damage on ticks 115, 117, 119).
+      // 55%: roar (starts tick 4, the roar on tick 36, its damage on ticks 40, 42, 44), waves (tick 59; crests
+      // on ticks 74, 81, 88), second roar (tick 104, the roar on tick 131, its damage on ticks 135, 137, 139).
       if (tick === 1) (setBossHp(api, bossHp(api, 0.55)), offensive(api, "Piety"), special(api), attack(api, ZEBAK));
       if (tick === 5) equip(api, 0, "weapon");
       if (tick === 6) (special(api), attack(api, ZEBAK));
@@ -423,8 +424,8 @@ export const scenarios = [
   },
   {
     // A long fight to victory on real hitpoints at path 5 and raid level 50: the 5-tick fast spits, both
-    // roars and both waves (1-tile gaps) handled as a careful player does, anglerfish eaten, prayer run
-    // dry, enrage with the second waves out.
+    // roars and the waves between them (1-tile gaps) handled as a careful player does, anglerfish eaten,
+    // prayer run dry, enrage as the second roar is over.
     name: "zebak/careful-kill-path5",
     kind: "zebak",
     seed: 13,
@@ -472,11 +473,11 @@ export const scenarios = [
     // The raid level changed before the first tick ("other" 300 to 450, path 0 to 2, with Quiet Prayers:
     // raid level 470, 1890 hitpoints, 6-tick spits) and a fight at that level: spits prayed against let
     // a tenth through, Condemn, Tidal Waves that run their full course with nothing queued behind them,
-    // and a Great Roar cut short by enrage before its rocks land.
+    // and a Great Roar he enrages at the start of, which runs its course.
     name: "zebak/raid-level",
     kind: "zebak",
     seed: 7,
-    ticks: 110,
+    ticks: 130,
     mechanics: { infiniteHealth: true, quiet: true, other: "300" },
     ...magicGear,
     equipment: { ...magicGear.equipment, weapon: ACCURSED_SCEPTRE },

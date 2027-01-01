@@ -71,15 +71,11 @@ try {
     },{enrage,path,magic});
     await page.waitForFunction(() => shot.endpoint && shot.moved, null, {timeout: 20000});
     const {jaw,moved,endpoint,finalTarget} = await page.evaluate(() => shot);
-    const [x,y,z] = jaw.source;
+    const [x,y] = jaw.source;
     assert.ok(Math.abs(jaw.frame - (enrage && path >= 4 ? 32 : 66)) <= 6, JSON.stringify(jaw));
-    if (path >= 4) {
-      assert.ok(jaw.upper[2] - jaw.lower[2] > 0.7 && z > jaw.lower[2] && z < jaw.upper[2], JSON.stringify(jaw));
-      assert.ok(Math.hypot(x-(jaw.upper[0]+jaw.lower[0])/2, y-(jaw.upper[1]+jaw.lower[1])/2) < 0.7);
-    } else {
-      // OBS (same recording, all 77 spits): the pot starts over the tile 7 east and 4 north of his south-west tile.
-      assert.ok(Math.hypot(x - 21.5, y - 32.5) < 0.05, JSON.stringify(jaw));
-    }
+    // OBS (same recording, all 77 spits, and the public ones at path level 4): the pot starts over the tile 7
+    // east and 4 north of his south-west tile.
+    assert.ok(Math.hypot(x - 21.5, y - 32.5) < 0.05, JSON.stringify(jaw));
     assert.deepEqual(moved,[28.5,30.5]);
     assert.deepEqual(finalTarget,[32.5,35.5]);
     assert.ok(Math.hypot(endpoint[0]-32.5,endpoint[1]-35.5) < 0.05, JSON.stringify(endpoint));

@@ -10,7 +10,7 @@ import { roarWindupTick, roarTicks, roarSpecialRecovery } from "../client/toa/ze
 assert.deepEqual(roarTicks, {dust: [3, 5, 7], damage: [4, 6, 8], over: 11, dustOrigin: [22, 32]});
 assert.equal(roarSpecialRecovery, 11);
 
-for (const [period, first, second] of [[7,34,29],[6,31,26],[5,29,24]]) {
+for (const [period, first, second] of [[7,34,29],[6,32,27],[5,30,25]]) {
   assert.equal(roarWindupTick(period), first);
   assert.equal(roarWindupTick(period, true), second);
 }

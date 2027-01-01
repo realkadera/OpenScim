@@ -8,7 +8,7 @@
 //                  (29), three magic, the flares (61, there on 63, off on 89), three magic, his shadow special (93),
 //                  three ranged, his fire special (125), "Begone" on 133. The waves set on 45 (their lines sent on
 //                  51), streaks on 84. The player takes a Glyph of Fire on 40; set alight on 36. His hitpoints at the
-//                  mark (1666) from 123: hits of 100 on 30, 50, 70, 90, 110, 120, 121, 122, 123
+//                  mark (1674) from 123: hits of 100 on 30, 50, 70, 90, 110, 120, 121, 122, 123
 //   the Judge      on 139, the player on [57, 29]; his attacks on 140, 144, 148 (spells), 152 (a fireball), 157
 //                  (spells, the cavern's shake on 159); dead on 165, gone on 170; the player back on 174 ([31, 38])
 //   phase 2        glyphs on 177, slots from 180: a ranged attack, his fire special (188: the meteor on 190 on the

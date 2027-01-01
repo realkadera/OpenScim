@@ -8,14 +8,17 @@ import {spitClips, spitSoundCycles, roarSpecialRecovery} from "../client/toa/zeb
 // cycles (the graphic at 750) and one piece, 2181 of the magic pot or 2187 of the ranged, comes down on slope
 // 127 to 90 on the player at 210 cycles; the hitsplat is 8 ticks after the animation starts. Enraged he
 // spits with the same animation (9624, tail 9625) and the same pots (2176, 2178). The burst is heard at 120
-// cycles and the impact at 210. Path levels 4-6 keep their estimates from footage.
+// cycles and the impact at 210.
+// OBS (18 public recordings, path levels 0-4): the same flight at every path level, but from level 4 the burst is
+// at 90 cycles, the landing at 150 and the hit 6 ticks on. Enraged from path level 2 he has the animation 9626
+// and the pots 2177 and 2179, which leave at 30 cycles.
 const clips = spitClips(9624, 9626);
 assert.deepEqual(clips.standardSpit, {seqId: 9624, releaseFrame: 66, releaseCycle: 60});
 assert.deepEqual(clips.standardEnragedSpit, {seqId: 9624, releaseFrame: 66, releaseCycle: 60});
-assert.deepEqual(clips.fastSpit, {seqId: 9624, releaseFrame: 66, releaseCycle: 56});
-assert.deepEqual(clips.fastEnragedSpit, {seqId: 9626, releaseFrame: 32, releaseCycle: 32});
+assert.deepEqual(clips.fastSpit, {seqId: 9624, releaseFrame: 66, releaseCycle: 60});
+assert.deepEqual(clips.fastEnragedSpit, {seqId: 9626, releaseFrame: 32, releaseCycle: 30});
 assert.deepEqual(spitSoundCycles(8), {redirect: 120, impact: 210});
-assert.deepEqual(spitSoundCycles(5), {redirect: 90, impact: 150});
+assert.deepEqual(spitSoundCycles(6), {redirect: 90, impact: 150});
 
 const audio = zebakPresentation(class {}).audio.rules;
 for (const path of [0,1,2,3,4,5,6]) {
@@ -41,16 +44,17 @@ for (const path of [0,1,2,3,4,5,6]) {
       const tick = 10;
       encounter.processNpcTick(boss, {tick,world:{actors:new Map([["player",player]])}});
       const fast = path >= 4;
+      const quick = enraged && path >= 2;
       assert.equal(attack.projectiles.length, 2); // the pot and the one piece: no debris
       const [launch,secondary] = attack.projectiles;
-      const jaw = !fast ? [21.5,32.5] : enraged ? [22.49,32.54] : [22.58,32.54];
-      assert.equal(attack.clipId, (fast ? "fast" : "standard") + (enraged ? "EnragedSpit" : "Spit"));
+      const jaw = [21.5,32.5];
+      assert.equal(attack.clipId, quick ? "fastEnragedSpit" : (fast ? "fast" : "standard") + (enraged ? "EnragedSpit" : "Spit"));
       assert.deepEqual(visuals.animations, [{actorId: "zebak-tail", clipId: attack.clipId, delayCycles: 0}]);
-      assert.equal(launch.spotAnimId, magic ? (enraged && fast ? 2177 : 2176) : enraged && fast ? 2179 : 2178);
+      assert.equal(launch.spotAnimId, magic ? (quick ? 2177 : 2176) : quick ? 2179 : 2178);
       assert.equal(secondary.spotAnimId, magic ? 2181 : 2187);
-      assert.deepEqual([launch.startHeight, launch.endHeight], fast ? [enraged ? 315 : 309, 560] : [200, 700]);
-      if (!fast) assert.equal(launch.slope, 30);
-      assert.deepEqual([secondary.startHeight, secondary.endHeight, secondary.slope], fast ? [560, 64, 0] : [700, 90, 127]);
+      assert.deepEqual([launch.startHeight, launch.endHeight], [200, 700]);
+      assert.equal(launch.slope, 30);
+      assert.deepEqual([secondary.startHeight, secondary.endHeight, secondary.slope], [700, 90, 127]);
       assert.equal(visuals.graphics.length, 1);
       assert.equal(visuals.graphics[0].spotAnimId, magic ? 2186 : 2185);
       assert.ok(Math.hypot(launch.sourcePosition[0]-jaw[0], launch.sourcePosition[1]-jaw[1]) < 0.01);
@@ -63,16 +67,16 @@ for (const path of [0,1,2,3,4,5,6]) {
       assert.deepEqual(launch.target.position.map(v => v + 0.5), secondary.sourcePosition);
       assert.deepEqual(secondary.target, {kind:"actor", position:player.position});
       assert.ok(attack.projectiles.slice(1).every(p => p.startHeight === launch.endHeight));
-      assert.equal(visuals.graphics[0].height,fast ? launch.endHeight : 750);
-      assert.equal(launch.startDelayCycles,path >= 4 ? (enraged ? 32 : 56) : 60);
+      assert.equal(visuals.graphics[0].height,750);
+      assert.equal(launch.startDelayCycles,quick ? 30 : 60);
       assert.ok(launch.endDelayCycles > launch.startDelayCycles);
       assert.equal(launch.endDelayCycles,secondary.startDelayCycles);
       assert.equal(visuals.graphics[0].delayCycles,secondary.startDelayCycles);
-      assert.equal(secondary.endDelayCycles,path >= 4 ? 142 : 210);
+      assert.equal(secondary.endDelayCycles,path >= 4 ? 150 : 210);
       assert.equal(attack.impactDelayTicks,damage.impactDelayTicks);
       assert.equal(damage.prayerCheckAt, "impact");
-      assert.equal(secondary.startDelayCycles,path >= 4 ? 85 : 120);
-      assert.equal(attack.impactDelayTicks,path >= 4 ? 5 : 8);
+      assert.equal(secondary.startDelayCycles,path >= 4 ? 90 : 120);
+      assert.equal(attack.impactDelayTicks,path >= 4 ? 6 : 8);
       const cues = audio.zuk_attack.resolve({attack:attack.kind, launchTick:tick, impactTick:tick+attack.impactDelayTicks});
       assert.deepEqual(cues.sound.map(s => [s.id, s.delayCycles ?? 0]), [
         [magic ? 5823 : 5819, 0], [magic ? 5878 : 5896, path >= 4 ? 90 : 120],
@@ -132,7 +136,7 @@ for (const due of [false, true]) {
   assert.equal(encounter.phases.active.throwDelay, due ? 1 : 0);
   assert.deepEqual(casts(shown).map(cast => cast.tick), due ? [4] : []);
   assert.deepEqual([...encounter.pendingBloodClouds], due ? [7] : []);
-  assert.equal(encounter.autoCount, due ? 0 : 1);
+  assert.equal(encounter.autoCount, 0); // the count starts anew with the special
   const launch = shown.at(-1).event;
   assert.deepEqual(launch.animations, [{actorId: "zebak", clipId: "attack", delayCycles: 30}]);
   assert.equal(launch.throwDelayCycles, due ? 30 : 0);
@@ -142,9 +146,19 @@ for (const due of [false, true]) {
 }
 // OBS (same recording, spits at ticks 163/170/180, 315/322/332 and 435/442/452, the waves starting on 147,
 // 299 and 419): during the waves he spits 16 and 23 ticks after they start and then not before the 33rd.
-{
-  const {spits} = turns({}, encounter => encounter.phases.queue.push("waves"), 50);
-  assert.deepEqual(spits, [20, 27, 37, 44]);
+// OBS (18 public recordings, path levels 0-4): at the shorter attack periods too he spits up to the 28th tick
+// and again on the 33rd. After two spits more, three from path level 4, the next special that is due begins.
+for (const [path, waves, next] of [[0, [16, 23, 33, 40], 47], [2, [16, 22, 28, 33, 39], 45], [4, [16, 21, 26, 33, 38, 43], 48]]) {
+  const {encounter, spits} = turns({path}, encounter => encounter.phases.queue.push("waves", "roar"), 4 + next);
+  assert.deepEqual(spits, waves.map(tick => 4 + tick));
+  assert.equal(encounter.phases.active.kind, "roar");
+  assert.equal(encounter.phases.active.start, 4 + next);
+}
+// OBS (the same recordings): every special starts the count to the next blood spell anew, which comes with his
+// seventh spit after it, also while a special is on: 61, 51 and 48 ticks after the waves start.
+for (const [path, cast] of [[0, 61], [2, 51], [4, 48]]) {
+  const {shown} = turns({blood: true, path}, encounter => encounter.phases.queue.push("waves"), 4 + cast);
+  assert.deepEqual(casts(shown).map(({tick}) => tick - 4), [cast]);
 }
 // OBS (same recording, spits at ticks 371 and 554, the roars' specials starting on 360 and 543): his first
 // spit after a roar's special is 11 ticks after it starts; from the roar's own start (34 ticks after) he

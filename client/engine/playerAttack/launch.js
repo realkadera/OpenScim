@@ -1099,7 +1099,8 @@ function performPlayerAutoAttack(player, deps) {
   if (!isTileInAttackRange(player.position, target.position, target.size, attackRange, true, meleeReach)) {
     return;
   }
-  if (isTileInsideFootprint(player.position, target.position, target.size)) {
+  // Optional; an NPC may say it is attacked from its own tile too (attackableFromUnder: Ocellus's Void Vine).
+  if (target.attackableFromUnder !== true && isTileInsideFootprint(player.position, target.position, target.size)) {
     return;
   }
   // A style that makes no attack (Dinh's bulwark's Block): WIKI (Dinh's bulwark), "While the 'Block' attack style is

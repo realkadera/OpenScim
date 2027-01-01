@@ -96,6 +96,8 @@ export function readVardorvisTakeover(observation, { kind, toLocal }, rules) {
     axes: [],
     heads: [],
     headRollTick: null,
+    headAfterStrangle: false,
+    setBroughtHead: false,
     cracks: [],
     lastDartTick: null,
     darts: null,
@@ -135,8 +137,12 @@ export function readVardorvisTakeover(observation, { kind, toLocal }, rules) {
     result.boss.nextActionTick = at(lastSlot + rules.attackTicks);
     result.boss.lastAttackTick = at(lastSlot);
     if (lastSlot === T) notes.push("slash-in-flight");
-    // OBS (the strangle being his last slot): he slashes again 3 ticks after letting go.
-    if (lastLetGo !== null && lastLetGo > lastSlot) result.boss.nextActionTick = Math.max(result.boss.nextActionTick, at(lastLetGo + rules.strangle.axesAfterTicks));
+    // OBS: he slashes once while he holds the player, and his letting go hides its animation: the slot after that one
+    // is the next (the strangle's slot + 10, awakened + 8).
+    if (lastLetGo !== null && lastLetGo > lastSlot) {
+      result.boss.lastAttackTick = at(lastSlot + version.strangleSlotTicks);
+      result.boss.nextActionTick = at(lastSlot + version.strangleSlotTicks + rules.attackTicks);
+    }
   } else {
     result.boss.nextActionTick = at(fightStart + rules.firstAttackTicks);
   }
@@ -235,12 +241,16 @@ export function readVardorvisTakeover(observation, { kind, toLocal }, rules) {
   }
   // Whether a head rides on his next slot is the server's roll at the set; it is rolled again for the run, unless
   // the set's head has risen or his first slot 5 ticks after it has passed.
+  const headFrom = (from) => Object.values(observation.npcHistory).some((h) => h.id === rules.ids.head && h.spawnTick !== null && h.spawnTick >= from && h.spawnTick <= T);
   if (lastSet !== null && !result.lastSetWasStrangle) {
     const due = lastSet + rules.headRideTicks;
-    const headSince = Object.values(observation.npcHistory).some((h) => h.id === rules.ids.head && h.spawnTick !== null && h.spawnTick >= lastSet && h.spawnTick <= T);
+    const headSince = headFrom(due);
     const slotSince = slots.some((t) => t >= due && t <= T);
     if (!headSince && !slotSince) result.headRollTick = at(due);
+    result.setBroughtHead = headSince;
   }
+  // So is whether one comes with his first slash after a strangle.
+  result.headAfterStrangle = result.strangleDue || (lastLetGo !== null && !headFrom(lastLetGo) && !slots.some((t) => t > lastLetGo && t <= T));
 
   // The cracks still to erupt: each warning erupts 3 ticks after it shows (OBS).
   const cracks = new Map();

@@ -190,6 +190,10 @@ var wearPosToEquipmentSlot = {
   12: "ring",
 };
 var PLAYER_ACTOR_ID = "player";
+// The tick each player (his actor) was last moved by the encounter on, which dropped the tile he was walking to
+// (dropWalkTarget). ponytail: beside the engine, not on the actor, as it says nothing the tick's positions do not
+// and would change every recorded digest of a fight that moves the player.
+var walkTargetDroppedAt = new WeakMap();
 // What the engine keeps of a player outside his actor. With more than one
 // player each has his own copy, swapped onto the engine while he is the
 // active player (withPlayer). ponytail: slot 0's copy stays on the engine,
@@ -1052,8 +1056,31 @@ var SimulationEngine = class {
       deactivateAllPrayers: (playerId) => this.asPlayer(playerId, () => this.deactivateAllPrayers(tick)),
       disableProtectionPrayersUntil: (untilTick, playerId) =>
         this.asPlayer(playerId, () => this.disableProtectionPrayersUntil(untilTick)),
-      teleportPlayer: (position, facing, playerId) => this.asPlayer(playerId, () => this.teleportPlayer(position, facing)),
+      teleportPlayer: (position, facing, playerId, { keepWalk = false } = {}) =>
+        this.asPlayer(playerId, () => {
+          this.teleportPlayer(position, facing);
+          if (!keepWalk) this.dropWalkTarget();
+        }),
     };
+  }
+  // A player the encounter moves does not walk on to the tile clicked before it: he stands where he was put until
+  // the next click. Nor does one who stood step back: without a click the tile handed in is his own of before the tick.
+  // OBS (outside.wiki recordings, thrown with a tile or more of the walk left): the Moons of Peril
+  // (oran_berries ddkO01ZZ t211, dm8oH8oO t11, 1IkH-wE5 t719: free again 4 ticks later, he stands until he clicks) and
+  // the Grotesque Guardians' prison (sendtherapy w-ZpeVC1 t164). inferred: a shove to the next tile (the Doom) too.
+  // moveDisplacedPlayer's moves keep the walk: the player walks on after Zebak's wave. So does a teleport whose
+  // encounter asks for it (`keepWalk`): one that sees to the clicked tile itself, as Ocellus does (its portals'
+  // spentClick, its curses and islands), whose moves are as they were.
+  dropWalkTarget() {
+    const player = this.player();
+    walkTargetDroppedAt.set(player, this.worldState.tick);
+    const slot = this.playerSlots?.get(player.id);
+    if (slot) slot.walkTarget = undefined;
+  }
+  // Whether the last tick dropped the player's clicked tile: his input was locked, or the encounter moved him. Who
+  // holds the tile between ticks (the application, commands.js, the harness) then forgets it.
+  isWalkTargetDropped() {
+    return this.lastTickInputLocked || walkTargetDroppedAt.get(this.player()) === this.worldState.tick;
   }
   teleportPlayer(position, facing) {
     const player = this.player();
@@ -1898,7 +1925,8 @@ var SimulationEngine = class {
   //     playerMovementLocked holds him (a freeze: he keeps his target and
   //     attacks what he can reach, and eats and prays): toward his
   //     target NPC while it is out of range or he stands under it, and
-  //     without a target toward targetTile; the encounter may move him
+  //     without a target toward targetTile, unless the encounter
+  //     teleported him this tick (dropWalkTarget); the encounter may move him
   //     instead (moveDisplacedPlayer). Then he attacks if he can
   //     (performPlayerAutoAttack).
   //  7. A soulreaper stack decays. encounter.processPostTick. Run energy.
@@ -1992,7 +2020,8 @@ var SimulationEngine = class {
     this.resolvePendingHitsOnPlayer();
     this.forEachPlayer(order, (each) => this.runPlayerUpkeep(tick, previousTick, turns.get(each.id).specialAttackEnergyAtTickStart));
     this.forEachPlayer(order, (each) => {
-      const walkTarget = each.id === PLAYER_ACTOR_ID ? targetTile : (this.playerSlots.get(each.id).walkTarget ?? each.position);
+      const clicked = each.id === PLAYER_ACTOR_ID ? targetTile : (this.playerSlots.get(each.id).walkTarget ?? each.position);
+      const walkTarget = walkTargetDroppedAt.get(each) === tick ? each.position : clicked;
       const respawnLocked = each.respawnedAt === tick;
       if (respawnLocked) {
         each.respawnHeldAt = tick;
