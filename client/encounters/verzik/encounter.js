@@ -251,7 +251,10 @@ const p3 = {
   araneaCooldown: 8, // WIKI: Aranea boots, snapping webs
   yellowsBlastTicks: 14, // OBS: 506 to 520
   yellowsNextAttack: 21, // OBS; WIKI "7 ticks between the end of this special attack and Verzik's next auto-attack"
-  yellowsMaxHit: 80, // WIKI
+  // WIKI: up to 80. OBS (Blert, 250 Normal Mode raids archived 2026-12-18): all 14 players caught off a pool with 70
+  // hitpoints or more lost 50 to 78 (as blert.io/raids/tob/78978e54-cf22-4b43-a156-69dc479441a9 ticks 506 to 520,
+  // 86 to 36), which an even roll from 0 would do once in 700,000. inferred: the least, and an even roll between.
+  yellowsHit: [50, 80],
   greenBallFlightTicks: 8, // OBS: 555 to 563
   // OBS: Outside vaerric o5v2UdneiSgAXW_7x4J0_g 2418-2425, 7C85Sw_r89sClSngCsxwUw
   // 2496-2503 and -vXSjf7SwfFTpto44Hv37A 2774-2781. First pass spans (39,28) to (41,26).
@@ -1445,7 +1448,7 @@ export class VerzikEncounter {
         if (alone) {
           this.message(ctx, "The power resonating here protects you from the blast.");
           this.show(ctx, { graphics: [this.onActor(spotAnims.yellowSafe, player)] });
-        } else this.hurt(player, "Verzik Vitur's power blast", [0, p3.yellowsMaxHit]);
+        } else this.hurt(player, "Verzik Vitur's power blast", p3.yellowsHit);
       }
       this.pools = [];
       const her = this.verzik(ctx);

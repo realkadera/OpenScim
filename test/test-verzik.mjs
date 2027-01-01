@@ -364,13 +364,13 @@ for (const [position, cycles, delay] of [[[30, 34], 50, 1], [[28, 31], 95, 3], [
   }
   assert.ok(ticks[cast + 8].state.webs.length > 0, "webs on the floor");
   assert.equal(autos.find((tick) => tick > websAt), cast + 40);
-  // OBS: the yellow pools, one a player; the blast 14 ticks on (WIKI: up to 80 off a pool); her next attack 21 on.
+  // OBS: the yellow pools, one a player; the blast 14 ticks on (OBS, WIKI: 50 to 80 off a pool); her next attack 21 on.
   const yellowsAt = clipTicks(ticks, P3 + ":yellows")[0];
   assert.equal(yellowsAt, autos.filter((tick) => tick < yellowsAt).at(-1) + 7);
   assert.equal(ticks[yellowsAt].state.pools.length, 1);
   assert.ok(ticks[yellowsAt].graphics.includes(1595));
   const blast = hitsOn(ticks[yellowsAt + 14], "player");
-  assert.ok(blast.length === 1 && blast[0] <= 80, "the power blast: " + blast);
+  assert.ok(blast.length === 1 && blast[0] >= 50 && blast[0] <= 80, "the power blast: " + blast);
   assert.equal(autos.find((tick) => tick > yellowsAt), yellowsAt + 21);
   // OBS: the green ball, 8 ticks in flight; WIKI: 75% of the Hitpoints level, 74 at 99; her next attack 12 on.
   const ballAt = ticksWith(ticks, (tick) => tick.messages.includes("Verzik Vitur fires a powerful projectile in your direction..."))[0];
