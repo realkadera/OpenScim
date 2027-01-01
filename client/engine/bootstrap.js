@@ -90,6 +90,19 @@ function assertBootstrapWithinWorkLimits(input) {
     }
   }
 }
+// Infinite Stamina became the global Infinite Run Energy; a recording made
+// before keeps its setting under the new name (Grid.js does the same for
+// saved preferences).
+function migrateLegacyMechanics(mechanics) {
+  if (!mechanics || !Object.hasOwn(mechanics, "infiniteStamina")) {
+    return mechanics;
+  }
+  const { infiniteStamina, ...migrated } = mechanics;
+  if (migrated.infiniteRunEnergy === undefined && infiniteStamina === true) {
+    migrated.infiniteRunEnergy = true;
+  }
+  return migrated;
+}
 function parseBootstrapInput(input) {
   try {
     assertBootstrapWithinWorkLimits(input);
@@ -104,7 +117,10 @@ function parseBootstrapInput(input) {
     if (14 !== parseResult.data.version) {
       return null;
     } else {
-      return parseResult.data;
+      return {
+        ...parseResult.data,
+        mechanicsConfig: migrateLegacyMechanics(parseResult.data.mechanicsConfig),
+      };
     }
   } else {
     return null;
@@ -117,4 +133,4 @@ function parseEngineBootstrap(recording) {
     return null;
   }
 }
-export { assertBootstrapWithinWorkLimits, parseEngineBootstrap, parseRecordedPlayers };
+export { assertBootstrapWithinWorkLimits, migrateLegacyMechanics, parseEngineBootstrap, parseRecordedPlayers };

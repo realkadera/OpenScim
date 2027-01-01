@@ -1,7 +1,7 @@
 import { logger } from "../util/logger.js";
 import { ReplaySafetyError, snapshotWorkLimit, snapshotNpcLimit } from "./replayLimits.js";
 import { getArenaDefaultWalkable, setArenaConfig, getCurrentArenaConfig } from "./arena.js";
-import { assertBootstrapWithinWorkLimits, parseEngineBootstrap, parseRecordedPlayers } from "./bootstrap.js";
+import { assertBootstrapWithinWorkLimits, migrateLegacyMechanics, parseEngineBootstrap, parseRecordedPlayers } from "./bootstrap.js";
 import { buildSimulationEngine } from "./createSimulationEngine.js";
 var defaultReplayTakeoverLimits = {
   maxActions: 16384,
@@ -163,7 +163,7 @@ function rebuildRecordedEngine(recording, objTypeLoader, replayTakeoverWork) {
 // { playerId: { actions, walkTarget } }), then its tick.
 function applyReplayFrame(engine, frame) {
   if (frame.state.mechanicsConfig) {
-    engine.setMechanicsConfig(frame.state.mechanicsConfig);
+    engine.setMechanicsConfig(migrateLegacyMechanics(frame.state.mechanicsConfig));
   }
   for (const action of frame.actions) {
     engine.injectAction(action);

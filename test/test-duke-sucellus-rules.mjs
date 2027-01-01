@@ -18,7 +18,7 @@ async function fight({ kind = AWAKENED, ticks, seed = 1, script }) {
   const at = new Map();
   let engineOf;
   await runScenario(
-    { name: "duke-sucellus-rules", kind, seed, ticks, mechanics: { infiniteHealth: true, infiniteStamina: true }, ...meleeGear, script },
+    { name: "duke-sucellus-rules", kind, seed, ticks, mechanics: { infiniteHealth: true, infiniteRunEnergy: true }, ...meleeGear, script },
     {
       onTick(tick, engine) {
         engineOf = engine;
