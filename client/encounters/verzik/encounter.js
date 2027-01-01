@@ -379,6 +379,7 @@ export class VerzikEncounter {
     this.nylocas = new Map(); // actor id -> { targetId, moveFrom, dieAt, fuseAt, burstAt }
     this.athanatos = null; // { id, nextHealAt, poisoned?, burst? }
     this.matomenos = new Map(); // actor id -> absorb tick
+    this.bloodDrains = new Map(); // a player's id -> the Prayer points her blood spell takes as it lands
     // Phase 3.
     this.tankId = null;
     this.tankAwaySince = null;
@@ -687,7 +688,13 @@ export class VerzikEncounter {
   }
   getEngineRules() {
     return {
-      onPlayerDamageTaken: (hit) => recordVerzikDamage(this, hit),
+      onPlayerDamageTaken: (hit, { player } = {}) => {
+        recordVerzikDamage(this, hit);
+        const drain = hit.source === "Verzik Vitur's blood spell" && this.bloodDrains.get(player?.id);
+        if (!drain) return;
+        this.bloodDrains.delete(player.id);
+        return { prayerPointsDelta: -drain };
+      },
       // WIKI: the Dawnbringer "ignores accuracy rolls" against her shield.
       playerAlwaysAccurate: ({ player }, { target }) => target?.id === actorIds.phase1 && player?.equipment?.weapon === dawnbringerId,
       playerDamageOnNpc: (damage, { attacker, target, attack }) => this.playerHit(damage, attacker, target, attack),
@@ -1202,18 +1209,28 @@ export class VerzikEncounter {
     faceActorToward(npc, target);
     // WIKI: the prayer is "calculated during her attack animation", unlike the urns'.
     const struck = this.players(context).filter((player) => chebyshev(player.position, target.position) <= 1);
-    const hits = struck.map((player) => {
-      const rolled = rollBetween(this.random, [0, p2.bloodMaxHit]);
-      const prayed = isCorrectProtectionPrayer("magic", player.activePrayer);
-      return { player, damage: prayed ? 0 : rolled, counted: prayed ? Math.floor(rolled / 2) : rolled };
-    });
     const ticks = flightTicks(chebyshev(centreOf(npc.position, npc.size), target.position));
+    const hits = struck.map((player) => {
+      // OBS (16 third-party Normal Mode team recordings, 2026-12): 29 of 184 casts splashed, a 0 with no heal for her.
+      // inferred: her ordinary magic accuracy roll.
+      const roll = rollNpcAttack({ attacker: npc, target: player, random: this.random, plan: { formulaStyle: "magic", damageType: "magic", attackKind: "magic_fire", maxHit: p2.bloodMaxHit, impactDelayTicks: ticks, sourceDeathPolicy: "persist" } });
+      const landed = roll?.accuracySucceeded === true;
+      const rolled = landed ? roll.rolledDamage : 0;
+      const prayed = isCorrectProtectionPrayer("magic", player.activePrayer);
+      // OBS (the same recordings, 19 protected casts): it drains a Prayer point for every 10 of its roll, rounded up
+      // (1, 3 and 5 points seen), on the tick of her sequence.
+      // ponytail: drained as it lands, 2 to 4 ticks later (the engine takes a drain with a hit); at her sequence if
+      // that matters.
+      return { player, landed, damage: prayed ? 0 : rolled, counted: prayed ? Math.floor(rolled / 2) : rolled, drain: prayed ? Math.ceil(rolled / 10) : 0 };
+    });
     this.show(context, { projectiles: [this.projectile(spotAnims.blood, centreOf(npc.position, npc.size), buildActorVisualTarget(target), ticks * 30, { endHeight: 96, slope: 8, startCycles: p2.projectileStartCycles })] });
     this.sound(context, "bloodCast", centreOf(npc.position, npc.size), 21);
     this.later(ticks, (ctx) => {
-      for (const { player, damage } of hits) {
+      for (const { player, landed, damage, drain } of hits) {
+        if (!player.alive) continue;
+        if (drain) this.bloodDrains.set(player.id, drain);
         this.hurt(player, "Verzik Vitur's blood spell", damage);
-        if (player.alive) this.show(ctx, { graphics: [this.onActor(spotAnims.bloodHit, player)] });
+        if (landed) this.show(ctx, { graphics: [this.onActor(spotAnims.bloodHit, player)] });
       }
       const her = this.verzik(ctx);
       if (her && this.phase === "p2") healNpc(her, Math.floor(hits.reduce((sum, hit) => sum + hit.counted, 0) * p2.bloodHealShare), ctx.tickEvents);

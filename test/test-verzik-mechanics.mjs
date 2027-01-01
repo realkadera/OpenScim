@@ -263,6 +263,43 @@ for (const [her, spawn] of [[[29, 21], [31, 32]], [[29, 23], [31, 32]], [[29, 24
   assert.deepEqual(context.world.getNpc([...fight.nylocas.keys()][0]).position, spawn);
 }
 
+// OBS: her blood spell can splash (a 0, and no heal for her). Protected, it deals nothing, heals her by a quarter of
+// its roll and drains a Prayer point for every 10 of it, rounded up.
+{
+  const seen = { splash: 0, drained: 0, hurt: 0 };
+  for (let seed = 1; seed <= 80; seed++) {
+    const prays = seed % 2 === 0;
+    const { fight, context, boss, events, players: [a, b] } = room("p2", seed);
+    b.alive = false;
+    a.kind = "player";
+    a.stats = Object.fromEntries(["attack", "strength", "defence", "ranged", "magic"].map((key) => [key, { current: 99 }]));
+    a.equipmentStats = { defenceMagic: 150 };
+    a.activePrayer = prays ? Prayer.ProtectMagic : null;
+    boss.vitals.hp = 1000;
+    fight.blood(boss, context, a);
+    fight.now = fight.tasks.at(-1).tick;
+    fight.runTasks(context);
+    const [hit] = fight.flush();
+    const healed = boss.vitals.hp - 1000;
+    const drain = Math.abs(fight.getEngineRules().onPlayerDamageTaken({ source: hit.source, effectiveDamage: hit.baseDamage }, { player: a })?.prayerPointsDelta ?? 0);
+    const struck = events.some((event) => event.graphics?.some((graphic) => graphic.spotAnimId === 1592));
+    if (!struck) {
+      assert.deepEqual([hit.baseDamage, healed, drain], [0, 0, 0], "a splash");
+      seen.splash++;
+    } else if (prays) {
+      assert.equal(hit.baseDamage, 0);
+      // Some roll of 0 to 45 gives both her heal and his drain.
+      assert.ok(Array.from({ length: 46 }, (_, roll) => roll).some((roll) => Math.floor(Math.floor(roll / 2) / 2) === healed && Math.ceil(roll / 10) === drain), healed + " healed, " + drain + " drained");
+      seen.drained += drain > 0;
+    } else {
+      assert.deepEqual([healed, drain], [Math.floor(hit.baseDamage / 2), 0]);
+      seen.hurt += hit.baseDamage > 0;
+    }
+    assert.equal(fight.bloodDrains.size, 0);
+  }
+  assert.ok(seen.splash > 0 && seen.drained > 0 && seen.hurt > 0, JSON.stringify(seen));
+}
+
 // OBS: lightning can bounce 9 tiles. The upper bound is inferred.
 for (const [distance, bounces] of [[9, true], [10, false]]) {
   const { fight, context, players: [a, b], events } = room("p2");
