@@ -14,6 +14,14 @@ var MoltenSand = class {
   getPoolTiles() {
     return [...this.pools.keys()].map((tileKey) => tileKey.split(",").map(Number));
   }
+  // The sand of a fight taken over from a recording (takeover.js).
+  restore({ strikes: strikes, pools: pools }) {
+    this.pending = strikes.map(({ tile, tick }) => ({ key: getSandTileKey(tile), strikeTick: tick }));
+    for (const tile of pools) {
+      this.burning.add(getSandTileKey(tile));
+      this.pools.set(getSandTileKey(tile), 0);
+    }
+  }
   // Also removes the pools formed on or after `tick`; their tiles stay in
   // `burning`.
   cancelPendingStrikes(tick) {
