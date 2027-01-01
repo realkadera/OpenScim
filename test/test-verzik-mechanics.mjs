@@ -254,6 +254,15 @@ for (const [dx, damage] of [[0, 56], [2, 40], [3, 24], [4, 7], [5, undefined]]) 
   assert.deepEqual(a.position, [32, 21]);
 }
 
+// OBS: a lone player's nylocas of phase 3 comes in north, or at 41,31 with her within 2 tiles of that tile.
+for (const [her, spawn] of [[[29, 21], [31, 32]], [[29, 23], [31, 32]], [[29, 24], [41, 31]], [[26, 26], [41, 31]]]) {
+  const { fight, context, boss, players: [, b] } = room("p3");
+  b.alive = false;
+  boss.position = her;
+  fight.spawnNylocas(context);
+  assert.deepEqual(context.world.getNpc([...fight.nylocas.keys()][0]).position, spawn);
+}
+
 // OBS: lightning can bounce 9 tiles. The upper bound is inferred.
 for (const [distance, bounces] of [[9, true], [10, false]]) {
   const { fight, context, players: [a, b], events } = room("p2");

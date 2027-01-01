@@ -1076,9 +1076,14 @@ export class VerzikEncounter {
     const spawns = [...tiles.nylocasSpawns];
     const players = this.players(context);
     const count = players.length > 1 ? rollBetween(this.random, [1, players.length]) : players.length;
+    // OBS (Blert, 250 Normal Mode raids archived 2026-12-18, the solo ones): a lone player's comes in north in all 169
+    // waves of phase 2. In phase 3 it does in all 93 with her 3 tiles or more from that tile, and at 41,31 in all 4
+    // with her within 2 of it (blert.io/raids/tob/ec102d3a-8b18-4f56-b0de-ce985706e294 tick 1150, her at 26,26).
+    const her = this.verzik(context);
+    const loneSpawn = this.phase === "p3" && her && edgeDistance(her.position, her.size, tiles.loneNylocasSpawn) <= 2 ? tiles.nylocasSpawns[0] : tiles.loneNylocasSpawn;
     for (let i = 0; i < count; i++) {
       const player = players.length > 1 ? pick(this.random, players) : players[0];
-      const position = players.length === 1 ? tiles.loneNylocasSpawn : spawns.splice(Math.floor(this.random() * spawns.length), 1)[0];
+      const position = players.length === 1 ? loneSpawn : spawns.splice(Math.floor(this.random() * spawns.length), 1)[0];
       const type = pick(this.random, ["ischyros", "toxobolos", "hagios"]);
       const id = `verzik-nylocas-${this.nextId++}`;
       context.spawnNpc(this.actor({ id, npcTypeId: npcTypeIds[type], size: sizes.nylocas, position, hp: p2.nylocasHitpoints, extra: { blocksNpcMovement: false, passThruNpcs: true } }));
