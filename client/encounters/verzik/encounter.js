@@ -25,6 +25,7 @@ import { isCorrectProtectionPrayer } from "../../engine/damage.js";
 import { isNpcBoundAtTick } from "../../engine/npcState.js";
 import { CollisionFlag, createCollisionMap } from "../../engine/collision.js";
 import { hasLineOfSight } from "../../engine/attackRange.js";
+import { clearPlayerAttackTarget } from "../../engine/playerAttack/launch.js";
 import { getCanonicalEquipmentId, getEquipmentDefinition } from "../../data/equipment.js";
 import { rollNpcAttack } from "../shared/npcAttack.js";
 import { buildActorVisualTarget, faceActorToward, healNpc } from "../shared/npcHelpers.js";
@@ -115,7 +116,14 @@ const p2 = {
   slamHitTicks: 1, // OBS (18 raids): the hitsplat (99 of 102) and the throw (101 of 102) the tick after her sequence
   slamMaxHit: 45, // WIKI: rolls against crush defence; Protect from Melee does nothing (OBS: 73 of 102 slams hit 0; one 46)
   slamKnockback: 3, // WIKI
-  slamStunTicks: 5, // WIKI "3 seconds"
+  // WIKI: stunned for "3 seconds". OBS (16 third-party Normal Mode team recordings, 2026-12): the player stands from
+  // the tick of her sequence (59 of 59 kept their tile through it, 19 of them clicking), and eats and changes prayer
+  // while he is thrown (food and an overhead took effect 2 ticks into it). OBS (Blert, 250 Normal Mode raids archived
+  // 2026-12-18): he attacks again 4 ticks after the throw at the earliest (17 players, none sooner:
+  // blert.io/raids/tob/ff196fc1-fefe-4c13-8656-67d28890e2e2 her sequence on tick 470, the throw 471, his attack
+  // 475), and steps 6 ticks after it (all 25 lone players at that or later).
+  slamAttackTicks: 4,
+  slamStunTicks: 6,
   stompMaxHit: 82, // WIKI: under her, always a hit
   lightningBounces: 4, // WIKI
   // WIKI (Strategies): a distant teammate cannot take the ball. OBS: 55 player-to-player
@@ -578,7 +586,20 @@ export class VerzikEncounter {
     this.runTasks(context);
     if (this.phase === "p2") this.tickPhase2(context);
     if (this.phase === "p3") this.tickPhase3(context);
-    for (const [id, hold] of this.held) if (this.now >= hold.until || !this.player(id)) this.held.delete(id);
+    for (const [id, hold] of this.held) {
+      const player = this.player(id);
+      if (this.now >= hold.until || !player) this.held.delete(id);
+      else if (hold.stunned) {
+        // Stunned, he eats and prays (p2.slamStunTicks). His click on an NPC waits for `attackFrom`.
+        if (this.now < hold.attackFrom) {
+          if (player.attackTarget) hold.click = { attackTarget: player.attackTarget, manualCastSpell: player.manualCastSpell };
+          clearPlayerAttackTarget(player);
+        } else if (hold.click) {
+          if (!player.attackTarget) Object.assign(player, hold.click, { attackInteractionActive: true });
+          delete hold.click;
+        }
+      }
+    }
     return this.flush();
   }
   processNpcTick(npc, context) {
@@ -649,7 +670,7 @@ export class VerzikEncounter {
   }
   // A player she throws (her slam, her stomp, a falling pillar, her turning solid for the webs) goes there at his own
   // step of the tick, through the engine's `place`: he is seen to move there, not to vanish and appear.
-  // A player who is stunned or bound does not move; a stunned one does nothing at all (getEngineRules). His last
+  // A player who is stunned or bound does not move; a stunned one does not attack either (resolveHazards). His last
   // step is cleared too: left as it was, the scene drew him going back and forth between its two tiles every tick.
   moveDisplacedPlayer(player, targetTile, place) {
     const push = this.pushes.get(player.id);
@@ -667,10 +688,6 @@ export class VerzikEncounter {
   getEngineRules() {
     return {
       onPlayerDamageTaken: (hit) => recordVerzikDamage(this, hit),
-      playerInputLocked: ({ player, tick }) => {
-        const hold = this.held.get(player?.id);
-        return !!hold && hold.stunned === true && tick < hold.until;
-      },
       // WIKI: the Dawnbringer "ignores accuracy rolls" against her shield.
       playerAlwaysAccurate: ({ player }, { target }) => target?.id === actorIds.phase1 && player?.equipment?.weapon === dawnbringerId,
       playerDamageOnNpc: (damage, { attacker, target, attack }) => this.playerHit(damage, attacker, target, attack),
@@ -942,7 +959,7 @@ export class VerzikEncounter {
   knockBack(context, npc, player, distance, stunTicks) {
     const to = this.pushedFrom(centreOf(npc.position, npc.size), player.position, distance + (inFootprint(npc.position, npc.size, player.position) ? 2 : 0));
     if (!sameTile(to, player.position)) this.pushes.set(player.id, to);
-    if (stunTicks) this.held.set(player.id, { until: this.now + stunTicks, stunned: true });
+    if (stunTicks) this.held.set(player.id, { until: this.now + stunTicks, stunned: true, attackFrom: this.now + stunTicks });
   }
   stomp(npc, context, under) {
     // OBS (2 Entry Mode stomps): her words. Not seen in the Normal Mode recordings read (no stomp among them is known).
@@ -962,6 +979,8 @@ export class VerzikEncounter {
     this.sound(context, "slamSwing", at, 25);
     const roll = rollNpcAttack({ attacker: npc, target: player, random: this.random, plan: { formulaStyle: "melee_crush", damageType: "melee", attackKind: "melee_crush", maxHit: p2.slamMaxHit, impactDelayTicks: p2.slamHitTicks, sourceDeathPolicy: "persist" } });
     const damage = roll?.accuracySucceeded ? roll.rolledDamage : 0;
+    const thrownAt = this.now + p2.slamHitTicks;
+    this.held.set(player.id, { until: thrownAt + p2.slamStunTicks, stunned: true, attackFrom: thrownAt + p2.slamAttackTicks });
     this.later(p2.slamHitTicks, (ctx) => {
       const struck = this.player(player.id, ctx);
       const her = this.verzik(ctx);
@@ -970,7 +989,7 @@ export class VerzikEncounter {
       this.show(ctx, { graphics: [this.onActor(spotAnims.slamStun, struck, 0, 124)] });
       this.sound(ctx, "slamLands", struck.position);
       this.sound(ctx, "slamThrown", struck.position);
-      this.knockBack(ctx, her, struck, p2.slamKnockback, p2.slamStunTicks);
+      this.knockBack(ctx, her, struck, p2.slamKnockback, 0);
     });
   }
   // The ball: it lands on a player, then goes on to another; she takes it if she is between them.

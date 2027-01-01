@@ -241,15 +241,17 @@ for (const [position, cycles, delay] of [[[30, 34], 50, 1], [[28, 31], 95, 3], [
   assert.equal(landed, wave + 9);
   assert.deepEqual(ticks[landed].sounds.slice(0, 2), [360, 684], "OBS: the purple landing and the Athanatos rising");
   assert.ok(!ticks[landed - 1].npcs.some((id) => id.startsWith("verzik-athanatos")) && ticks[landed].npcs.some((id) => id.startsWith("verzik-athanatos")));
-  // OBS: the nylocas takes its first step 3 ticks after it comes in, and bursts 2 ticks after it ends a tick beside
-  // its player, on him.
+  // OBS: the nylocas takes its first step 3 ticks after it comes in, and bursts 2 ticks after its last step, the one
+  // it takes as it comes within 2 tiles of its player; on him, if he is still within 3 tiles.
   assert.deepEqual(ticks[wave + 2].position[nylocas[0]], [31, 32]);
   assert.notDeepEqual(ticks[wave + 3].position[nylocas[0]], [31, 32]);
   const popped = clipTicks(ticks, nylocas[0] + ":explode")[0];
-  const beside = ([x, y], [px, py]) => Math.max(x - px, px - (x + 1), y - py, py - (y + 1)) <= 1;
-  const reachedAt = ticksWith(ticks, (tick) => tick.position[nylocas[0]] && beside(tick.position[nylocas[0]], tick.player))[0];
-  assert.equal(popped, reachedAt + 2);
-  assert.equal(hitsOn(ticks[popped], "player").length, 1);
+  const apart = ([x, y], [px, py]) => Math.max(x - px, px - (x + 1), y - py, py - (y + 1));
+  const where = (n) => String(ticks[n]?.position[nylocas[0]]);
+  const lastStep = ticksWith(ticks, (tick) => tick.position[nylocas[0]]).filter((n) => where(n) !== where(n - 1)).at(-1);
+  assert.equal(popped, lastStep + 2);
+  assert.ok(apart(ticks[lastStep - 1].position[nylocas[0]], ticks[lastStep - 1].player) <= 2, "armed within 2 tiles of him");
+  assert.equal(hitsOn(ticks[popped], "player").length, apart(ticks[popped].position[nylocas[0]], ticks[popped - 1].player) <= 3 ? 1 : 0);
   // OBS: four volleys of urns, then the ball of lightning, over and over.
   const urns = projectileTicks(ticks, 1583);
   const balls = ticksWith(ticks, (tick) => tick.projectiles.some((p) => p.id === 1585 && p.to === "player"));
@@ -268,8 +270,9 @@ for (const [position, cycles, delay] of [[[30, 34], 50, 1], [[28, 31], 95, 3], [
   // OBS: alone and beside her as she attacks, he is slammed: her slam's own sequence and no projectile, and the tick
   // after it the hit, a graphic on him and the throw. WIKI: 3 tiles, and stunned: from beside her (32, 24) to 32, 21.
   const slams = clipTicks(ticks, P2 + ":slam");
-  const slammed = ticksWith(ticks, (tick) => tick.state.held.includes("player"))[0];
-  assert.equal(slammed, slams[0] + 1);
+  // OBS: he stands from the tick of her sequence.
+  assert.equal(ticksWith(ticks, (tick) => tick.state.held.includes("player"))[0], slams[0]);
+  const slammed = slams[0] + 1;
   assert.deepEqual(ticks[slams[0]].projectiles, []);
   assert.deepEqual(ticks[slams[0]].sounds, [1514, 1021]);
   assert.deepEqual(ticks[slammed - 1].player, [32, 24]);

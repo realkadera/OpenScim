@@ -231,6 +231,29 @@ for (const [dx, damage] of [[0, 56], [2, 40], [3, 24], [4, 7], [5, undefined]]) 
   }
 }
 
+// OBS: slammed, a player stands from the tick of her sequence and steps again 6 ticks after the throw; his input is
+// not locked (he eats and prays), but his click on her waits until 4 ticks after the throw.
+{
+  const { fight, context, boss, players: [a] } = room("p2");
+  a.kind = "player";
+  a.stats = Object.fromEntries(["attack", "strength", "defence", "ranged", "magic"].map((key) => [key, { current: 99 }]));
+  a.equipmentStats = { defenceCrush: 300 };
+  a.position = [32, 24];
+  fight.now = 10;
+  fight.slam(boss, context, a);
+  assert.equal(fight.getEngineRules().playerInputLocked, undefined);
+  const still = () => fight.moveDisplacedPlayer(a, null, (position) => { a.position = [...position]; }) === false;
+  assert.ok(still(), "on the tick of her sequence");
+  for (let tick = 11; tick <= 17; tick++) {
+    a.attackTarget ??= boss.id; // he clicks her every tick until the click holds
+    fight.resolveHazards({ ...context, tick });
+    assert.equal(a.attackTarget, tick < 15 ? null : boss.id, "his click on tick " + tick);
+    if (tick === 11) assert.equal(fight.moveDisplacedPlayer(a, null, (position) => { a.position = [...position]; }), true, "thrown");
+    else assert.equal(still(), tick < 17, "his step on tick " + tick);
+  }
+  assert.deepEqual(a.position, [32, 21]);
+}
+
 // OBS: lightning can bounce 9 tiles. The upper bound is inferred.
 for (const [distance, bounces] of [[9, true], [10, false]]) {
   const { fight, context, players: [a, b], events } = room("p2");
