@@ -102,6 +102,8 @@ const victoryTicks = 3;
 // OBS: a raid death is not the end: the player wakes on the floor above and walks back in (24 deaths in the Olm's
 // room, the fight going on each time). He lies dead 8 ticks (836 from the third), wakes above, and is back down the
 // rope, where the run starts, 12 ticks after the death (24 of 24); the first step he takes is the tick after.
+const knockbackSeq = 1114; // CACHE: player knockback
+const knockbackCycles = 30; // Inferred: slide over one game tick, ready to move on the next.
 const respawnTile = [...playerStart];
 const respawnHeldTicks = 12;
 // WIKI: Great Olm and Chambers of Xeric/Strategies. Solo max hit increases
@@ -1069,8 +1071,7 @@ class GreatOlmEncounter {
     return {
       playerDamageOnNpc: (damage, { target, attack }) => this.playerDamage(damage, target, attack),
       playerAlwaysAccurate: (context, attack) => this.floor.fires.includes(attack.target?.id),
-      // Forced movement consumes this step. A portal or flame wall also drops
-      // the next input. After a crystal shunt the player can click immediately.
+      // A shove consumes this step. Only a portal drops the next input.
       // After a death he is held where he comes back down until he would be there (respawn).
       playerMovementLocked: (rules) => rules.tick < this.floor.boundUntil || rules.tick === this.forcedMoveAt,
       clearWalkTarget: (rules) => rules.tick === this.forcedMoveAt && this.discardInputAt === -1,
@@ -1106,6 +1107,18 @@ class GreatOlmEncounter {
   // tile beyond, two tiles in one tick (OBS: the click on [31, 33] at 2098, at [32, 32] at 2102 and [32, 34] at
   // 2103). The interface keeps handing in the tile clicked: he does not pass back on it until he clicks elsewhere.
   moveDisplacedPlayer(player, targetTile, place) {
+    // The destination is already authoritative for hazards and NPCs.
+    // Keep the slide path through the player step, even for a barrier click.
+    if (this.now === this.forcedMoveAt) {
+      if (this.discardInputAt === -1 && player.alive) {
+        this.context.tickEvents.emit({ type: "player_special_animation", sequenceId: knockbackSeq });
+        if (player.attackTarget && !(player.autoAttackPause?.targetId === player.attackTarget &&
+            player.autoAttackPause.resumeTick > this.now)) {
+          player.autoAttackPause = { targetId: player.attackTarget, resumeTick: this.now + 1 };
+        }
+      }
+      return false;
+    }
     if (this.passedOn && !(targetTile && sameTile(targetTile, this.passedOn))) this.passedOn = null;
     if (player.attackTarget || !targetTile || !onBarrier(targetTile)) return undefined;
     const [x, y] = player.position;
@@ -1121,11 +1134,24 @@ class GreatOlmEncounter {
     place([x, barrier.row + across], across > 0 ? 1024 : 0);
     return true;
   }
-  movePlayer(context, tile, { allowNextInput = false } = {}) {
+  shovePlayer(context, tile) {
     const player = context.world.getPlayer();
-    context.teleportPlayer(tile, player.facing);
+    // Preserve the attack interaction and facing. The renderer follows
+    // this single segment at forced speed, without consuming run energy.
+    player.previousPosition = player.position;
+    player.position = [...tile];
+    player.movementPath = [[...tile]];
+    player.isMoving = true;
+    player.isRunning = false;
+    player.pendingItemPickup = null;
+    context.world.occupancy.syncActors(context.world.actors.values());
     this.forcedMoveAt = context.tick;
-    this.discardInputAt = allowNextInput ? -1 : context.tick + 1;
+    this.discardInputAt = -1;
+  }
+  teleportPlayer(context, tile) {
+    context.teleportPlayer(tile, context.world.getPlayer().facing);
+    this.forcedMoveAt = context.tick;
+    this.discardInputAt = context.tick + 1;
   }
   takeRuleOutcome() {
     const outcome = {};
@@ -1226,6 +1252,7 @@ class GreatOlmEncounter {
       kind: this.kind,
       state: {
         phase: this.phase,
+        ...(this.now === this.forcedMoveAt && this.discardInputAt === -1 ? { forcedMoveCycles: knockbackCycles } : {}),
         // The phase this run started at (the setup's "Start at" as the run began; a change applies at the next run).
         startPhase: this.headStart || this.meleeStart ? this.setup[startPhaseKey] : startPhases[this.startPhase],
         practice: !this.setup.greatOlmAutos || !this.setup.greatOlmPowers || !this.setup.greatOlmSpecials ||

@@ -1687,7 +1687,7 @@ await run({ ticks: 2 }, (tick, engine) => {
     const fires = [];
     const leaps = [];
     olm.animate = olm.message = olm.updateArena = () => {};
-    ctx.teleportPlayer = tile => leaps.push([ctx.tick, tile]);
+    olm.shovePlayer = (context, tile) => leaps.push([context.tick, tile]);
     olm.spawnFire = () => fires.push(ctx.tick);
     olm.hurt = (source, damage) => burns.push([source, ctx.tick, damage]);
     olm.crystalBurst(ctx);
@@ -2001,10 +2001,43 @@ for (const [maxHp, hits] of [[600, [12, 18]], [2100, [19, 58, 28]]]) {
     if (engine.getLastTickEvents().some((event) => event.type === "game_message" && /shunts you/.test(event.segments[0].text))) {
       shuntedAt = tick;
       assert.notDeepEqual(engine.player().position, [32, 41]);
+      assert.deepEqual(engine.player().previousPosition, [32, 41]);
+      assert.deepEqual(engine.player().movementPath, [engine.player().position]);
+      assert.equal(state(engine).forcedMoveCycles, 30);
+      assert.ok(engine.getLastTickEvents().some(e => e.type === "player_special_animation" && e.sequenceId === 1114));
     }
     if (shuntedAt !== null && tick === shuntedAt + 1) after = [...engine.player().position];
   });
   assert.deepEqual(after, [32, 41], "the shunt clears the old click but accepts a new one");
+}
+
+// A shove preserves the interaction and consumes only the current turn.
+// A portal really does teleport, cancelling the interaction and path.
+for (const portal of [false, true]) {
+  const swings = [];
+  await run({ ticks: 28, ...magicGear, equipment: { ...magicGear.equipment, weapon: 12899 },
+    attackStyles: { powered_staff: 0 },
+    script(tick, api) {
+      if (tick === 1) api.moveTo(32, 43);
+      if (tick === 25) attack(api, RIGHT);
+    },
+  }, (tick, engine) => {
+    const olm = engine.encounter;
+    if (tick === 24) olm.later(1, ctx => {
+      if (portal) olm.teleportPlayer(ctx, [31, 42]);
+      else olm.shovePlayer(ctx, [31, 42]);
+    });
+    if (tick === 25) {
+      assert.deepEqual(engine.player().position, [31, 42]);
+      assert.equal(engine.player().attackTarget, portal ? null : RIGHT);
+      assert.deepEqual(engine.player().movementPath, portal ? [] : [[31, 42]]);
+      assert.equal(state(engine).forcedMoveCycles, portal ? undefined : 30);
+      assert.equal(engine.isWalkTargetDropped(), true);
+    }
+    if (tick === 26) assert.equal(state(engine).forcedMoveCycles, undefined);
+    if (engine.getLastTickEvents().some(e => e.type === "attack_started" && e.sourceId === "player")) swings.push(tick);
+  });
+  assert.deepEqual(swings, portal ? [] : [26]);
 }
 
 // --- moved by the Olm, he stays moved: a crystal burst shunts him off the tile he clicked, and he does not walk back ---
@@ -2095,7 +2128,7 @@ for (const [maxHp, hits] of [[600, [12, 18]], [2100, [19, 58, 28]]]) {
   olm.now = ctx.tick;
   olm.random = () => rolls.shift() ?? .5;
   olm.message = () => {};
-  olm.movePlayer = olm.hurt = () => assert.fail("standing on the portal prevents teleport damage");
+  olm.teleportPlayer = olm.hurt = () => assert.fail("standing on the portal prevents teleport damage");
   olm.animate = (context, _, graphics) => {
     for (const g of graphics) if (g.target.kind === "tile") markers.push([context.tick, g.target.position]);
   };
