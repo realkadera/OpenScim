@@ -387,10 +387,12 @@ for (const [position, cycles, delay] of [[[30, 34], 50, 1], [[28, 31], 95, 3], [
   const enrage = ticksWith(ticks, (tick) => tick.said.includes("I'm not finished with you just yet!"))[0];
   assert.equal(enrage, 300);
   assert.equal(ticks[enrage].npcs.filter((id) => id.startsWith("verzik-tornado")).length, 1);
-  // The shout during webs preserves their recovery, then attacks are 5 ticks apart.
+  // OBS (Blert): the shout once her webs are thrown and she can move again, 37 ticks from the cast here: her next
+  // attack 5 ticks on, not the webs' 40, then attacks 5 ticks apart.
   assert.equal(ticks[enrage].state.special, "webs");
+  assert.equal(enrage, secondWebs + 37);
   const enraged = autos.filter((tick) => tick > enrage);
-  assert.deepEqual(enraged.slice(0, 2), [secondWebs + 40, secondWebs + 45]);
+  assert.deepEqual(enraged.slice(0, 2), [enrage + 5, enrage + 10]);
   // WIKI: a tornado that reaches him takes half his hitpoints (49 of 99) and heals her three times that.
   const sapped = ticksWith(ticks, (tick) => tick.messages.includes("Verzik Vitur saps your health and powers up!"))[0];
   assert.ok(hitsOn(ticks[sapped], "player").includes(49));

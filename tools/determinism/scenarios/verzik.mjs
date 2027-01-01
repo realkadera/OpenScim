@@ -120,7 +120,7 @@ export const scenarios = [
     kind: KIND,
     start: entrance,
     seed: 17,
-    ticks: 420,
+    ticks: 440,
     mechanics: { infiniteHealth: true, verzikStartPhase: "p3" },
     ...scythe,
     script(tick, api) {

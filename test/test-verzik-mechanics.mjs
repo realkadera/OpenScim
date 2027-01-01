@@ -720,6 +720,26 @@ for (const [x, y] of [[18, 15], [46, 34], [32, 24]]) {
   }
 }
 
+// OBS: an attack due as she enrages goes ahead. Otherwise her next is 5 ticks on, also after her pools' blast and
+// once her webs are thrown; while her pools charge or she throws her webs, the special keeps its time.
+for (const [special, nextAttackAt, expected] of [
+  [null, 50, 50],
+  [null, 53, 55],
+  [{ name: "greenBall", startedAt: 45 }, 57, 55],
+  [{ name: "yellows", startedAt: 40 }, 61, 61],
+  [{ name: "yellows", startedAt: 33 }, 54, 55],
+  [{ name: "webs", castAt: null }, Infinity, Infinity],
+  [{ name: "webs", castAt: 40, solidUntil: 71 }, 80, 80],
+  [{ name: "webs", castAt: 14, solidUntil: 45 }, 54, 55],
+]) {
+  const { fight, context, boss } = room("p3");
+  fight.now = 50;
+  fight.special = special;
+  fight.nextAttackAt = nextAttackAt;
+  fight.enrage(boss, context);
+  assert.equal(fight.nextAttackAt, expected);
+}
+
 // Both seeds roll accurate attacks at the top of the damage range.
 // OBS: no swings on the first attack, or when moving from under or out of range.
 for (const [previousY, opening, swing] of [[21, false, true], [21, true, false], [20, false, false], [22, false, false]]) {

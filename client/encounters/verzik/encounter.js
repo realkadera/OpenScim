@@ -259,7 +259,13 @@ const p3 = {
   greenBallNextAttack: 12, // OBS
   greenBallShare: 0.75, // WIKI: 75% of the Hitpoints level, 74 at 99
   enrageShare: 0.2, // WIKI
-  enrageNextAttack: 5, // OBS (Normal Mode): her next attack 5 ticks after the shout, whenever her last was (14 of 15)
+  // OBS (Normal Mode): her next attack 5 ticks after the shout, whenever her last was (14 of 15). OBS (Blert, 250
+  // Normal Mode raids archived 2026-12-18): an attack due on the tick of the shout goes ahead, and her next is 5 on
+  // (20 of 20: blert.io/raids/tob/73846f37-2aca-4c57-9458-4d75fe4615d7 attacks on ticks 1159, 1166 and 1171). The 5
+  // ticks also replace what is left of the 21 after her pools' blast (13 of 13:
+  // blert.io/raids/tob/6bf521d1-4d18-4fcb-b2e4-a0146b2dc165 pools on 488, shout on 508, attack on 513). While she
+  // stands still for her webs, or her pools charge, the special keeps its own time.
+  enrageNextAttack: 5,
   tornadoShare: 0.5, // WIKI: half the player's current hitpoints
   tornadoMinimum: 5, // WIKI
   tornadoHealTimes: 3, // WIKI
@@ -1474,10 +1480,15 @@ export class VerzikEncounter {
       this.hurt(player, "Verzik Vitur's green ball", Math.floor((player.stats?.hitpoints?.level ?? player.vitals.maxHp) * p3.greenBallShare));
     });
   }
+  // She stands still: on her way to the middle and as she throws her webs, and while her yellow pools charge.
+  heldStill() {
+    if (this.special?.name === "webs") return this.special.castAt === null || this.now < this.special.solidUntil;
+    return this.special?.name === "yellows" && this.now < this.special.startedAt + p3.yellowsBlastTicks;
+  }
   enrage(npc, context) {
     this.enraged = true;
     this.say(context, npc.id, "I'm not finished with you just yet!");
-    if (!this.special) this.nextAttackAt = this.now + p3.enrageNextAttack;
+    if (this.now < this.nextAttackAt && !this.heldStill()) this.nextAttackAt = this.now + p3.enrageNextAttack;
     const players = this.players(context);
     // Inferred: if their turns already passed, wait until the next NPC band.
     const firstMoveAt = this.now + (this.random() < p3.initialTornadoDelayChance ? 1 : 0);
