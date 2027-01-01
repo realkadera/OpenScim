@@ -40515,13 +40515,18 @@ var LocRenderer = class {
 // play-test of 2026-11-27). A face lying flat within a larger face of the same model, at its height, is drawn one
 // height unit above it for each such face (a tile is 128): a lift no one sees, and the pattern stays on top.
 var FLOOR_DECORATION_FACE_LIFT = 1 / 128;
+// Models past this many faces are skipped: the search compares every face with every other. Objects that opt in
+// through layeredFloorLocIds are larger (the Wardens' final room has floor pieces of 1334 faces), and take the higher
+// limit; each model is worked out once.
+var FLOOR_DECORATION_MAX_FACES = 256;
+var LAYERED_FLOOR_MAX_FACES = 2048;
 var floorDecorationFaceLiftsByModel = new WeakMap();
 function floorDecorationFaceLifts(model) {
   let lifts = floorDecorationFaceLiftsByModel.get(model);
   if (lifts === undefined) {
     lifts = null;
     const faces = model.faceCount;
-    if (faces > 1 && faces <= 256) {
+    if (faces > 1 && faces <= FLOOR_DECORATION_MAX_FACES) {
       const x = model.verticesX;
       const y = model.verticesY;
       const z = model.verticesZ;
@@ -40568,8 +40573,105 @@ function floorDecorationFaceLifts(model) {
   }
   return lifts ? { faceLifts: lifts } : {};
 }
+// Objects that opt in through layeredFloorLocIds: flat faces laid on one another, sometimes three deep, with render
+// priorities (the Wardens' obelisk ring 45540). The game draws a model's faces by priority, so of two flat faces
+// that overlap at one height the higher priority shows. Here each such face is drawn one height unit above every
+// face it covers: priority first, then the floor decoration rule (the smaller face lies on the larger), then face
+// order. Ordinary floor decorations keep floorDecorationFaceLifts.
+var layeredFaceLiftsByModel = new WeakMap();
+function layeredFaceLifts(model) {
+  let lifts = layeredFaceLiftsByModel.get(model);
+  if (lifts === undefined) {
+    lifts = null;
+    const faces = model.faceCount;
+    if (faces > 1 && faces <= LAYERED_FLOOR_MAX_FACES) {
+      const x = model.verticesX;
+      const y = model.verticesY;
+      const z = model.verticesZ;
+      const priorities = model.faceRenderPriorities;
+      const priority = (f) => (priorities ? priorities[f] : model.priority) ?? 0;
+      const corners = (f) => [model.indices1[f], model.indices2[f], model.indices3[f]];
+      const cross = (ax, az, bx, bz, cx, cz) => (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+      const flat = [];
+      for (let f = 0; f < faces; f++) {
+        const [a, b, c] = corners(f);
+        if (y[a] !== y[b] || y[b] !== y[c]) {
+          continue;
+        }
+        const px = (x[a] + x[b] + x[c]) / 3;
+        const pz = (z[a] + z[b] + z[c]) / 3;
+        flat.push({
+          f,
+          height: y[a],
+          area: Math.abs(cross(x[a], z[a], x[b], z[b], x[c], z[c])),
+          centre: [px, pz],
+          // The centre and a point toward each corner: overlap is found even where a face straddles two others.
+          points: [[px, pz], ...[a, b, c].map((v) => [0.6 * x[v] + 0.4 * px, 0.6 * z[v] + 0.4 * pz])],
+        });
+      }
+      const inside = (f, [px, pz], strict) => {
+        const [a, b, c] = corners(f);
+        const d1 = cross(x[a], z[a], x[b], z[b], px, pz);
+        const d2 = cross(x[b], z[b], x[c], z[c], px, pz);
+        const d3 = cross(x[c], z[c], x[a], z[a], px, pz);
+        return strict
+          ? (d1 > 0 && d2 > 0 && d3 > 0) || (d1 < 0 && d2 < 0 && d3 < 0)
+          : !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+      };
+      // below[i]: the flat faces face i is drawn over.
+      const below = flat.map(() => []);
+      for (let i = 0; i < flat.length; i++) {
+        for (let j = i + 1; j < flat.length; j++) {
+          const p = flat[i];
+          const q = flat[j];
+          if (p.height !== q.height) {
+            continue;
+          }
+          if (!p.points.some((point) => inside(q.f, point, true)) && !q.points.some((point) => inside(p.f, point, true))) {
+            continue;
+          }
+          let top;
+          if (priority(p.f) !== priority(q.f)) {
+            top = priority(p.f) > priority(q.f) ? i : j;
+          } else if (p.area < q.area && inside(q.f, p.centre, false)) {
+            top = i;
+          } else if (q.area < p.area && inside(p.f, q.centre, false)) {
+            top = j;
+          } else {
+            top = j;
+          }
+          below[top].push(top === i ? j : i);
+        }
+      }
+      // Each face sits one unit above the highest face it covers (a few rounds; a cycle stops at the last).
+      const level = new Array(flat.length).fill(0);
+      for (let round = 0, changed = true; changed && round < 8; round++) {
+        changed = false;
+        for (let i = 0; i < flat.length; i++) {
+          for (const j of below[i]) {
+            if (level[i] < level[j] + 1) {
+              level[i] = level[j] + 1;
+              changed = true;
+            }
+          }
+        }
+      }
+      for (let i = 0; i < flat.length; i++) {
+        if (level[i] > 0) {
+          lifts ??= new Float32Array(faces);
+          lifts[flat[i].f] = level[i] * FLOOR_DECORATION_FACE_LIFT;
+        }
+      }
+    }
+    layeredFaceLiftsByModel.set(model, lifts);
+  }
+  return lifts ? { faceLifts: lifts } : {};
+}
 function i_(e, a) {
   const { loader: loader, locs: locs } = e;
+  // Optional: objects other than floor decorations that are laid out the same way, a base with a pattern at its
+  // own height (the Wardens' floor tiles are game objects). Their patterns get the same lift.
+  const layeredFloorLocIds = new Set(e.options?.layeredFloorLocIds);
   const s = [];
   const r = [];
   const i = new Map();
@@ -40694,7 +40796,11 @@ function i_(e, a) {
         modelMatrix: f,
         ambient: locType.ambient + 64,
         contrast: locType.contrast + 768,
-        ...(b === "floor" ? floorDecorationFaceLifts(w) : {}),
+        ...(layeredFloorLocIds.has(location.id)
+          ? layeredFaceLifts(w)
+          : b === "floor"
+            ? floorDecorationFaceLifts(w)
+            : {}),
       };
       if (k && b) {
         r.push({
