@@ -78,20 +78,23 @@ try {
   await page.evaluate(() => engine.setMechanicsConfig({ ...engine.mechanicsConfig, greatOlmCycle: false, greatOlmVision: false }));
   await page.locator(".olm-cycle").waitFor({ state: "detached", timeout: 120000 });
 
-  // A raid's death is not the end: the player stands up outside the barrier and the application shows no death screen.
-  const death = await page.evaluate(() => {
+  // The standard retry opens a new fight with movement available.
+  await page.evaluate(() => {
     engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: false });
     engine.player().vitals.hp = 1;
-    for (let tick = 0; tick < 60; tick++) {
-      engine.advanceTick([...engine.player().position]);
-      const respawned = engine.getLastTickEvents().find((event) => event.type === "player_respawned");
-      if (respawned) return { at: respawned.position, alive: engine.player().alive, hp: engine.player().vitals.hp };
-    }
-    return null;
+    engine.encounter.hurt("Crystal burst", 25);
   });
-  assert.deepEqual(death, { at: [32, 23], alive: true, hp: 99 });
-  await page.waitForTimeout(2000);
-  assert.ok(!(await page.evaluate(() => document.body.innerText.includes("YOU DIED"))), "no death screen");
+  const death = page.getByRole("dialog", { name: "Death Screen" });
+  await death.waitFor({ timeout: 120000 });
+  await death.getByRole("button", { name: /Restart fight/i }).click();
+  await death.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => engine.player().alive && engine.player().position[1] === 23);
+  const retry = await page.evaluate(() => {
+    engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: true });
+    for (let tick = 0; tick < 28; tick++) engine.advanceTick(engine.player().position[1] < 34 ? [32, 33] : [31, 43]);
+    return [engine.getFailedCondition(), engine.getEncounterSnapshot().state.phase, engine.player().position];
+  });
+  assert.deepEqual(retry, [null, "active", [31, 43]]);
 
   // Killed; the application's own loop ends the fight.
   await page.evaluate(() => engine.setBossHp(0));

@@ -3,8 +3,8 @@
 // 4-tick beat; a sphere not prayed against takes half his hitpoints; both
 // claws of a phase dead, it rises on the other wall 38 ticks after; in the
 // last phase a claw grows back while the other lives; the flame wall's fires
-// block their tiles until a water spell douses one; a death sends the player
-// back outside the barrier, whole, and the fight goes on, after the kill too;
+// block their tiles until a water spell douses one; a death ends the attempt
+// unless the head has already fallen;
 // the barrier is passed only by clicking it, and from outside it no part can
 // be attacked; lightning strikes the first tile of its column; the Olm rises
 // only as he first comes in.
@@ -1127,8 +1127,7 @@ for (const protect of [true, false]) {
   }
 }
 
-// A lethal burst over an acid pool must not carry the next hit through
-// respawn. With enough HP both hits still land on the same tick.
+// A lethal burst ends the attempt. With enough HP both hits still land.
 for (const hp of [1, 99]) {
   await run({
     ticks: 25, mechanics: { greatOlmFirstWall: "west", infiniteHealth: false },
@@ -1142,8 +1141,8 @@ for (const hp of [1, 99]) {
       engine.encounter.hurt("Acid", 5);
     }
     if (tick === 25) {
-      assert.equal(engine.player().vitals.hp, hp === 1 ? 99 : 69);
-      assert.equal(engine.getLastTickEvents().some((event) => event.type === "player_respawned"), hp === 1);
+      assert.equal(engine.player().vitals.hp, hp === 1 ? 0 : 69);
+      assert.equal(engine.getFailedCondition(), hp === 1 ? "Death" : null);
     }
   });
 }
@@ -1687,7 +1686,7 @@ await run({ ticks: 2 }, (tick, engine) => {
     const fires = [];
     const leaps = [];
     olm.animate = olm.message = olm.updateArena = () => {};
-    ctx.teleportPlayer = tile => leaps.push([ctx.tick, tile]);
+    olm.shovePlayer = (context, tile) => leaps.push([context.tick, tile]);
     olm.spawnFire = () => fires.push(ctx.tick);
     olm.hurt = (source, damage) => burns.push([source, ctx.tick, damage]);
     olm.crystalBurst(ctx);
@@ -1778,52 +1777,28 @@ await run({ ticks: 2 }, (tick, engine) => {
   assert.equal(put, false, "and no fire is put out");
 }
 
-// --- a death is not the end: he comes back down the rope outside the barrier, whole, and the Olm fights on ---
-// --- he is gone the 12 ticks of the death and the climb (OBS 24 of 24), and steps the tick after ---
-{
-  let respawned = null;
-  let after = null;
-  let movedAt = null;
-  const result = await run({ ticks: 110, mechanics: { greatOlmFirstWall: "west" }, startHp: 1, script: (tick, api) => (tick === 1 || (respawned !== null && tick > respawned)) && api.moveTo(31, 43) }, (tick, engine) => {
-    const at = engine.player().position;
-    if (respawned !== null && movedAt === null && (at[0] !== 32 || at[1] !== 23)) movedAt = tick;
-    const event = engine.getLastTickEvents().find((each) => each.type === "player_respawned");
-    if (respawned === null && event) {
-      respawned = tick;
-      const player = engine.player();
-      // (the harness walks him on toward the clicked tile: the event tells where he stood up)
-      after = { alive: player.alive, hp: player.vitals.hp, position: event.position, deaths: state(engine).deaths };
-    }
-  });
-  assert.ok(respawned !== null, "the first hit on 1 hitpoint kills him");
-  assert.deepEqual(after, { alive: true, hp: 99, position: [32, 23], deaths: 1 });
-  assert.equal(movedAt - respawned, 13, "held through the 12 ticks after the death, clicking all along");
-  assert.notEqual(result.outcome?.phase ?? result.outcome, "failed", "the run goes on");
-}
-
-// --- what was coming at him dies with him: a portal called before his death does not take him after it ---
-{
-  let respawnedAt = null;
-  let taken = false;
-  let hitAfter = 0;
+// A lethal shot or a hazard during a portal ends the attempt in place.
+for (const hazard of [false, true]) {
+  let diedAt = null;
   await run({
-    ticks: 70, mechanics: { greatOlmFirstWall: "west" },
-    script: (tick, api) => {
+    ticks: 110, mechanics: { greatOlmFirstWall: "west" }, startHp: hazard ? 99 : 1,
+    script(tick, api) {
       if (tick === 1) api.moveTo(31, 43);
+      if (!hazard) return;
       if (tick === 25) api.act({ type: "encounterCommand", command: { encounter: KIND, type: "claw", special: "teleport" } });
-      // Two ticks into the portal, a blow that kills him (the encounter's own hazard list, as its powers use it).
-      if (tick === 28) api.engine.encounter.pending.push({ source: "Test", baseDamage: 99, attackType: "typeless", playerPosition: [...api.player().position] });
-      if (tick === 29) api.moveTo(32, 23); // and he waits outside
+      if (tick === 28) api.engine.encounter.hurt("Test", 99);
     },
   }, (tick, engine) => {
-    const events = engine.getLastTickEvents();
-    if (respawnedAt === null && events.some((event) => event.type === "player_respawned")) respawnedAt = tick;
-    if (events.some((event) => event.type === "game_message" && /taken to a random spot|no effect/.test(event.segments[0].text))) taken = true;
-    if (respawnedAt !== null && tick > respawnedAt) hitAfter += events.filter((event) => event.type === "hit_applied" && event.targetId === "player").length;
+    assert.ok(!engine.getLastTickEvents().some(e => e.type === "player_respawned"));
+    if (!engine.player().alive) {
+      assert.equal(engine.getFailedCondition(), "Death");
+      assert.ok(engine.player().position[1] >= 34);
+      assert.equal(engine.canAdvanceTick(), false);
+      diedAt = tick;
+    }
   });
-  assert.ok(respawnedAt !== null, "he died and stood up outside");
-  assert.equal(taken, false, "the portal of his last life does not take him");
-  assert.equal(hitAfter, 0, "nothing of the Olm's reaches him outside");
+  assert.ok(diedAt !== null);
+  if (hazard) assert.equal(diedAt, 28);
 }
 
 // --- the barrier is solid: a click past it does not go through; a click on it ("Pass") takes him through from the ---
@@ -2001,10 +1976,43 @@ for (const [maxHp, hits] of [[600, [12, 18]], [2100, [19, 58, 28]]]) {
     if (engine.getLastTickEvents().some((event) => event.type === "game_message" && /shunts you/.test(event.segments[0].text))) {
       shuntedAt = tick;
       assert.notDeepEqual(engine.player().position, [32, 41]);
+      assert.deepEqual(engine.player().previousPosition, [32, 41]);
+      assert.deepEqual(engine.player().movementPath, [engine.player().position]);
+      assert.equal(state(engine).forcedMoveCycles, 30);
+      assert.ok(engine.getLastTickEvents().some(e => e.type === "player_special_animation" && e.sequenceId === 1114));
     }
     if (shuntedAt !== null && tick === shuntedAt + 1) after = [...engine.player().position];
   });
   assert.deepEqual(after, [32, 41], "the shunt clears the old click but accepts a new one");
+}
+
+// A shove preserves the interaction and consumes only the current turn.
+// A portal really does teleport, cancelling the interaction and path.
+for (const portal of [false, true]) {
+  const swings = [];
+  await run({ ticks: 28, ...magicGear, equipment: { ...magicGear.equipment, weapon: 12899 },
+    attackStyles: { powered_staff: 0 },
+    script(tick, api) {
+      if (tick === 1) api.moveTo(32, 43);
+      if (tick === 25) attack(api, RIGHT);
+    },
+  }, (tick, engine) => {
+    const olm = engine.encounter;
+    if (tick === 24) olm.later(1, ctx => {
+      if (portal) olm.teleportPlayer(ctx, [31, 42]);
+      else olm.shovePlayer(ctx, [31, 42]);
+    });
+    if (tick === 25) {
+      assert.deepEqual(engine.player().position, [31, 42]);
+      assert.equal(engine.player().attackTarget, portal ? null : RIGHT);
+      assert.deepEqual(engine.player().movementPath, portal ? [] : [[31, 42]]);
+      assert.equal(state(engine).forcedMoveCycles, portal ? undefined : 30);
+      assert.equal(engine.isWalkTargetDropped(), true);
+    }
+    if (tick === 26) assert.equal(state(engine).forcedMoveCycles, undefined);
+    if (engine.getLastTickEvents().some(e => e.type === "attack_started" && e.sourceId === "player")) swings.push(tick);
+  });
+  assert.deepEqual(swings, portal ? [] : [26]);
 }
 
 // --- moved by the Olm, he stays moved: a crystal burst shunts him off the tile he clicked, and he does not walk back ---
@@ -2095,7 +2103,7 @@ for (const [maxHp, hits] of [[600, [12, 18]], [2100, [19, 58, 28]]]) {
   olm.now = ctx.tick;
   olm.random = () => rolls.shift() ?? .5;
   olm.message = () => {};
-  olm.movePlayer = olm.hurt = () => assert.fail("standing on the portal prevents teleport damage");
+  olm.teleportPlayer = olm.hurt = () => assert.fail("standing on the portal prevents teleport damage");
   olm.animate = (context, _, graphics) => {
     for (const g of graphics) if (g.target.kind === "tile") markers.push([context.tick, g.target.position]);
   };
@@ -2520,5 +2528,5 @@ for (const [maxHp, hits] of [[600, [12, 18]], [2100, [19, 58, 28]]]) {
   }
 }
 
-console.log("Great Olm: its views and turns, its beat, a sphere, the side it rises on, the claw that grows back, the flame wall and its escape, a death sent back outside the barrier, nothing of his last life following him, the barrier passed only by a click on it, the clench, the third of an off-style hit, a shunt that holds, a thrall's hit counted for a forced turn, the wall of each phase, the claws his to attack 6 ticks after it rises, and the special skipped as the head turns all hold");
+console.log("Great Olm: its views and turns, its beat, a sphere, the side it rises on, the claw that grows back, the flame wall and its escape, death ending the attempt, the barrier passed only by a click on it, the clench, the third of an off-style hit, a shunt that holds, a thrall's hit counted for a forced turn, the wall of each phase, the claws his to attack 6 ticks after it rises, and the special skipped as the head turns all hold");
 process.exit(0);

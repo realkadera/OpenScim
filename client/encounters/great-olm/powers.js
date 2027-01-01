@@ -180,7 +180,7 @@ export const powers = {
         const to = this.shuntTile(tile);
         // OBS: Cd7I0k8VVNrSzDj0KXx8Ew 6505, 7253, 7317 and 7381:
         // each new destination after a shunt moved the player on the next tick.
-        if (to) this.movePlayer(ctx, to, { allowNextInput: true });
+        if (to) this.shovePlayer(ctx, to);
         this.hurt("Crystal burst", burstDamage);
       }
       this.later(1, (next) => {
@@ -276,7 +276,7 @@ export const powers = {
         }
         const distance = chebyshev(you.position, tile);
         this.message(ctx, "As you had no pairing... you are taken to a random spot.");
-        this.movePlayer(ctx, tile);
+        this.teleportPlayer(ctx, tile);
         this.sound(ctx, olmSoundIds.taken);
         this.animate(ctx, [], [onActor(spotAnims.teleport, you)]);
         const damage = Math.min(teleportPerTile * distance, teleportMax);
@@ -471,7 +471,7 @@ export const powers = {
       if (out) this.later(1, (next) => {
         const player = next.world.getPlayer();
         if (this.floor.wall === wall && this.deaths === life && player.alive && rows.includes(player.position[1])) {
-          this.movePlayer(next, out, { allowNextInput: true });
+          this.shovePlayer(next, out);
         }
       });
       this.message(ctx, "You leap away from the flame, getting slightly scorched in the process.");
