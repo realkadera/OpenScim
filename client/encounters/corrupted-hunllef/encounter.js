@@ -35,15 +35,17 @@ export function rollBossStart(seed, playerTile) {
 export const playerStart = [55, 52]; // user-specified practice spawn on a final-phase-safe tile
 const readyTicks = 4; // inferred simulator grace after the countdown: 2.4 seconds to prepare
 const firstPatternTick = readyTicks + 7; // OBS: 2 of 2 kills, seven ticks after the player steps onto the floor
-const floorDamage = [10, 20]; // inferred from Near-Reality-derived tsps controller; WIKI confirms damage every orange tick
 const bossAttackRange = 6; // Overridden original value of 5 inferred from Near-Reality-derived tsps controller that caused the boss to jump 2 tiles.
 const pursuitStepTicks = 2; // inferred: separate visible tile steps during staged boss movement
 const attackInterval = 5; // WIKI: one attack every five ticks
 const firstAttackTick = readyTicks + 3; // OBS: 2 of 2 kills, three ticks after the player steps onto the floor
 const attacksPerStyle = 4; // WIKI: standard, prayer-disable, and tornado attacks count
-// OBS: 18 of 18 summons came 10 to 14 attacks after the last (the first counted from before the
-// first attack), never as the fourth of a style; inferred: uniform in that range.
-const tornadoAttackGap = [10, 14];
+// OBS (14 fights of 11/27 to 12/21/2026, 98 summons): the next comes 9 to 15 attacks after the last, never as the fourth
+// of a style (0 of 98). inferred: drawn from 9 to 14, a fourth put off to the attack after it (how often each gap and each
+// place came: 6, 15, 13, 15, 13, 15, 7; first of a style 40, second 29, third 29). OBS: the first is his 6th to 11th
+// attack (2, 0, 0, 4, 5, 3: the 8th would be a fourth); inferred: drawn evenly.
+const tornadoAttackGap = [9, 14];
+const firstTornadoAttack = [5, 10];
 const tornadoLifetime = 20; // WIKI
 const tornadoSummonDelay = 3; // OBS: 18 of 18 summons, the tornadoes appear three ticks after the summon animation
 const tornadoCounts = [2, 3, 4]; // WIKI: corrupted tiers by HP thirds
@@ -69,7 +71,12 @@ export function tornadoStep(from, to) {
 const unprayedMaxHits = [68, 55, 45, 35]; // WIKI
 const prayedDamageRatios = [0.24, 0.24, 0.23, 0.23]; // inferred: WIKI prayed maxima are 16/13/10/8
 const tornadoDamage = [[15, 30], [15, 25], [10, 20], [7, 15]]; // WIKI
-const disableChance = 0.2; // OBS: 23 of 103 Magic attacks, in any slot, twice in one cycle in 2 of 26
+// The burning floor hits as a tornado does. OBS (14 fights of 11/27 to 12/21/2026): 7 to 14 in tier 3 (12 hits), 10 to 20
+// in a set of tiers 2 and 3 (8); WIKI: 10 to 20, no armour named. inferred: the other two tiers.
+const floorDamage = tornadoDamage;
+// OBS (the same fights): of the 83 rounds of four Magic attacks without a summon, 74 had one disable, 8 none, 1 two; first
+// to fourth 11, 21, 24, 20 times. inferred: evenly in any of the four, and a summon in its place leaves the round none.
+const disableChance = 0.9;
 const projectileIds = { range: 1712, magic: 1708, disable: 1714 }; // CACHE
 // OBS: 210 of 210 projectiles leave 19 cycles after the animation, 214 to 124 high, slope 18,
 // and land 30 + 5 cycles a tile from Hunllef's footprint later; the hit comes on the tick
@@ -99,11 +106,11 @@ const floorMiddle = [arena.minX + 6, arena.minY + 6]; // OBS: the floor sound's 
 const sameTile = (a, b) => a[0] === b[0] && a[1] === b[1];
 const armourTier = player => {
   const ids = [player.equipment.head, player.equipment.body, player.equipment.legs];
-  for (let tier = 3; tier >= 1; tier--) {
-    const offset = tier - 1;
-    if (ids[0] === 23840 + offset && ids[1] === 23843 + offset && ids[2] === 23846 + offset) return tier;
-  }
-  return 0; // TABLE: only a full matching corrupted armour set receives this tier
+  const tiers = ids.map((id, slot) => [1, 2, 3].find(tier => id === 23840 + slot * 3 + tier - 1) ?? 0);
+  // OBS (14 fights of 11/27 to 12/21/2026): prayed maxima of 10 in tier 2 (81 hits), 8 in tier 3 (305), and 10 with a
+  // tier 3 body on a tier 2 helm and legs (250). inferred: a set of any mix counts as its lowest piece, and a piece short as
+  // none.
+  return Math.min(...tiers);
 };
 const rollBetween = (random, [min, max]) => min + Math.floor(random() * (max - min + 1));
 export const startPhaseKey = "corruptedHunllefStartPhase";
@@ -145,7 +152,8 @@ export class CorruptedHunllefEncounter {
     this.countedAttacks = 0;
     this.nextAttackTick = firstAttackTick;
     this.attacksMade = 0;
-    this.tornadoDueAttack = this.rollTornadoGap(-1);
+    this.tornadoDueAttack = rollBetween(this.random, firstTornadoAttack);
+    this.disableAttack = null; // which of this round's four Magic attacks disables the prayers
     this.pendingTornadoSummonTick = null;
     this.pendingSwitchTick = null;
     this.pendingGrowl = null;
@@ -264,9 +272,9 @@ export class CorruptedHunllefEncounter {
       const [summon, stomp, powerUp] = hunllefSoundIds.tornado;
       this.animate(context, "tornado", [], [{ id: summon }, { id: stomp, delayCycles: 60 }, { id: powerUp, delayCycles: 65 }]);
       this.pendingTornadoSummonTick = context.tick + tornadoSummonDelay;
-      this.tornadoDueAttack = this.rollTornadoGap(this.attacksMade);
+      this.tornadoDueAttack = this.attacksMade + rollBetween(this.random, tornadoAttackGap);
     } else {
-      const disable = this.attackStyle === "magic" && this.random() < disableChance;
+      const disable = this.attackStyle === "magic" && this.countedAttacks === this.disableAttack;
       const flight = projectileFlight(distance);
       const tier = armourTier(player);
       const style = this.attackStyle;
@@ -293,13 +301,10 @@ export class CorruptedHunllefEncounter {
       id: hunllefSoundIds.growl[this.attackStyle === "range" ? "magic" : "range"] };
     if (this.countedAttacks === attacksPerStyle) {
       this.countedAttacks = 0;
+      this.disableAttack = this.attackStyle === "range" && this.random() < disableChance ? Math.floor(this.random() * attacksPerStyle) : null;
       this.pendingSwitchTick = context.tick + 2; // OBS: 56 of 56 switches, two ticks after the fourth attack
     }
     return result;
-  }
-  rollTornadoGap(lastTornadoAttack) {
-    const [fewest, most] = tornadoAttackGap;
-    return lastTornadoAttack + fewest + Math.floor(this.random() * (most - fewest + 1));
   }
   animate(context, clipId, projectiles = [], hunllefSounds = []) {
     emitInfernoVisual(context.tickEvents, { animations: [{ actorId: bossId, clipId, delayCycles: 0 }],
@@ -377,7 +382,7 @@ export class CorruptedHunllefEncounter {
     const [px, py] = context.playerPos;
     const tile = this.floor.get(`${px - arena.minX},${py - arena.minY}`);
     if (tile?.state === "damage") hazards.push({ source: "Corrupted Hunllef's floor", attackType: "typeless",
-      baseDamage: floorDamage, playerPosition: [px, py] });
+      baseDamage: floorDamage[armourTier(player)], playerPosition: [px, py] });
     if (this.advanceFloor(tick, floorPhase(boss.vitals.hp, boss.vitals.maxHp)))
       this.sounds(context, [{ id: hunllefSoundIds.floor, range: 16, position: [...floorMiddle] }]);
     return hazards;

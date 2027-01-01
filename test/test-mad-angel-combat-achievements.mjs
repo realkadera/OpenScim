@@ -23,9 +23,10 @@ const task = (name) => achievements.tasks.find((each) => each.name === name);
 }
 
 // A scripted fight, read tick by tick as the tracker reads it.
-async function runOf(name) {
+async function runOf(name, seed) {
   const run = newRun("mad_angel", 0);
-  await runScenario(scenarios.find((scenario) => scenario.name === "mad-angel/" + name), {
+  const scenario = scenarios.find((each) => each.name === "mad-angel/" + name);
+  await runScenario({ ...scenario, seed: seed ?? scenario.seed }, {
     onTick(tick, engine) {
       observeTick(run, engine, engine.getLastTickEvents(), achievements);
     },
@@ -37,7 +38,8 @@ async function runOf(name) {
   // Every ball bounced, every cleave stepped out of, every smite prayed on its tick, the Obligator: nothing of her
   // specials on the player; three of her enraged smites prayed perfectly with an attack after each; an enraged blast
   // juggled. The Obligator is a weapon, and the counter steps out of the cleaves rather than attacking between them.
-  const run = await runOf("countered");
+  // A seed whose enraged round has a smite with an attack for each of its strikes.
+  const run = await runOf("countered", 3);
   assert.equal(run.ended, "kill");
   assert.equal(task("Perfect Mad Angel").check(run), true);
   assert.equal(task("Smite Fight").check(run), true);

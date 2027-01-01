@@ -15,7 +15,8 @@
 //   six of the player's attacks on her in a row, after her enrage, each started with a dodge's reward earned (her
 //   snapshot's `sideDodged` as the tick began). An attack on her without the reward starts the count again.
 // - Smite Fight (WIKI: "3 consecutive enhanced attacks by successfully praying against the smite attacks during her
-//   enrage phase"): the same, with a perfect prayer's reward (`maxHitEarned`), three in a row.
+//   enrage phase"): the same, with a perfect prayer's reward (`maxHitEarned`), three in a row; an
+//   attack begun on the strike's own tick has it too (`maxHitSpentAt`, encounter.js).
 // - Juggling Act (WIKI: "attacking her between each bounce of the blast attack during her enrage phase"): a blast begun
 //   after her enrage whose ball bounced back to her all three times (encounter.js, blast.throws), with an attack of
 //   the player's on her between the first bounce and the second, and between the second and the third. inferred:
@@ -41,12 +42,14 @@ export const madAngelCombatAchievements = {
     // An attack on her, enraged: enhanced by the reward she had left at the end of the last tick, or not.
     if (attacked && state.enraged) {
       facts.dodgedInARow = facts.dodgeReady ? (facts.dodgedInARow ?? 0) + 1 : 0;
-      facts.smitesInARow = facts.smiteReady ? (facts.smitesInARow ?? 0) + 1 : 0;
+      const spentNow = (state.maxHitSpentAt ?? null) !== (facts.maxHitSpentAt ?? null);
+      facts.smitesInARow = facts.smiteReady || spentNow ? (facts.smitesInARow ?? 0) + 1 : 0;
       facts.mostDodgedInARow = Math.max(facts.mostDodgedInARow ?? 0, facts.dodgedInARow);
       facts.mostSmitesInARow = Math.max(facts.mostSmitesInARow ?? 0, facts.smitesInARow);
     }
     facts.dodgeReady = Boolean(state.sideDodged);
     facts.smiteReady = Boolean(state.maxHitEarned);
+    facts.maxHitSpentAt = state.maxHitSpentAt;
 
     // Her blast: its bounces, and the player's attacks between them.
     const blast = state.special?.name === "blast" ? state.special.startedAt : null;

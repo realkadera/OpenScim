@@ -49,9 +49,11 @@ const firstAttackAfterTicks = 4; // OBS: the wake t2, her first swing t6
 const attackSpeed = 6; // TABLE, WIKI, OBS: swings 6 ticks apart
 const standardsBetweenSpecials = 3; // WIKI, OBS: three standard attacks after a special, then the next
 // OBS 19 kills: each round has all three, in an order of its own (14 of the 15 runs of three within a phase; the one
-// kill had blast, sweep, smite twice), and none comes twice in a row (67 of 67, the enrage's fresh round included). One
-// enraged run broke the rounds (sweep, smite, sweep): not modelled.
+// kill had blast, sweep, smite twice), and none comes twice in a row (67 of 67, the enrage's fresh round included).
 const specials = ["blast", "sweep", "smite"];
+// OBS 40 kills (those 19 and 21 of 11/30 to 12/13/2026): 12 of the 50 runs of three that begin a phase end with the special they
+// began with (sweep, smite, sweep), the third left out; never twice in a row still. inferred: a quarter of the rounds.
+const firstAgainChance = 0.25;
 // The setup menu's switches, one a special, all on: one switched off is skipped and the next one on comes instead; with
 // none on she only swings, enraged too. For practising one special at a time.
 const specialKeys = { blast: "madAngelBlast", sweep: "madAngelSweep", smite: "madAngelSmite" };
@@ -126,8 +128,9 @@ const smite = {
   prayedEarlyShare: 0.5,
 };
 // Her next turn, from the tick a special ends: the tick after its last cleave or its last strike.
-// OBS: the last cleave t90 -> t96, the smite's hit t120 -> t126; inferred the blast (t158 -> t160, t223 -> t226).
-const nextTurnAfterSpecialTicks = { blast: 3, sweep: attackSpeed - 1, smite: attackSpeed - 1 };
+// OBS: the last cleave t90 -> t96, the smite's hit t120 -> t126; an enraged blast's third bounce to her next special, 3
+// ticks (15 of 15, 21 kills of 11/30 to 12/13/2026).
+const nextTurnAfterSpecialTicks = { blast: 2, sweep: attackSpeed - 1, smite: attackSpeed - 1 };
 
 const bossDefinition = defineNpc({
   id: "mad-angel",
@@ -206,6 +209,7 @@ class MadAngelEncounter {
     this.magicPrayedTwoTicksAgo = false; // and at the end of the one before
     this.startPosition = null; // the player's tile as this tick began, before his move
     this.maxHitEarned = false; // a perfect prayer against a smite: the player's next attack is a maximum hit
+    this.maxHitSpentAt = null; // the tick of a strike whose maximum hit an attack begun on that same tick took
     this.sideDodged = false; // a cleave dodged to her side: the player's next attack is sure, and at least half his maximum
     this.enraged = false;
     this.enrageAnnounced = false;
@@ -448,11 +452,12 @@ class MadAngelEncounter {
         [order[i], order[j]] = [order[j], order[i]];
       }
       if (order.length > 1 && order[0] === this.lastSpecial) order.push(order.shift());
+      if (order.length === specials.length && this.random() < firstAgainChance) order[2] = order[0];
       this.round = order;
     }
   }
   startSpecial(name, boss, player, context) {
-    this.round = this.round.filter((each) => each !== name);
+    this.round.splice(this.round.indexOf(name), 1); // the round may have it again (firstAgainChance)
     this.lastSpecial = name;
     this.drawRound(); // the next is known from now on (the snapshot's nextSpecial)
     this.standards = 0;
@@ -629,15 +634,18 @@ class MadAngelEncounter {
   }
   // WIKI: "activating the prayer at the same tick that the lightning strikes will fully negate the damage, as well as
   // guarantee a maximum hit for the next attack"; a 1-tick flick switches it on that tick too.
+  perfectlyPrayed(player) {
+    return this.praysMagic(player) && !this.magicPrayedLastTick;
+  }
   strike(context) {
     const player = context.world.getPlayer();
     if (!player.alive || !this.boss(context.world)?.alive || this.special?.name !== "smite") return;
     const prayed = this.praysMagic(player);
-    const perfect = prayed && !this.magicPrayedLastTick;
+    const perfect = this.perfectlyPrayed(player);
     const roll = this.randomInt(smite.damage);
     const share = this.magicPrayedTwoTicksAgo ? smite.prayedEarlyShare : smite.prayedShare;
     const damage = perfect ? 0 : prayed ? Math.floor(roll * share) : roll;
-    if (perfect) this.maxHitEarned = true;
+    if (perfect && this.maxHitSpentAt !== context.tick) this.maxHitEarned = true;
     this.hurtFixed("Smite", damage);
   }
   // A hit already judged: typeless, so that the prayer of the tick it lands on changes nothing.
@@ -653,14 +661,17 @@ class MadAngelEncounter {
       // inferred: untouchable till she has woken.
       playerDamageOnNpc: (damage, { target }) => (target.id === bossActorId && this.phase === "waking" ? 0 : damage),
       // WIKI: a perfect prayer against her smite guarantees "a maximum hit for the next attack". The engine asks this
-      // only as an attack is launched.
+      // only as an attack is launched. OBS 21 kills (11/30 to 12/13/2026): an attack begun on the strike's own tick has it
+      // already (21 of 21, the killing blows aside); the engine starts his attack before the strike is judged.
       // WIKI: after a cleave dodged to her side, the player's next attack is "100% accurate" and at least half his
       // maximum. Spent as the attack starts (onPlayerAttackStarted): the engine plans an attack before it starts it.
       playerAlwaysAccurate: (context, { target }) => this.sideDodged && target?.id === bossActorId,
       playerMinimumHit: (maximum, context, { target }) =>
         this.sideDodged && target?.id === bossActorId ? Math.floor(maximum * sweep.dodgedMinimumShare) : 0,
-      consumePlayerGuaranteedMaxHit: () => {
-        if (!this.maxHitEarned) return false;
+      consumePlayerGuaranteedMaxHit: (context) => {
+        const strikesNow = this.special?.name === "smite" && this.special.strikes.includes(context.tick);
+        if (strikesNow && this.perfectlyPrayed(context.world.getPlayer())) this.maxHitSpentAt = context.tick;
+        else if (!this.maxHitEarned) return false;
         this.maxHitEarned = false;
         return true;
       },
@@ -692,6 +703,7 @@ class MadAngelEncounter {
         nextSpecial: this.nextEnabledSpecial(),
         nextAttackAt: this.nextAt,
         maxHitEarned: this.maxHitEarned,
+        maxHitSpentAt: this.maxHitSpentAt,
         sideDodged: this.sideDodged,
         special: this.special && {
           name: this.special.name,
