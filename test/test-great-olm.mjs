@@ -45,6 +45,24 @@ try {
   const setup = await page.evaluate(() => ({ weapon: engine.player().equipment.weapon, ammo: engine.player().combatSupplies.equippedAmmo.id }));
   assert.deepEqual(setup, { weapon: 20997, ammo: 11212 });
 
+  // CACHE: after the magic hand dies, lightning uses the solo claw
+  // sequence. A missing frame group stops the entire render loop.
+  const lightning = await page.evaluate(() => {
+    const loader = scene.groundItemLoaderSource.getLocModelLoader();
+    return [1, 3].map(rotation => loader.loadAnimatedLocMeshFrames(29884, 10, rotation, 7368)?.frames.length);
+  });
+  assert.ok(lightning.every(count => count > 0), "solo lightning renders on both walls");
+
+  // CACHE: dropped raid potions from four doses to one, then the empty gourd.
+  const missing = await page.evaluate(() => {
+    const cache = scene.groundItemLoaderSource;
+    return [20996, 20995, 20994, 20993, 20800].filter(id => {
+      const item = cache.getObjTypeLoader().load(id);
+      return !cache.getModelLoader().getModel(item.inventoryModel);
+    });
+  });
+  assert.deepEqual(missing, [], "all raid potion doses and the empty gourd have ground models");
+
   // Risen, its parts are the game's locs in one wall; acid and the flame wall are drawn where they lie.
   const drawn = await page.evaluate(() => {
     engine.setMechanicsConfig({ ...engine.mechanicsConfig, infiniteHealth: true, greatOlmCycle: true, greatOlmVision: true });
