@@ -5,8 +5,8 @@
 // crystals and the flame wall's flames. All from the encounter's snapshot;
 // the ids are the game cache's (ids.js).
 import { buildScene } from "../shared/buildScene.js";
-import { greatOlmKind, greatOlmMapSquare } from "./encounter.js";
-import { npcTypeIds, locIds, locSeqIds, spotAnims, sides, floorX, barrier } from "./ids.js";
+import { greatOlmKind, greatOlmMapSquare, inView } from "./encounter.js";
+import { npcTypeIds, locIds, locSeqIds, spotAnims, sides, floorX, floorY, barrier } from "./ids.js";
 import { greatOlmAudio } from "./audio.js";
 
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -76,10 +76,74 @@ const renderConfig = {
   ],
 };
 
+// Build the visible floor once per wall and facing. Keep user markers on top.
+const bands = new Map();
+export function visionMarkers(input) {
+  const view = input.simulationState;
+  const state = view?.encounter?.state;
+  if (!view?.mechanicsConfig?.greatOlmVision || state?.phase !== "active") return input;
+  const key = state.side + state.facing;
+  if (!bands.has(key)) {
+    const tiles = [];
+    for (let y = floorY[0]; y <= floorY[1]; y++) {
+      if (!inView(state.side, state.facing, y)) continue;
+      for (let x = floorX[0]; x <= floorX[1]; x++) tiles.push({ x, y, color: "#EF984B", opacity: 0.28 });
+    }
+    bands.set(key, tiles);
+  }
+  const own = input.options?.showTileMarkers ? input.tileMarkers ?? [] : [];
+  return { ...input, options: { ...input.options, showTileMarkers: true }, tileMarkers: [...bands.get(key), ...own] };
+}
+
+const specialNames = { crystalBurst: "Burst", lightning: "Lightning", teleport: "Portal", healingHand: "Healing hand" };
+export function cycleText(view) {
+  const state = view?.encounter?.state;
+  if (!view?.mechanicsConfig?.greatOlmCycle || state?.phase !== "active" || !state.cycle) return "";
+  const { step, special, catchUp, last, enabled } = state.cycle;
+  const next = [];
+  if (step === "S" || catchUp) next.push(!enabled ? "Dry run" : catchUp ? "Catch-up" : "Attack");
+  if (step === "X" && special && !state.clenched) next.push(specialNames[special]);
+  const seen = inView(state.side, state.facing, view.playerPosition[1]);
+  const lines = [
+    (next.join(" + ") || "Scan") + " in " + (state.nextStepAt - view.currentTick) + "t",
+    seen ? "In sight" : "Out of sight",
+  ];
+  if (last?.missed) lines.push(catchUp ? "Turn, shot queued" : "Turn, no shot owed");
+  else if (last?.held) lines.push("Claw cycle held");
+  else if (last?.facing && last.facing !== state.facing) lines.push("Turn while in sight");
+  else if (last?.catchUp) lines.push("Catch-up resolved");
+  return lines.join("\n");
+}
+
 export const presentation = (BaseScene) => ({
   kind: greatOlmKind,
   renderConfig,
-  sceneBuilder: (context) => buildScene(BaseScene, renderConfig, context),
+  sceneBuilder(context) {
+    class OlmScene extends BaseScene {
+      build(input, ...rest) {
+        const text = cycleText(input.simulationState);
+        if (!text) {
+          this.olmPanel?.remove();
+          this.olmPanel = null;
+        } else if (typeof document !== "undefined") {
+          if (!this.olmPanel) {
+            this.olmPanel = document.createElement("div");
+            this.olmPanel.className = "olm-cycle";
+            this.olmPanel.style.cssText = "position:fixed;top:18%;left:12px;pointer-events:none;z-index:5;white-space:pre; background:#151713df;color:#ffe6ad;border-left:3px solid #ef984b;padding:7px 10px;font:600 14px/1.45 system-ui;font-variant-numeric:tabular-nums";
+            document.body.append(this.olmPanel);
+          }
+          if (this.olmPanel.textContent !== text) this.olmPanel.textContent = text;
+        }
+        return super.build(visionMarkers(input), ...rest);
+      }
+      dispose(...rest) {
+        this.olmPanel?.remove();
+        this.olmPanel = null;
+        return super.dispose?.(...rest);
+      }
+    }
+    return buildScene(OlmScene, renderConfig, context);
+  },
   audio: greatOlmAudio,
   // The player comes in from the south: the camera looks north, up the chamber, both walls in sight.
   defaultCamera: { yaw: 0, pitch: -58, zoom: 300 },

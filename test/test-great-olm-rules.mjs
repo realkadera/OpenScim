@@ -48,6 +48,76 @@ const weaken = (npc) => {
 // The head's standard attacks and spheres on the player, by tick.
 const shotsOf = (engine) => engine.getLastTickEvents().filter((event) => event.type === "zuk_attack" && String(event.attack).startsWith("great_olm_"));
 
+// Practice starts use the normal barrier, rising and head clock.
+for (const start of ["first", "second", "melee", "head", "halfHead"]) {
+  const headOnly = start === "head" || start === "halfHead";
+  const mechanics = {
+    greatOlmStartPhase: start, greatOlmFirstWall: "east", greatOlmElement: "acid",
+    greatOlmAutos: false, greatOlmPowers: false, greatOlmSpecials: false, infiniteHealth: true,
+  };
+  let firstBeat, firstShadow, regenAt;
+  await run({ ticks: 130, mechanics, script: (tick, api) => tick === 1 && api.moveTo(32, 44) }, (tick, engine) => {
+    const view = state(engine);
+    if (view.phase !== "active") return;
+    const world = engine.worldState;
+    const head = world.getNpc(HEAD);
+    assert.equal(view.startPhase, start);
+    assert.equal(view.finalStand, headOnly);
+    assert.equal(view.side, start === "second" ? "west" : "east");
+    assert.equal(view.phaseName, headOnly ? "final" : "acid");
+    assert.equal(new Set(view.phasePowers).size, 2);
+    assert.equal(Boolean(world.getNpc(LEFT)), !headOnly);
+    assert.equal(Boolean(world.getNpc(RIGHT)), !headOnly && start !== "melee");
+    assert.equal(view.practice, true);
+    assert.equal(view.cycle.special, null);
+    assert.equal(shotsOf(engine).length, 0);
+    if (!firstBeat) {
+      firstBeat = view.nextStepAt;
+      regenAt = head.hitpointRegenNextTick;
+      if (!headOnly) world.getNpc(LEFT).vitals.hp -= 2;
+    }
+    if (view.shadows.length) firstShadow ??= tick;
+    const max = head.vitals.maxHp;
+    assert.equal(head.vitals.hp, start === "halfHead" ? max / 2 + Number(tick >= regenAt) : max);
+    if (!headOnly) {
+      const claw = world.getNpc(LEFT);
+      assert.equal(claw.vitals.hp, claw.vitals.maxHp - 2 + Number(tick >= regenAt));
+    }
+  });
+  assert.ok(firstBeat && regenAt < 130);
+  assert.equal(firstShadow, headOnly ? firstBeat : undefined);
+}
+
+// Only the visible band is marked. User markers stay hidden when disabled.
+{
+  const { visionMarkers, cycleText } = await import("../client/encounters/great-olm/presentation.js");
+  const { greatOlmCombatAchievements } = await import("../client/encounters/great-olm/combatAchievements.js");
+  const { registry } = await loadEnvironment();
+  const olm = registry.factories.get(KIND)();
+  const own = { x: 32, y: 44, color: "#FFFFFF" };
+  const input = { options: { showTileMarkers: false }, tileMarkers: [own] };
+  assert.equal(visionMarkers(input), input);
+  for (const side of ["west", "east"]) for (const facing of ["left", "mid", "right"]) {
+    const view = { phase: "active", side, facing, nextStepAt: 44, cycle: { step: "X", special: "lightning", enabled: true, catchUp: true } };
+    input.simulationState = { currentTick: 41, playerPosition: [32, 44], encounter: { state: view },
+      mechanicsConfig: { greatOlmCycle: true, greatOlmVision: true } };
+    const marked = visionMarkers(input);
+    olm.side = side;
+    assert.equal(marked.tileMarkers.includes(own), false);
+    for (let y = 35; y <= 52; y++) {
+      assert.equal(marked.tileMarkers.filter(tile => tile.y === y).length, olm.sees(facing, [32, y]) ? 10 : 0);
+    }
+    assert.equal(cycleText(input.simulationState), "Catch-up + Lightning in 3t\nIn sight");
+    assert.equal(visionMarkers({ ...input, options: { showTileMarkers: true } }).tileMarkers.at(-1), own);
+  }
+  for (const key of ["greatOlmAutos", "greatOlmPowers", "greatOlmSpecials", "greatOlmElement"]) {
+    olm.configureRunStart({ [key]: key === "greatOlmElement" ? "flame" : false });
+    const facts = {};
+    greatOlmCombatAchievements.observe(olm.getSnapshot().state, facts);
+    assert.equal(facts.practice, true, key);
+  }
+}
+
 // --- outside the barrier it waits: it rises 7 ticks after the player first comes in ---
 {
   let rose = null;
@@ -368,6 +438,33 @@ for (const [death, expected] of [[28, 40], [30, 40], [null, 72]]) {
       assert.equal(olm.facing, damage && hit.impactTick > 100 ? facing : "mid", "only fresh damage keeps the head on the claw");
       assert.equal(shots, 1);
     }
+  }
+}
+
+// OBS b23xFqmF, mirrored for west. A standard beat between launch and
+// impact preserves the turn. An empty or special beat consumes it.
+{
+  const { registry } = await loadEnvironment();
+  for (const side of ["east", "west"]) for (const index of [0, 1, 2, 3]) {
+    const olm = registry.factories.get(KIND)();
+    const player = { alive: true, position: [31, side === "east" ? 37 : 51] };
+    const claw = { alive: true, id: RIGHT, vitals: { hp: 100 } };
+    const hit = { sourceId: "player", targetId: RIGHT, style: "magic", launchTick: 2590, impactTick: 2593, rolledDamage: 12 };
+    const world = { getPlayer: () => player, getNpc: id => id === RIGHT ? claw : null, pendingHits: [hit] };
+    Object.assign(olm, {
+      side, phase: "active", inRoom: true, facing: "mid", stepIndex: index, nextStepAt: 2592,
+      claws: { leftClaw: "down", rightClaw: "up" },
+    });
+    const step = tick => olm.headTurn({ alive: true }, { tick, world });
+    step(2592);
+    assert.equal(olm.facing, "left");
+    step(2593);
+    claw.vitals.hp -= olm.playerDamage(12, claw, { ...hit, impactDelayTicks: 3 });
+    world.pendingHits = [];
+    player.position = [31, side === "east" ? 45 : 43];
+    step(2594);
+    step(2596);
+    assert.equal(olm.facing, index % 2 ? "right" : "mid", side + " beat " + index);
   }
 }
 

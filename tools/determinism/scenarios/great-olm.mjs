@@ -141,6 +141,17 @@ export const scenarios = [
       if (tick % 25 === 1) api.moveTo(31, 43);
     },
   },
+  // Rebuild a partial head start with vision aids and a moving target.
+  {
+    name: "great-olm/head-run",
+    kind: KIND,
+    seed: 9,
+    ticks: 145,
+    mechanics: { greatOlmStartPhase: "halfHead", greatOlmCycle: true, greatOlmVision: true, infiniteHealth: true },
+    script(tick, api) {
+      if (!enter(api)) api.moveTo(32, tick % 16 < 8 ? 38 : 50);
+    },
+  },
   // The snapshot of a fresh fight: the player passes the barrier and walks in, and it rises with the power of crystal.
   {
     name: "great-olm/start",
