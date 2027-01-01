@@ -320,6 +320,13 @@ export class Larvae {
     const beside = this.besideTile(tile, boss);
     if (beside) this.spawnOne(context, beside, kind);
   }
+  // A larva a run that takes over a recording starts with (takeover.js): as spawnOne makes one, part crawled.
+  restoredActor(id, { npcTypeId, tile, hp, maxHp, prayer = null, style = null, giant = false, movedAt, spawnedAt, bossAt }) {
+    const overheadPrayers = prayer ? [prayer] : style ? ["melee", "range", "magic"].filter((other) => other !== style) : undefined;
+    const actor = roomNpc(larvaDefinition, { id, npcTypeId, size: giant ? 2 : 1, position: tile, hp: maxHp, tick: spawnedAt, overheadPrayers }, { prayer, style, giant, movedAt, bossAt: [...bossAt] });
+    actor.vitals.hp = hp;
+    return actor;
+  }
   spawnOne(context, tile, { npcTypeId, prayer = null, style = null, giant = false }) {
     const id = "doom-larva-" + this.count++;
     // Overhead: the prayer a plain larva uses, or the two a coloured one's style leaves (captured: one combined icon).
@@ -454,7 +461,7 @@ const earthenShieldDefinition = defineNpc({
   move: ({ actor, context, config }) => config.shockwave.walk(actor, context),
   tick: idle,
 });
-const wave = { charge: 15, loop: 17, slam: 19, lands: 21, between: 2 };
+export const wave = { charge: 15, loop: 17, slam: 19, lands: 21, between: 2 };
 
 export class Shockwave {
   constructor(doom) {
@@ -485,19 +492,33 @@ export class Shockwave {
       animate(context, id, "spawn");
     }
     const at = context.tick;
+    this.schedule(at);
+    return at;
+  }
+  // What a shockwave that started at `at` does after `after` (a run that takes over a recording, takeover.js, picks
+  // one up part done).
+  schedule(at, after = at) {
+    const doom = this.doom;
     const shockwaves = doom.rules.shockwaves;
     const last = wave.lands + (shockwaves - 1) * wave.between;
-    doom.later(wave.charge, (ctx) => animate(ctx, "doom", "areaCharge"));
-    doom.later(wave.loop, (ctx) => animate(ctx, "doom", "areaLoop"));
-    doom.later(wave.slam, (ctx) => animate(ctx, "doom", "areaSlam", [{ spotAnimId: spotAnims.areaSlam, target: buildActorVisualTarget(doom.boss(ctx.world)), height: 0, delayCycles: 0 }]));
-    for (let index = 0; index < shockwaves; index++) doom.later(wave.lands + index * wave.between, (ctx) => this.land(ctx));
-    doom.later(last, (ctx) => animate(ctx, "doom", "areaReturn"));
-    doom.later(last + 1, (ctx) => {
+    const later = (ticks, task) => at + ticks > after && doom.later(at + ticks - doom.now, task);
+    later(wave.charge, (ctx) => animate(ctx, "doom", "areaCharge"));
+    later(wave.loop, (ctx) => animate(ctx, "doom", "areaLoop"));
+    later(wave.slam, (ctx) => animate(ctx, "doom", "areaSlam", [{ spotAnimId: spotAnims.areaSlam, target: buildActorVisualTarget(doom.boss(ctx.world)), height: 0, delayCycles: 0 }]));
+    for (let index = 0; index < shockwaves; index++) later(wave.lands + index * wave.between, (ctx) => this.land(ctx));
+    later(last, (ctx) => animate(ctx, "doom", "areaReturn"));
+    later(last + 1, (ctx) => {
       this.active = null;
       doom.shockwaveEnded(ctx);
     });
-    doom.later(last + 3, (ctx) => this.clear(ctx));
-    return at;
+    later(last + 3, (ctx) => this.clear(ctx));
+  }
+  // The volatile earth and the earthen shield a run that takes over a recording starts with (takeover.js).
+  earthActor(id, tile, tick) {
+    return roomNpc(earthDefinition, { id, npcTypeId: npcTypeIds.volatileEarth, position: tile, hp: 1, tick }, {});
+  }
+  earthenShieldActor(corner, tick, movedAt) {
+    return roomNpc(earthenShieldDefinition, { id: "doom-earthen-shield", npcTypeId: npcTypeIds.earthenShield, size: 3, position: corner, hp: 1, tick, untargetable: true }, { movedAt });
   }
   // The Doom keeps attacking until the charge.
   holdsAttacks(tick) {

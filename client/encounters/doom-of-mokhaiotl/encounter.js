@@ -42,9 +42,10 @@ import { defineNpc, NpcDefinitionRegistry } from "../shared/npcDefinitions.js";
 import { rollNpcAttack, isNpcInAttackRange } from "../shared/npcAttack.js";
 import { buildActorVisualTarget, faceActorToward } from "../shared/npcHelpers.js";
 import { emitInfernoVisual } from "../inferno/events.js";
-import { delveRules, npcTypeIds, spotAnims, bossStart, bossSize, tongueMaxHit } from "./delves.js";
-import { Rocks, Larvae, Shockwave, Acid, roomDefinitions, bossCentre, holyWater } from "./hazards.js";
-import { Burrow } from "./burrow.js";
+import { delveRules, npcTypeIds, seqIds, spotAnims, locIds, bossStart, bossSize, tongueMaxHit } from "./delves.js";
+import { Rocks, Larvae, Shockwave, Acid, roomDefinitions, bossCentre, holyWater, wave } from "./hazards.js";
+import { Burrow, burrowTimings } from "./burrow.js";
+import { doomKindOf, readDoomTakeover } from "./takeover.js";
 import { larvaTrackerToggles, larvaTrackerKeys, larvaTrackerSetting, larvaColor, larvaCounterInfobox } from "./larvaTracker.js";
 import { doomLoadouts } from "./loadouts.js";
 import { doomOfMokhaiotlCombatAchievements } from "./combatAchievements.js";
@@ -195,7 +196,9 @@ class DoomEncounter {
   // delve would have a replay rebuild capture `doomRun: undefined` into the mechanics the live run never had, and the
   // longer list itself is a field a fight of one delve did not have.
   runStartMechanicsKeys = [delveKey];
-  constructor(firstDelve = 1) {
+  constructor(firstDelve = 1, takeover = null) {
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     this.firstDelve = firstDelve;
     if (firstDelve > 1) this.kind = doomDeepKind;
     this.rocks = new Rocks(this);
@@ -212,8 +215,93 @@ class DoomEncounter {
     this.seed = seeds?.encounterSeed ?? Math.floor(Math.random() * 2 ** 32);
     this.random = createSeededRandom(this.seed);
     this.outcome = { phase: "active" };
-    this.rules ??= delveRules(1);
+    this.rules ??= delveRules(this.takeover?.delve ?? 1);
     this.startRun();
+    if (this.takeover) this.restore(this.takeover);
+  }
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is): his turns,
+  // the shield, a burrow or a shockwave part done, the rocks, the acid, his orbs and rocks in the air. The actors
+  // (him, the larvae, the earth) are placed as they are made (createNpcs, restoreBoss).
+  restore(taken) {
+    if (!taken.begun) {
+      // Into the delve before he surfaces: its own start, the larva charge the run's.
+      this.larvae.charge = taken.larvaCharge ?? 0;
+      return;
+    }
+    this.tasks = [];
+    this.phase = taken.phase;
+    this.nextAt = taken.nextAt;
+    this.orbsSinceRock = taken.orbsSinceRock;
+    this.attacksMade = taken.attacksMade;
+    this.turnsSinceWave = taken.turnsSinceWave;
+    this.attacksSinceWave = taken.attacksSinceWave;
+    this.charge = taken.charge ? { ...taken.charge } : null;
+    if (taken.chargeMaybeAt !== null && this.random() < charge.chance) this.later(taken.chargeMaybeAt, (ctx) => this.startCharge(ctx));
+    this.shield.used = taken.shieldUsed;
+    if (taken.raiseAt !== null) this.later(Math.max(1, taken.raiseAt), (ctx) => this.shield.start(ctx));
+    if (taken.shield) {
+      const { points, stored, raisedAt, firesAt, cancelledAt, lastLarvaAt } = taken.shield;
+      // His next larva: 5 ticks into the shield, then 7 to 9 after each (drawn here, from what is still to come).
+      const low = lastLarvaAt === null ? raisedAt + 5 : Math.max(1, lastLarvaAt + 7);
+      const nextLarvaAt = lastLarvaAt === null ? Math.max(1, low) : this.randomInt(low, Math.max(low, lastLarvaAt + 9));
+      Object.assign(this.shield, { up: true, points, stored, raisedAt, firesAt, cancelledAt, nextLarvaAt });
+    }
+    for (const tile of taken.rocks) this.rocks.place(tile);
+    this.rocks.orbsLandAt = taken.orbsLandAt;
+    if (taken.firstPieces) this.rocks.firstPieces = new Set(taken.firstPieces.map(([x, y]) => x + "," + y));
+    for (const { burstAt, style, at, index } of taken.throws) this.later(burstAt, (ctx) => this.rocks.burst(at, style, ctx, index));
+    for (const { landAt, style, marked, pieces, index } of taken.landings) this.later(landAt, (ctx) => this.rocks.land(marked, pieces, style, ctx, index));
+    this.acid.pools.clear();
+    for (const [x, y] of taken.acid.pools) if (!this.rocks.has([x, y])) this.acid.pools.add(x + "," + y);
+    if (taken.acid.direction) this.acid.direction = [...taken.acid.direction];
+    for (const { tile, at } of taken.acid.onWay) this.later(at, () => !this.rocks.has(tile) && this.acid.pools.add(tile[0] + "," + tile[1]));
+    this.larvae.count = taken.larvae.length;
+    this.larvae.charge = taken.larvaCharge;
+    const shockwave = taken.shockwave;
+    if (shockwave) {
+      const earthIds = shockwave.earth.map((_, n) => "doom-earth-" + n);
+      this.shockwave.active = shockwave.active ? { at: shockwave.at } : null;
+      this.shockwave.count = earthIds.length;
+      this.shockwave.destroyed = shockwave.destroyed.map((tile) => [...tile]);
+      this.shockwave.shieldTile = shockwave.earthenShield?.to ? [...shockwave.earthenShield.to] : null;
+      // The earthen shield up, the earth goes 2 ticks after it came (Shockwave.earthDestroyed).
+      if (shockwave.shieldSpawned) for (const id of earthIds) this.later(Math.max(1, shockwave.earthenShield ? shockwave.earthenShield.spawnedAt + 2 : 1), (ctx) => ctx.world.getNpc(id) && ctx.despawnNpc(id));
+      else this.shockwave.earth = new Set(earthIds);
+      this.shockwave.schedule(shockwave.at, 0);
+    }
+    const burrow = taken.burrow;
+    if (burrow) {
+      const zoom = burrow.zoom && {
+        to: [...burrow.zoom.to], setsOff: burrow.zoom.setsOff, arrivedAt: burrow.zoom.arrivedAt, trampled: burrow.zoom.trampled,
+        orbs: [...burrow.zoom.orbs, ...(burrow.zoom.maybeOrbAt !== null && this.random() < 0.5 ? [burrow.zoom.maybeOrbAt] : [])],
+      };
+      this.burrow.active = { at: burrow.at, burrowed: burrow.burrowed, zoom, chargeFrom: burrow.chargeFrom };
+      this.burrow.schedule(burrow.at, burrow.fallingRocks.map((tile) => [...tile]), 0, burrow.eyes);
+    }
+    if (taken.earthAt !== null) this.later(taken.earthAt, (ctx) => this.shockwave.start(ctx));
+    this.carriedShots = taken.shots.map((shot) => ({ ...shot }));
+    if (taken.pending.includes("tongue")) this.later(1, (ctx) => this.tongueLands(ctx));
+    if (taken.pending.includes("beam")) this.later(1, (ctx) => this.beamLands(ctx));
+  }
+  // Him as the recording has him (createNpcs; configureRunStart again once the delve is set).
+  restoreBoss(boss) {
+    const taken = this.takeover;
+    boss.position = [...taken.boss.tile];
+    boss.previousPosition = [...taken.boss.tile];
+    boss.facing = taken.boss.facing;
+    boss.vitals.hp = taken.hp;
+    if (taken.boss.burrowed) boss.npcTypeId = npcTypeIds.burrowed;
+    this.setChargeAccuracy(boss, Boolean(taken.charge || taken.shield || taken.boss.burrowed));
+  }
+  // His orbs and the rocks' in the air as the run takes over: each lands on its tick, rolled now.
+  landCarriedShots(boss, player, context, result) {
+    const shots = this.carriedShots;
+    this.carriedShots = [];
+    for (const { style, landsAt, rock } of shots) {
+      const ticks = Math.max(0, landsAt - context.tick);
+      result.npcAttacks.push({ ...this.rollOrb(boss, player, style, { impactDelayTicks: ticks }), isContinuation: true });
+      this.orbImpact(style, Math.max(1, ticks), { evenPrayed: rock });
+    }
   }
   // Everything a run starts with; again when the delve is chosen, and as a run goes deeper (`descending`: the clock
   // goes on, and the acid stays, but at delve 6: WIKI, Strategies, acid blood carries over between delves and
@@ -263,7 +351,7 @@ class DoomEncounter {
     return { [delveKey]: String(this.firstDelve) };
   }
   getDefaultPlayerStart() {
-    return [...playerStart];
+    return [...(this.takeover?.playerStart ?? playerStart)]; // a run that takes over: where the recording had the player
   }
   getIntroConfig() {
     return null;
@@ -284,7 +372,7 @@ class DoomEncounter {
     // Each room keeps to its own delves: a setup saved for another (or from
     // before the rooms were split) must not make delve 1 a deeper one.
     const [low, high] = this.firstDelve === 1 ? [1, 1] : [2, 8];
-    const chosen = Number(mechanics[delveKey]) || this.firstDelve;
+    const chosen = this.takeover?.delve ?? (Number(mechanics[delveKey]) || this.firstDelve);
     this.rules = delveRules(Math.min(high, Math.max(low, chosen)));
     // Kept only for a run, so that a fight of one delve has the fields it had.
     // runKey among the run-start keys likewise, in the same list: a sandbox hosting the Doom holds this very list.
@@ -298,6 +386,7 @@ class DoomEncounter {
     }
     this.random = createSeededRandom(this.seed);
     this.startRun();
+    if (this.takeover) this.restore(this.takeover);
     const boss = context?.world.actors.get(bossActorId);
     if (!boss) return;
     // A burrow moves him: each run starts with him in the middle.
@@ -309,9 +398,21 @@ class DoomEncounter {
     boss.vitals = { hp: this.rules.hitpoints, maxHp: this.rules.hitpoints };
     boss.formulaStats = structuredClone(getMonsterFormulaStats(doomNpcTypeId, `Delve ${this.rules.delve}`));
     boss.combat.attackSpeed = this.rules.attackSpeed;
+    if (this.takeover?.begun) this.restoreBoss(boss);
   }
   createNpcs() {
-    return [this.createBoss()];
+    const boss = this.createBoss();
+    const taken = this.takeover;
+    if (!taken?.begun) return [boss];
+    // A run that takes over: him, and the larvae, the earth and the earthen shield the recording has (takeover.js).
+    this.restoreBoss(boss);
+    const actors = [boss];
+    taken.larvae.forEach((larva, n) => actors.push(this.larvae.restoredActor("doom-larva-" + n, larva)));
+    const shockwave = taken.shockwave;
+    shockwave?.earth.forEach((tile, n) => actors.push(this.shockwave.earthActor("doom-earth-" + n, tile, shockwave.at)));
+    const earthen = shockwave?.earthenShield;
+    if (earthen) actors.push(this.shockwave.earthenShieldActor(earthen.tile, earthen.spawnedAt, earthen.movedAt));
+    return actors;
   }
   // The boss as the delve has him.
   createBoss() {
@@ -555,6 +656,7 @@ class DoomEncounter {
     this.now = context.tick;
     const result = { environmentalDamages: [], npcAttacks: [] };
     const player = context.world.getPlayer();
+    if (this.carriedShots?.length && player.alive) this.landCarriedShots(boss, player, context, result);
     if (!canNpcActAtTick(boss, context.tick) || !player.alive) return result;
     if (this.phase === "burrow") {
       this.burrow.turn(boss, context);
@@ -605,9 +707,7 @@ class DoomEncounter {
   attack(boss, player, context, result) {
     if (isNpcInAttackRange(boss, player, 1)) {
       this.animate(context, "tongue");
-      this.later(1, (ctx) => this.pendingDamages.push({
-        baseDamage: [0, tongueMaxHit], attackType: "melee", source: "Tongue", prayerReduction: { type: "reduce", value: 0.5 }, playerPosition: [...ctx.playerPos],
-      }));
+      this.later(1, (ctx) => this.tongueLands(ctx));
       return tongueTicks;
     }
     const odds = this.orbsSinceRock === null ? freshRockChance : rockChance(this.rules.delve)[Math.min(this.orbsSinceRock, 3)];
@@ -621,6 +721,11 @@ class DoomEncounter {
     // Never before a shockwave (wiki).
     if (!this.shockwave.active && this.random() < charge.chance) this.later(charge.delay, (ctx) => this.startCharge(ctx));
     return this.rules.afterRockTicks;
+  }
+  tongueLands(ctx) {
+    this.pendingDamages.push({
+      baseDamage: [0, tongueMaxHit], attackType: "melee", source: "Tongue", prayerReduction: { type: "reduce", value: 0.5 }, playerPosition: [...ctx.playerPos],
+    });
   }
   // His next orb lands after a rock's orbs, even one still in the air (OBS:
   // at delve 7 the orb after a throw comes 8 ticks on, in 27 of 27, while the
@@ -723,10 +828,11 @@ class DoomEncounter {
     // Burrowed, the beam comes out of the ground: no sequence of his for it was recorded.
     if (this.burrow.burrowed) emitInfernoVisual(context.tickEvents, { animations: [], projectiles, graphics: [] });
     else this.animate(context, "beamFire", [], projectiles);
-    this.later(1, (ctx) => {
-      emitInfernoVisual(ctx.tickEvents, { animations: [], projectiles: [], graphics: [{ spotAnimId: spotAnims.beamImpact, target: buildActorVisualTarget(ctx.world.getPlayer()), height: 50, delayCycles: 0 }] });
-      this.pendingDamages.push({ baseDamage: this.rules.beamMaxHit, attackType: "typeless", source: "Beam", playerPosition: [...ctx.playerPos] });
-    });
+    this.later(1, (ctx) => this.beamLands(ctx));
+  }
+  beamLands(ctx) {
+    emitInfernoVisual(ctx.tickEvents, { animations: [], projectiles: [], graphics: [{ spotAnimId: spotAnims.beamImpact, target: buildActorVisualTarget(ctx.world.getPlayer()), height: 50, delayCycles: 0 }] });
+    this.pendingDamages.push({ baseDamage: this.rules.beamMaxHit, attackType: "typeless", source: "Beam", playerPosition: [...ctx.playerPos] });
   }
   // While he charges (the melee charge, the shield), every attack on him hits (wiki).
   setChargeAccuracy(boss, accurate) {
@@ -740,6 +846,52 @@ class DoomEncounter {
     });
   }
 }
+
+// The numbers the reader of recordings (takeover.js) needs, from this encounter's own.
+export const doomTakeoverRules = {
+  kinds: { first: doomKind, deep: doomDeepKind },
+  firstSquare: doomMapSquare,
+  // OBS: the room below is on 53,100 for delves 2 to 5 and on 55,100 from delve 6, the same local tiles.
+  deepSquares: [doomDeepMapSquare, { x: 55, y: 100 }],
+  squares: [doomMapSquare, doomDeepMapSquare, { x: 55, y: 100 }],
+  // CACHE: 14708 is his shielded form (OBS: from the shield's raise + 2 to its end).
+  ids: { ...npcTypeIds, shielded: 14708, forms: [npcTypeIds.doom, 14708, npcTypeIds.burrowed] },
+  seqs: seqIds,
+  locs: locIds,
+  projectiles: {
+    orb: { melee: spotAnims.orb.melee, magic: spotAnims.orb.magic, range: spotAnims.orb.range },
+    rockLaunch: { ...spotAnims.rockLaunch },
+    debris: [...spotAnims.debris],
+    acid: spotAnims.acidBlob,
+  },
+  graphics: { eye: spotAnims.eye, fallingRock: spotAnims.fallingRock },
+  bossSize,
+  // OBS: the hitsplats on him: 6 his heal (a larva reaching him), 17 not the player's (a larva bursting on his shield).
+  healHitsplat: 6,
+  othersHitsplat: 17,
+  // OBS: his health bar, 120 wide (the shield's 100).
+  barWidth: 120,
+  // OBS: a plain larva's overhead, sprite 440's 0, 1 and 2 (inferred: the protection prayers' icons, in that order).
+  headIconSprite: 440,
+  headIcons: { 0: "melee", 1: "range", 2: "magic" },
+  larvaStyles: { [npcTypeIds.rangedLarva]: "range", [npcTypeIds.magicLarva]: "magic", [npcTypeIds.meleeLarva]: "melee", [npcTypeIds.giantRangedLarva]: "range", [npcTypeIds.giantMagicLarva]: "magic" },
+  larvaHitpoints: { plain: 2, giant: 4 },
+  delves: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
+    const rules = delveRules(n);
+    const keep = ["hitpoints", "attackSpeed", "afterRockTicks", "punishDelayTicks", "shockwaves", "burrows", "rockBurstTicks", "rockOrbFirstCycles", "rockOrbs", "carSlams", "trampleDamage"];
+    return Object.fromEntries(keep.map((key) => [key, rules[key]]));
+  }),
+  firstAttack: firstAttackTicks,
+  tongueTicks,
+  chargeDelay: charge.delay,
+  chargeTicks: charge.ticks,
+  shieldPoints,
+  shieldChargeTicks,
+  shieldStoreCap,
+  shieldRaise: 2, // raiseShield: the shield up 2 ticks after
+  wave: { ...wave },
+  burrow: { ...burrowTimings, surfacedAttack: 5, surfacedEarth: 6 }, // surfaced: he attacks 5 ticks after, the earth 6
+};
 
 // "Run": one delve, or on from it to delve 8 (runKey).
 const runToggle = { key: runKey, label: "Run", setup: true, choices: [{ value: "off", label: "One delve" }, { value: "on", label: "On to delve 8" }] };
@@ -755,7 +907,7 @@ const roomVariants = [
 
 export const doomDefinition = {
   kind: doomKind,
-  factory: () => new DoomEncounter(),
+  factory: (options) => new DoomEncounter(1, options?.takeover),
   descriptor: {
     kind: doomKind,
     displayName: "Doom of Mokhaiotl",
@@ -781,7 +933,12 @@ export const doomDefinition = {
     variantLabel: "Delve",
   },
   controls: delveControls([1]),
-  variantFactories: { [doomDeepKind]: () => new DoomEncounter(2) },
+  variantFactories: { [doomDeepKind]: (options) => new DoomEncounter(2, options?.takeover) },
+  // A run that takes over a recorded fight (engine/recordingTakeover.js; takeover.js).
+  recordingTakeover: {
+    kindOf: (observation, asked) => doomKindOf(observation, asked, doomTakeoverRules),
+    read: (observation, context) => readDoomTakeover(observation, context, doomTakeoverRules),
+  },
   variantControls: { [doomDeepKind]: delveControls([2, 3, 4, 5, 6, 7, 8]) },
 };
 // The deep room's descriptor: the same encounter on another map square

@@ -39,6 +39,7 @@ import { buildActorVisualTarget } from "../shared/npcHelpers.js";
 import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import { dukeLoadouts } from "./loadouts.js";
 import { dukeSucellusCombatAchievements } from "./combatAchievements.js";
+import { dukeKindOf, readDukeTakeover } from "./takeover.js";
 
 export const dukeKind = "duke_sucellus";
 export const dukeAwakenedKind = "duke_sucellus_awakened"; // dt2/bosses.js, awakenedKind
@@ -231,6 +232,15 @@ export const orbActorId = "duke-orb";
 // Where the orb is `age` ticks into its pass from `fromX`.
 export const orbX = (fromX, age) => fromX + Math.sign(orbRow.east + orbRow.west - 2 * fromX) * Math.max(0, Math.min(age, orbPassTicks) - 1);
 
+const orbActor = (x) => ({
+  id: orbActorId, kind: "npc", role: "npc", npcTypeId: ids.orb, archetypeId: orbActorId, size: 1, alive: true,
+  position: [x, orbRow.y], previousPosition: [x, orbRow.y], facing: 0,
+  untargetable: true, blocksNpcMovement: false, passThruNpcs: true, history: new Map(),
+  vitals: { hp: 1, maxHp: 1 },
+  combat: { attackSpeed: 1, attackRange: 0, attackStyle: "typeless", nextActionTick: Infinity, targetId: null, lastAttackTick: null,
+    animations: { idle: seqs.orbIdle, walk: seqs.orbWalk, run: seqs.orbWalk, attack: null, death: null } },
+});
+
 const key = ([x, y]) => x + "," + y;
 const pillarTiles = new Set(pillars.flatMap(([x, y]) => [0, 1, 2].map((dx) => key([x + dx, y]))));
 const inFootprint = ([x, y]) => x >= bossStart[0] && x < bossStart[0] + bossSize && y >= bossStart[1] && y < bossStart[1] + bossSize;
@@ -332,9 +342,11 @@ function tableFormulaStats(version) {
 }
 
 class DukeSucellusEncounter {
-  constructor(kind = dukeKind, version = versions.postQuest) {
+  constructor(kind = dukeKind, version = versions.postQuest, takeover = null) {
     this.kind = kind;
     Object.defineProperty(this, "version", { value: version }); // fixed for the fight: not state
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     this.reset();
   }
   reset(seeds) {
@@ -361,6 +373,31 @@ class DukeSucellusEncounter {
       this.trail = []; // tiles crossed last tick, including the destination
     }
     if (this.version.orb) this.orb = null; // { warnTick, fromX, pass: { start, fromX, hit } | null }
+    if (this.takeover?.begun) this.restore(this.takeover);
+  }
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is); his
+  // hitpoints and his next action are on him (createNpcs).
+  restore(taken) {
+    this.wakeTick = taken.wakeAt;
+    this.autos = taken.autos;
+    this.gasAutos = taken.gasAutos;
+    this.gasEvery = taken.gasEvery;
+    this.seenGaze = taken.seenGaze;
+    this.justGazed = taken.justGazed;
+    this.slams = [...taken.slams];
+    this.gaze = taken.gaze && { checkTick: taken.gaze.checkAt, hitTick: taken.gaze.hitAt, hit: taken.gaze.hit };
+    this.sight = taken.sightAt;
+    this.spits = taken.spits.map(({ at, endAt }) => ({ tick: at, endTick: endAt }));
+    this.clouds = taken.clouds.map(({ vent, riseAt, hurtFrom, endAt }) => ({ vent: [...vent], riseTick: riseAt, hurtFrom, endTick: endAt }));
+    this.carriedShots = taken.shots.map((shot) => ({ ...shot })); // his magic in the air, { landsAt }
+    if (this.version.bile) {
+      if (taken.bile) this.bile = { tick: taken.bile.at, landed: taken.bile.landed ? taken.bile.at : null };
+      // Not told by the recording whether it follows the volley under way: drawn, as when he starts one.
+      else if (taken.bileDrawn !== null && this.random() < bileChance) this.bile = { tick: taken.bileDrawn, landed: null };
+      this.pools = new Map(taken.pools.map((tile) => [key(tile), [...tile]]));
+      this.trail = taken.trail.map((tile) => [...tile]);
+    }
+    if (this.version.orb && taken.orb) this.orb = { warnTick: taken.orb.warnAt, fromX: taken.orb.fromX, pass: taken.orb.pass && { ...taken.orb.pass } };
   }
   getSeeds() {
     return { encounterSeed: this.seed };
@@ -369,7 +406,7 @@ class DukeSucellusEncounter {
     return {};
   }
   getDefaultPlayerStart() {
-    return [...playerStart];
+    return [...(this.takeover?.playerStart ?? playerStart)]; // a run that takes over: where the recording had the player
   }
   getIntroConfig() {
     return null;
@@ -384,13 +421,24 @@ class DukeSucellusEncounter {
     const formulaStats = tableFormulaStats(this.version);
     formulaStats.demonbaneVulnerability = demonbaneVulnerability;
     const { maxHp } = this.version;
-    return [{
+    const boss = {
       id: bossActorId, kind: "npc", role: "boss", npcTypeId: ids.boss, archetypeId: "duke-sucellus", size: bossSize, alive: true,
       position: [...bossStart], previousPosition: [...bossStart], facing: 0, lockedFacing: 0, history: new Map(),
       vitals: { hp: maxHp, maxHp }, formulaStats,
       combat: { attackSpeed: attackTicks, attackRange: 1, attackStyle: "melee", nextActionTick: Infinity, targetId: "player", lastAttackTick: null,
         animations: { idle: seqs.idle, walk: seqs.idle, run: seqs.idle, attack: seqs.melee, death: seqs.death } },
-    }];
+    };
+    const taken = this.takeover?.begun ? this.takeover : null;
+    if (taken) {
+      // A run that takes over: him as hurt as the recording had him, his next action on its tick, and not to be
+      // attacked till the tick after he wakes (rouse).
+      boss.vitals.hp = taken.hp;
+      boss.combat.nextActionTick = taken.nextAt + (this.version.bile && taken.bileDrawn !== null && this.bile ? bileTicks : 0);
+      if (taken.wakeAt + attackableTicks > 0) boss.attackBlockedUntilTick = taken.wakeAt + attackableTicks;
+    }
+    // The orb where the recording had it, its pass going on.
+    const pass = taken && this.orb?.pass;
+    return pass ? [boss, orbActor(orbX(pass.fromX, -pass.start))] : [boss];
   }
   moveNpc(npc, context) {
     // He never moves; the orb rolls along the row in front of him.
@@ -444,6 +492,17 @@ class DukeSucellusEncounter {
     return [];
   }
   processNpcTick(npc, context) {
+    const result = this.bossTick(npc, context);
+    // A run that takes over a recording: his magic that was in the air lands on its tick.
+    if (npc.id === bossActorId && this.carriedShots?.length) {
+      const player = context.world.getPlayer();
+      const shots = this.carriedShots;
+      this.carriedShots = [];
+      if (player?.alive) return { ...result, npcAttacks: [...(result.npcAttacks ?? []), ...shots.map(({ landsAt }) => this.magicAttack(npc, player, Math.max(0, landsAt - context.tick), true))] };
+    }
+    return result;
+  }
+  bossTick(npc, context) {
     const idle = { environmentalDamages: [] };
     if (npc.id !== bossActorId) return idle;
     if (this.wakeTick === null) {
@@ -543,17 +602,22 @@ class DukeSucellusEncounter {
     };
   }
   magic(boss, player, context) {
-    const attack = rollNpcAttack({
-      attacker: boss, target: player, random: this.random,
-      plan: { formulaStyle: "magic", damageType: "magic", attackKind: "magic_fire", maxHit: this.version.magicMaxHit, impactDelayTicks: magicTicks,
-        prayerCheckAt: "impact", sourceDeathPolicy: "persist" }, // inferred: RSPSApp checks the prayer as it lands
-    });
+    const attack = this.magicAttack(boss, player, magicTicks);
     const projectile = magicProjectileVisual(player);
     emitInfernoNpcAttack(context, { actor: boss, target: player, clipId: "magic", kind: "duke_sucellus_magic", impactDelayTicks: magicTicks, projectiles: [projectile] });
     boss.facing = boss.lockedFacing;
     emitInfernoVisual(context.tickEvents, { animations: [], projectiles: [],
       graphics: [{ spotAnimId: spots.magicImpact, target: buildActorVisualTarget(player), height: 0, delayCycles: magicProjectile.endDelayCycles }] }); // OBS: as it lands
-    return { environmentalDamages: [], npcAttacks: [{ ...attack, prayerReduction: magicPrayerReduction }] };
+    return { environmentalDamages: [], npcAttacks: [attack] };
+  }
+  // His magic, landing `impactDelayTicks` on (one carried over by a run that takes over: a continuation).
+  magicAttack(boss, player, impactDelayTicks, isContinuation = false) {
+    const attack = rollNpcAttack({
+      attacker: boss, target: player, random: this.random,
+      plan: { formulaStyle: "magic", damageType: "magic", attackKind: "magic_fire", maxHit: this.version.magicMaxHit, impactDelayTicks,
+        prayerCheckAt: "impact", sourceDeathPolicy: "persist" }, // inferred: RSPSApp checks the prayer as it lands
+    });
+    return { ...attack, prayerReduction: magicPrayerReduction, ...(isContinuation ? { isContinuation: true } : {}) };
   }
   // A spit at the vent nearest the player (WIKI; OBS: each spit aims anew). OBS
   // 11/24: nearest the tile they moved to that tick, 18 of 18 (the one they
@@ -646,14 +710,7 @@ class DukeSucellusEncounter {
     if (context.tick === orb.warnTick + orbWarnTicks) {
       const tile = [orb.fromX, orbRow.y];
       if (context.world.getNpc(orbActorId)) context.despawnNpc(orbActorId);
-      context.spawnNpc({
-        id: orbActorId, kind: "npc", role: "npc", npcTypeId: ids.orb, archetypeId: orbActorId, size: 1, alive: true,
-        position: [...tile], previousPosition: [...tile], facing: 0,
-        untargetable: true, blocksNpcMovement: false, passThruNpcs: true, history: new Map(),
-        vitals: { hp: 1, maxHp: 1 },
-        combat: { attackSpeed: 1, attackRange: 0, attackStyle: "typeless", nextActionTick: Infinity, targetId: null, lastAttackTick: null,
-          animations: { idle: seqs.orbIdle, walk: seqs.orbWalk, run: seqs.orbWalk, attack: null, death: null } },
-      });
+      context.spawnNpc(orbActor(orb.fromX));
       graphics.push({ spotAnimId: spots.orbSpawn, target: tileTarget(tile), height: 0, delayCycles: 0 });
       orbCame = true;
       orb.pass = { start: context.tick, fromX: orb.fromX, hit: false };
@@ -730,9 +787,33 @@ function magicProjectileVisual(player) {
     startDelayCycles, endDelayCycles, slope, startOffset: 0, startHeight, endHeight };
 }
 
+// How a run takes over a recorded fight (takeover.js): his numbers, handed to it.
+export const dukeTakeoverRules = {
+  kinds: { [dukeKind]: versions.postQuest, [dukeAwakenedKind]: versions.awakened },
+  defaultKind: dukeKind,
+  mapSquare: dukeMapSquare,
+  // OBS (Outside): the form he dies as. He changes to it from 12191 as he dies; when the change lands on the tick
+  // of his death the game's death line has this id (one kill of three).
+  ids: { ...ids, dying: 12192 },
+  seqs,
+  projectiles: { magic: spots.magicProjectile, gas: spots.gasProjectile, bile: spots.bileProjectile },
+  // OBS (Outside): the game's messages as the last of the poison shows on him and as a gaze is avoided.
+  messages: { waking: "Duke is waking up.", avoided: "You manage to avoid Duke Sucellus' gaze.", bile: bileMessage },
+  room, // the asylum's floor, the row before him included
+  playerStart,
+  vents,
+  wakeTicks, wakeDelayTicks, poisonTicks, attackableTicks,
+  attackTicks, enragedAttackTicks, slamTicks, magicTicks,
+  autosPerGaze, firstGasAutos, gazeCheckTicks, gazeHitTicks, sightTicks, gazeTicks,
+  spitOffsets, furtherSpitTicks, gasHolderTicks, gasWarnTicks, gasLifeTicks, enragedGasLifeTicks,
+  gasInterval,
+  bile: { share: bileShare, ticks: bileTicks, poolsUntil: bilePoolsUntil, clearTicks: bileClearTicks },
+  orb: { share: orbShare, warning: spots.orbWarning, warnTicks: orbWarnTicks, passTicks: orbPassTicks, row: orbRow, xAt: orbX },
+};
+
 export const dukeDefinition = {
   kind: dukeKind,
-  factory: () => new DukeSucellusEncounter(),
+  factory: (options) => new DukeSucellusEncounter(dukeKind, versions.postQuest, options?.takeover),
   descriptor: {
     kind: dukeKind,
     displayName: "Duke Sucellus",
@@ -765,8 +846,13 @@ export const dukeDefinition = {
     combatAchievements: dukeSucellusCombatAchievements,
   },
   controls: { defaultMechanicsConfig: {}, mechanicsToggles: [], debugActions: [] },
-  variantFactories: { [dukeAwakenedKind]: () => new DukeSucellusEncounter(dukeAwakenedKind, versions.awakened) },
+  variantFactories: { [dukeAwakenedKind]: (options) => new DukeSucellusEncounter(dukeAwakenedKind, versions.awakened, options?.takeover) },
   variantControls: { [dukeAwakenedKind]: { defaultMechanicsConfig: {}, mechanicsToggles: [], debugActions: [] } },
+  // Taking over a recording of a fight of his (engine/recordingTakeover.js, takeover.js).
+  recordingTakeover: {
+    kindOf: (observation, asked) => dukeKindOf(observation, asked, dukeTakeoverRules),
+    read: (observation, { kind, toLocal, recording }) => readDukeTakeover(observation, { kind, toLocal, recording }, dukeTakeoverRules),
+  },
 };
 // How the registry finds it (encounters/registry.js), and where it stands in the encounter picker.
 export { dukeDefinition as definition };

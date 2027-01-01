@@ -48,6 +48,7 @@ import { emitInfernoNpcAttack, emitInfernoVisual } from "../inferno/events.js";
 import { npcTypeIds, seqIds, spotAnims, mapSquare, bossSize, bossStart, playerStart, acidGrid, sameTile, underBoss, edgeDistance, centreOf } from "./ids.js";
 import { vorkathLoadouts } from "./loadouts.js";
 import { vorkathCombatAchievements } from "./combatAchievements.js";
+import { vorkathKindOf, readVorkathTakeover } from "./takeover.js";
 
 export const vorkathKind = "vorkath";
 export const vorkathMapSquare = mapSquare;
@@ -133,7 +134,9 @@ function playerSpellName(player) {
 
 class VorkathEncounter {
   kind = vorkathKind;
-  constructor() {
+  constructor(takeover = null) {
+    // The recorded moment the run takes over (takeover.js), from its options: fixed for the run, not state.
+    if (takeover) Object.defineProperty(this, "takeover", { value: takeover });
     this.definitions = new NpcDefinitionRegistry([bossDefinition, spawnDefinition].map((definition) => definition.register(this)));
     this.reset();
   }
@@ -157,6 +160,39 @@ class VorkathEncounter {
     this.fireballs = []; // { tile, landsAt }
     this.frozenUntil = -1;
     this.spawn = null; // { bornAt, exploding }
+    if (this.takeover?.begun) this.restore(this.takeover);
+  }
+  // The fight as a recording had it at the tick the run takes over (takeover.js says what each field is). What was
+  // under way goes on as the simulator plays it: the tasks below are those her turns set going.
+  restore(taken) {
+    this.phase = taken.phase;
+    this.riseAt = taken.riseAt; // her rise's tick, the fight's first unless a run takes over
+    this.carriedShots = taken.shots.map((shot) => ({ ...shot })); // her ranged and magic in the air, { kind, landsAt }
+    this.nextAt = taken.nextAt;
+    this.attacks = taken.attacks;
+    this.nextSpecial = taken.nextSpecial;
+    this.pools = taken.pools.map((tile) => [...tile]);
+    this.acid = taken.acid && { ...taken.acid };
+    this.frozenUntil = taken.frozenUntil;
+    this.spawn = taken.spawn && { bornAt: taken.spawn.bornAt, exploding: taken.spawn.exploding };
+    const at = (tick, task) => this.tasks.push({ tick, task });
+    if (taken.acid && taken.poolsAt > 0) at(taken.poolsAt, () => {
+      if (this.phase === "acid") this.pools = taken.acid.tiles.map((tile) => [...tile]);
+    });
+    for (const { tile, landsAt } of taken.rapid) {
+      this.rapidTargets.push({ tile: [...tile], landsAt });
+      at(landsAt, (ctx) => this.landRapid(tile, ctx));
+    }
+    if (taken.fireballThrowAt !== null) at(taken.fireballThrowAt, (ctx) => this.releaseFireball(ctx));
+    for (const { tile, landsAt } of taken.fireballs) {
+      this.fireballs.push({ tile: [...tile], landsAt });
+      at(landsAt, (ctx) => this.landFireball(tile, ctx));
+    }
+    for (const { kind, landsAt } of taken.breaths) at(landsAt, (ctx) => this.landBreath(kind, ctx));
+    if (taken.freezeAt !== null) at(taken.freezeAt, (ctx) => this.freezeAndThrow(ctx));
+    if (taken.spawnLanding) at(taken.spawnLanding.landsAt, (ctx) => this.landSpawn(taken.spawnLanding.tile, ctx));
+    if (taken.spawn?.explodesAt !== undefined) at(taken.spawn.explodesAt, (ctx) => this.explodeSpawn(taken.spawn.hp, ctx));
+    if (taken.spawnGoneAt !== null) at(taken.spawnGoneAt, () => this.endSpawn());
   }
   randomInt([low, high]) {
     return low + Math.floor(this.random() * (high - low + 1));
@@ -179,7 +215,7 @@ class VorkathEncounter {
     return {};
   }
   getDefaultPlayerStart() {
-    return [...playerStart];
+    return [...(this.takeover?.playerStart ?? playerStart)]; // a run that takes over: where the recording had the player
   }
   getIntroConfig() {
     return null;
@@ -197,12 +233,13 @@ class VorkathEncounter {
   }
   createNpcs() {
     const hp = getMonsterHitpoints(npcTypeIds.vorkath); // TABLE: 750
-    return [
+    const taken = this.takeover?.begun ? this.takeover : null;
+    const npcs = [
       bossDefinition.createActor(
         {
           id: bossActorId, kind: "npc", role: "boss", npcTypeId: npcTypeIds.vorkath, archetypeId: "vorkath", size: bossSize, alive: true,
           position: [...bossStart], previousPosition: [...bossStart], facing: 0, history: new Map(),
-          vitals: { hp, maxHp: hp },
+          vitals: { hp: taken ? taken.hp : hp, maxHp: hp }, // a run that takes over: as hurt as the recording had her
           formulaStats: structuredClone(getMonsterFormulaStats(npcTypeIds.vorkath)),
           combat: {
             attackSpeed, attackRange: 10, attackStyle: "range", nextActionTick: Infinity, targetId: "player", lastAttackTick: null,
@@ -212,6 +249,9 @@ class VorkathEncounter {
         {},
       ),
     ];
+    // A run that takes over with the spawn up: where the recording had it, as hurt.
+    if (taken?.spawn) npcs.push(this.spawnActor(taken.spawn.tile, taken.spawn.hp, taken.spawn.bornAt));
+    return npcs;
   }
 
   // --- every tick ----------------------------------------------------------------
@@ -255,8 +295,9 @@ class VorkathEncounter {
     if (!boss.alive || this.phase === "dead") return none;
     if (this.nextSpecial === null) this.nextSpecial = this.random() < 0.5 ? "acid" : "spawn"; // WIKI: the first special at random
     if (this.phase === "rising") {
-      if (context.tick === riseTick) this.animate(context, "wake");
-      if (context.tick >= riseTick + riseImmuneTicks) this.phase = "active";
+      const rose = this.riseAt ?? riseTick;
+      if (context.tick === rose) this.animate(context, "wake");
+      if (context.tick >= rose + riseImmuneTicks) this.phase = "active";
       return none;
     }
     if (context.tick < this.nextAt || !player.alive) return none;
@@ -318,17 +359,23 @@ class VorkathEncounter {
   shoot(kind, boss, player, context) {
     const magic = kind === "magic";
     const { end, ticks } = this.shotTiming(boss, player);
-    const attack = rollNpcAttack({
-      attacker: boss, target: player,
-      plan: { formulaStyle: magic ? "magic" : "ranged", damageType: magic ? "magic" : "range", attackKind: magic ? "magic_fire" : "range_arrow", maxHit: magic ? maxHits.magic : maxHits.ranged, impactDelayTicks: ticks, sourceDeathPolicy: "persist" },
-      random: this.random,
-    });
-    if (!attack) throw new TypeError("Missing formula stats for Vorkath");
+    const attack = this.shotAttack(kind, boss, player, ticks);
     const projectile = this.shotVisual(magic ? spotAnims.magicShot : spotAnims.rangedShot, boss, player, end);
     emitInfernoNpcAttack(context, { actor: boss, target: player, clipId: "breath", kind: "vorkath_" + kind, impactDelayTicks: ticks, projectiles: [projectile] });
     // OBS (tsps): the impact goes out with the shot, timed to land with it, 124 high.
     this.animate(context, null, [onActor(magic ? spotAnims.magicImpact : spotAnims.rangedImpact, player, end, 124)]);
     return attack;
+  }
+  // Her ranged or magic, landing `impactDelayTicks` on (one carried over by a run that takes over: a continuation).
+  shotAttack(kind, boss, player, impactDelayTicks, isContinuation = false) {
+    const magic = kind === "magic";
+    const attack = rollNpcAttack({
+      attacker: boss, target: player,
+      plan: { formulaStyle: magic ? "magic" : "ranged", damageType: magic ? "magic" : "range", attackKind: magic ? "magic_fire" : "range_arrow", maxHit: magic ? maxHits.magic : maxHits.ranged, impactDelayTicks, sourceDeathPolicy: "persist" },
+      random: this.random,
+    });
+    if (!attack) throw new TypeError("Missing formula stats for Vorkath");
+    return isContinuation ? { ...attack, isContinuation: true } : attack;
   }
   // A breath: rolled as it lands, against the shield, the prayer and the potion then.
   breathe(kind, boss, player, context) {
@@ -336,15 +383,17 @@ class VorkathEncounter {
     const { end, ticks } = this.shotTiming(boss, player);
     emitInfernoNpcAttack(context, { actor: boss, target: player, clipId: "breath", kind: "vorkath_" + kind, impactDelayTicks: ticks, projectiles: [this.shotVisual(breath.spotAnimId, boss, player, end)] });
     this.animate(context, null, [onActor(breath.impact, player, end, 124)]);
-    this.later(ticks, (ctx) => {
-      const you = ctx.world.getPlayer();
-      const vorkath = this.boss(ctx.world);
-      if (!you.alive || !vorkath?.alive) return;
-      const damage = this.dragonfireDamage(vorkath, you, breath.penalty);
-      this.hurt(breath.source, damage, kind === "venom" && this.random() < venomChance ? { applyPoison: venomVarp } : {});
-      // WIKI: the corrupting breath switches every prayer off, protected or not.
-      if (kind === "prayer") ctx.deactivateAllPrayers?.();
-    });
+    this.later(ticks, (ctx) => this.landBreath(kind, ctx));
+  }
+  landBreath(kind, ctx) {
+    const breath = breaths[kind];
+    const you = ctx.world.getPlayer();
+    const vorkath = this.boss(ctx.world);
+    if (!you.alive || !vorkath?.alive) return;
+    const damage = this.dragonfireDamage(vorkath, you, breath.penalty);
+    this.hurt(breath.source, damage, kind === "venom" && this.random() < venomChance ? { applyPoison: venomVarp } : {});
+    // WIKI: the corrupting breath switches every prayer off, protected or not.
+    if (kind === "prayer") ctx.deactivateAllPrayers?.();
   }
   // The roll of a breath: its accuracy is her magic's against the player's
   // magic defence (inferred, as tsps); the cap is the shield's or the prayer's,
@@ -366,24 +415,27 @@ class VorkathEncounter {
   // her head. A hazard runs before the player steps, so that tile is read as the fireball leaves, a tick on.
   throwFireball(boss, player, context) {
     this.animate(context, "high");
-    this.later(fireballThrowTicks, (ctx) => {
-      if (!this.boss(ctx.world)?.alive) return;
-      const tile = [...ctx.world.getPlayer().position];
-      this.animate(ctx, null, [], [tileProjectile(spotAnims.fireball, this.head(boss, tile), tile, tileFlights.fireball)]);
-      this.fireballs.push({ tile, landsAt: this.now + fireballLandTicks });
-      this.later(fireballLandTicks, (landed) => {
-        if (!this.boss(landed.world)?.alive) return;
-        // OBS (tsps): the impact on the tile, 38 high.
-        this.animate(landed, null, [onTile(spotAnims.dragonfireImpact, tile, 0, 38)]);
-        // OBS (REC): by where he stood before his step of this tick: a player a tile off then, and two off after
-        // it, took 48. Hazards run before the step, so this is that.
-        const you = landed.world.getPlayer();
-        const distance = chebyshev(you.position, tile);
-        if (distance > 1) return;
-        const roll = this.randomInt([0, fireballMax]);
-        this.hurt("Fireball", distance === 0 ? roll : Math.floor(roll / 2));
-      });
-    });
+    this.later(fireballThrowTicks, (ctx) => this.releaseFireball(ctx));
+  }
+  releaseFireball(ctx) {
+    const boss = this.boss(ctx.world);
+    if (!boss?.alive) return;
+    const tile = [...ctx.world.getPlayer().position];
+    this.animate(ctx, null, [], [tileProjectile(spotAnims.fireball, this.head(boss, tile), tile, tileFlights.fireball)]);
+    this.fireballs.push({ tile, landsAt: this.now + fireballLandTicks });
+    this.later(fireballLandTicks, (landed) => this.landFireball(tile, landed));
+  }
+  landFireball(tile, landed) {
+    if (!this.boss(landed.world)?.alive) return;
+    // OBS (tsps): the impact on the tile, 38 high.
+    this.animate(landed, null, [onTile(spotAnims.dragonfireImpact, tile, 0, 38)]);
+    // OBS (REC): by where he stood before his step of this tick: a player a tile off then, and two off after
+    // it, took 48. Hazards run before the step, so this is that.
+    const you = landed.world.getPlayer();
+    const distance = chebyshev(you.position, tile);
+    if (distance > 1) return;
+    const roll = this.randomInt([0, fireballMax]);
+    this.hurt("Fireball", distance === 0 ? roll : Math.floor(roll / 2));
   }
 
   // --- the acid ------------------------------------------------------------------------
@@ -449,11 +501,7 @@ class VorkathEncounter {
       // OBS (REC, 363 of 367 shots): from her head, toward the shot's tile.
       this.animate(context, null, [], [tileProjectile(spotAnims.rapid, this.head(boss, tile), tile, tileFlights.rapid)]);
       this.rapidTargets.push({ tile, landsAt: context.tick + 1 });
-      this.later(1, (ctx) => {
-        // OBS (tsps): on the tile, hit or miss, graphic 131, 30 high.
-        this.animate(ctx, null, [onTile(spotAnims.rapidImpact, tile, 0, 30)]);
-        if (sameTile(ctx.world.getPlayer().position, tile)) this.hurt("Rapid fire", rapidRange);
-      });
+      this.later(1, (ctx) => this.landRapid(tile, ctx));
       if (this.acid.shots >= acidRapidShots) {
         this.endAcid();
         return;
@@ -464,6 +512,11 @@ class VorkathEncounter {
       this.hurt("Acid", amount);
       healNpc(boss, amount, context.tickEvents);
     }
+  }
+  landRapid(tile, ctx) {
+    // OBS (tsps): on the tile, hit or miss, graphic 131, 30 high.
+    this.animate(ctx, null, [onTile(spotAnims.rapidImpact, tile, 0, 30)]);
+    if (sameTile(ctx.world.getPlayer().position, tile)) this.hurt("Rapid fire", rapidRange);
   }
   endAcid() {
     this.pools = [];
@@ -479,35 +532,41 @@ class VorkathEncounter {
     emitInfernoNpcAttack(context, { actor: boss, target: player, clipId: "breath", kind: "vorkath_ice", impactDelayTicks: ticks, projectiles: [this.shotVisual(spotAnims.ice, boss, player, end)] });
     // OBS (tsps): the ice block goes out with the shot, to land with the freeze.
     this.animate(context, null, [onActor(spotAnims.frozen, player, end, 0)]);
-    this.later(ticks, (ctx) => {
-      const you = ctx.world.getPlayer();
-      const vorkath = this.boss(ctx.world);
-      if (this.phase !== "spawn" || !vorkath?.alive || !you.alive) return this.endSpawn();
-      this.frozenUntil = ctx.tick + freezeTicks;
-      this.animate(ctx, "throw"); // the fireball's animation, under a name of its own: its sound is another (audio.js)
-      const tile = this.spawnTile(vorkath, you);
-      if (!tile) return this.endSpawn();
-      // OBS (REC, 11 of 11): from her head as it faces the player, wherever the spawn lands.
-      this.animate(ctx, null, [], [tileProjectile(spotAnims.spawnThrown, this.head(vorkath, you.position), tile, tileFlights.spawn)]);
-      this.later(spawnThrowTicks, (landed) => {
-        if (this.phase !== "spawn" || !this.boss(landed.world)?.alive || !landed.world.getPlayer().alive) return this.endSpawn();
-        landed.spawnNpc(spawnDefinition.createActor(
-          {
-            id: spawnActorId, kind: "npc", role: "minion", npcTypeId: npcTypeIds.spawn, archetypeId: "vorkath-spawn", size: 1, alive: true,
-            position: [...tile], previousPosition: [...tile], facing: 0, history: new Map(), spawnTick: landed.tick,
-            vitals: { hp: spawnHitpoints, maxHp: spawnHitpoints }, formulaStats: structuredClone(getMonsterFormulaStats(npcTypeIds.spawn)),
-            passThruNpcs: true, // OBS (tsps): it walks through her
-            combat: { attackSpeed: 4, attackRange: 1, attackStyle: "melee", nextActionTick: Infinity, targetId: "player", lastAttackTick: null,
-              animations: { idle: null, walk: null, run: null, attack: null, death: null } },
-          },
-          {},
-        ));
-        this.spawn = { bornAt: landed.tick, exploding: false };
-        this.later(1, (ctx) => {
-          if (ctx.world.getNpc(spawnActorId)?.alive) this.animate(ctx, "land", [], [], spawnActorId);
-        });
-      });
+    this.later(ticks, (ctx) => this.freezeAndThrow(ctx));
+  }
+  // The icy breath lands: the player frozen, and the spawn thrown.
+  freezeAndThrow(ctx) {
+    const you = ctx.world.getPlayer();
+    const vorkath = this.boss(ctx.world);
+    if (this.phase !== "spawn" || !vorkath?.alive || !you.alive) return this.endSpawn();
+    this.frozenUntil = ctx.tick + freezeTicks;
+    this.animate(ctx, "throw"); // the fireball's animation, under a name of its own: its sound is another (audio.js)
+    const tile = this.spawnTile(vorkath, you);
+    if (!tile) return this.endSpawn();
+    // OBS (REC, 11 of 11): from her head as it faces the player, wherever the spawn lands.
+    this.animate(ctx, null, [], [tileProjectile(spotAnims.spawnThrown, this.head(vorkath, you.position), tile, tileFlights.spawn)]);
+    this.later(spawnThrowTicks, (landed) => this.landSpawn(tile, landed));
+  }
+  landSpawn(tile, landed) {
+    if (this.phase !== "spawn" || !this.boss(landed.world)?.alive || !landed.world.getPlayer().alive) return this.endSpawn();
+    landed.spawnNpc(this.spawnActor(tile, spawnHitpoints, landed.tick));
+    this.spawn = { bornAt: landed.tick, exploding: false };
+    this.later(1, (ctx) => {
+      if (ctx.world.getNpc(spawnActorId)?.alive) this.animate(ctx, "land", [], [], spawnActorId);
     });
+  }
+  spawnActor(tile, hp, bornAt) {
+    return spawnDefinition.createActor(
+      {
+        id: spawnActorId, kind: "npc", role: "minion", npcTypeId: npcTypeIds.spawn, archetypeId: "vorkath-spawn", size: 1, alive: true,
+        position: [...tile], previousPosition: [...tile], facing: 0, history: new Map(), spawnTick: bornAt,
+        vitals: { hp, maxHp: spawnHitpoints }, formulaStats: structuredClone(getMonsterFormulaStats(npcTypeIds.spawn)),
+        passThruNpcs: true, // OBS (tsps): it walks through her
+        combat: { attackSpeed: 4, attackRange: 1, attackStyle: "melee", nextActionTick: Infinity, targetId: "player", lastAttackTick: null,
+          animations: { idle: null, walk: null, run: null, attack: null, death: null } },
+      },
+      {},
+    );
   }
   // OBS (tsps): 8 tiles from the player (then 7, 9, 6, 10), with a clear straight walk to him.
   spawnTile(boss, player) {
@@ -544,12 +603,13 @@ class VorkathEncounter {
     // OBS (tsps docs/vorkath.md): its attack, and watersurge_impact on its tile, 22 cycles on, 30 high.
     this.animate(context, "explode", [onTile(spotAnims.spawnExplosion, spawn.position, 22, 30)], [], spawnActorId);
     const hitpoints = spawn.vitals.hp;
-    this.later(1, (ctx) => {
-      if (this.phase !== "spawn") return;
-      this.hurt("Zombified spawn", Math.floor((Math.max(0, Math.min(spawnHitpoints, hitpoints)) * spawnExplosionMax) / spawnHitpoints));
-      if (ctx.world.getNpc(spawnActorId)) ctx.despawnNpc(spawnActorId);
-      this.endSpawn();
-    });
+    this.later(1, (ctx) => this.explodeSpawn(hitpoints, ctx));
+  }
+  explodeSpawn(hitpoints, ctx) {
+    if (this.phase !== "spawn") return;
+    this.hurt("Zombified spawn", Math.floor((Math.max(0, Math.min(spawnHitpoints, hitpoints)) * spawnExplosionMax) / spawnHitpoints));
+    if (ctx.world.getNpc(spawnActorId)) ctx.despawnNpc(spawnActorId);
+    this.endSpawn();
   }
   // OBS (REC): she attacks again as the spawn goes, on the tick it is gone (7 of 10; a tick off either way in the
   // others): 14 to 16 ticks after her icy breath.
@@ -631,13 +691,37 @@ class VorkathEncounter {
     return this.definitions;
   }
   processNpcTick(npc, context) {
-    return this.definitions.tick(npc, { ...context, random: this.random });
+    const result = this.definitions.tick(npc, { ...context, random: this.random });
+    // A run that takes over a recording: her ranged and magic that were in the air land on their tick.
+    if (npc.id === bossActorId && this.carriedShots?.length) {
+      const player = context.world.getPlayer();
+      const shots = this.carriedShots;
+      this.carriedShots = [];
+      if (player?.alive && npc.alive) return { ...result, npcAttacks: [...(result?.npcAttacks ?? []), ...shots.map(({ kind, landsAt }) => this.shotAttack(kind, npc, player, Math.max(0, landsAt - context.tick), true))] };
+    }
+    return result;
   }
 }
 
+// How a run takes over a recorded fight (takeover.js): her numbers, handed to it.
+export const vorkathTakeoverRules = {
+  ids: { ...npcTypeIds, asleep: 8059, waking: 8058, acidPool: 32000 }, // OBS (Outside): her sleeping and rising forms
+  seqs: seqIds,
+  spots: spotAnims,
+  mapSquare,
+  bossSize,
+  playerStart,
+  // OBS (Outside): the game's message as the icy breath lands.
+  messages: { frozen: "You have been frozen!" },
+  riseImmuneTicks, firstAttackTicks, attackSpeed, standardsBeforeSpecial, phaseRecheckTicks,
+  acidRapidShots, acidFirstShotTicks, acidForceEndTicks, acidNextAttackTicks, acidPoolLandTicks,
+  freezeTicks, spawnThrowTicks, spawnDeathTicks, spawnUnfreezeTicks, spawnHitpoints,
+  fireballThrowTicks, fireballLandTicks,
+};
+
 export const vorkathDefinition = {
   kind: vorkathKind,
-  factory: () => new VorkathEncounter(),
+  factory: (options) => new VorkathEncounter(options?.takeover),
   descriptor: {
     kind: vorkathKind,
     displayName: "Vorkath",
@@ -653,6 +737,11 @@ export const vorkathDefinition = {
     combatAchievements: vorkathCombatAchievements,
   },
   controls: { defaultMechanicsConfig: {}, mechanicsToggles: [], debugActions: [] },
+  // Taking over a recording of a fight of hers (engine/recordingTakeover.js, takeover.js).
+  recordingTakeover: {
+    kindOf: (observation) => vorkathKindOf(observation, vorkathTakeoverRules),
+    read: (observation, { toLocal, recording }) => readVorkathTakeover(observation, { toLocal, recording }, vorkathTakeoverRules),
+  },
 };
 export { vorkathDefinition as definition };
 export const order = 85;

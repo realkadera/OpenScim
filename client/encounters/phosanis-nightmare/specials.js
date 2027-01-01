@@ -107,6 +107,18 @@ const surgeMax = 85;
 // crosses. Here a shield broken on the landing tick frees her from the next tick (the hit lands after her move).
 const nulledSurgeAttack = 9;
 
+// When her specials show, in ticks after her animation, for a takeover to read them by (takeover.js).
+export const specialTicks = {
+  clawHit: clawHitTicks,
+  back: flowerBack, // her flowers' and her surge's (surgeJump)
+  flowerSegment: flowerBack + flowerSegment,
+  flowerPlanted: flowerBack + flowerSegment + flowerTimes.planted,
+  surgeCross,
+  sporePlanted: sporeTimes.planted,
+  sporeEnd: sporeTimes.end,
+  drowsy: drowsyTicks,
+};
+
 export const messages = {
   flowers: { text: "The Nightmare splits the area into segments!", color: "#a53fff" },
   spores: { text: "The Nightmare summons some infectious spores!", color: "#a53fff" },
@@ -215,9 +227,9 @@ export class Specials {
   }
 
   // --- the flowers ---------------------------------------------------------
-  startFlowers(context) {
+  // `safe`: the quadrant spared, where a recording says (takeover.js); else drawn, any of the four (inferred).
+  startFlowers(context, safe = Object.keys(flowerQuadrants)[Math.floor(this.e.random() * 4)]) {
     const e = this.e;
-    const safe = Object.keys(flowerQuadrants)[Math.floor(e.random() * 4)]; // inferred: any of the four
     const start = context.tick;
     const segmentAt = start + flowerBack + flowerSegment;
     this.flowers = { safe, safeArms: new Set(flowerQuadrants[safe]), stage: "leaving", start, segmentAt, activeFrom: segmentAt + flowerTimes.active, endAt: segmentAt + flowerTimes.end };
@@ -303,9 +315,9 @@ export class Specials {
   }
 
   // --- the spores ----------------------------------------------------------
-  startSpores(context) {
+  // `layout`: the one a recording shows (takeover.js); else drawn.
+  startSpores(context, layout = sporeLayouts[Math.floor(this.e.random() * sporeLayouts.length)]) {
     const e = this.e;
-    const layout = sporeLayouts[Math.floor(e.random() * sporeLayouts.length)];
     const state = { tiles: [], start: context.tick, armed: false, planted: context.tick + sporeTimes.planted, layout };
     this.spores = state;
     const epoch = e.epoch;
@@ -410,10 +422,10 @@ export class Specials {
   }
 
   // --- the surge -----------------------------------------------------------
-  startSurge(context) {
+  // `way`: the lane's start and end, where a recording shows them (takeover.js); else drawn, either way along.
+  startSurge(context, way = this.drawLane()) {
     const e = this.e;
-    const lane = surgeLanes[Math.floor(e.random() * surgeLanes.length)];
-    const [from, to] = e.random() < 0.5 ? lane : [lane[1], lane[0]];
+    const [from, to] = way;
     this.surge = { from, to, start: context.tick, landsAt: context.tick + surgeJump, nulled: false };
     e.leave(context);
     const epoch = e.epoch;
@@ -440,6 +452,10 @@ export class Specials {
       e.hurt({ baseDamage: [Math.ceil(surgeMax / 2), surgeMax], attackType: "typeless", source: "Surge" });
     });
     return surgeCross + 5; // tsps: her next attack 5 ticks after the surge (83 of 83)
+  }
+  drawLane() {
+    const lane = surgeLanes[Math.floor(this.e.random() * surgeLanes.length)];
+    return this.e.random() < 0.5 ? lane : [lane[1], lane[0]];
   }
   // Her shield has failed: a surge she has not yet landed for is nulled.
   shieldFailed(context) {
@@ -469,6 +485,22 @@ export class Specials {
       this.drowsy = null;
     }
     if (!keepCurse) this.curse = null;
+  }
+  // A recorded fight's (takeover.js; the encounter's restore): the portals coming up, the spores left, the
+  // drowsiness and the curse as the recording had them at the run's start. Its ticks are the run's.
+  restore(takeover) {
+    this.clawSets = takeover.clawSets.map(({ at, tiles }) => ({ at, tiles: new Set(tiles.map(key)) }));
+    if (this.spores && takeover.sporeTiles) this.spores.tiles = takeover.sporeTiles.map((tile) => [...tile]);
+    const since = takeover.drowsySince;
+    if (since === null) this.drowsy = null;
+    else {
+      let nextYawn = since + firstYawn;
+      while (nextYawn < 1) nextYawn += yawnEvery;
+      this.drowsy = { until: since + drowsyTicks, nextYawn };
+    }
+    // Cursed, her turns since count down as the run had them; begun before the run's own turns, from its start.
+    if (takeover.cursedSince === null) this.curse = null;
+    else this.curse ??= { turns: curseTurns, endsAt: null, since: takeover.cursedSince };
   }
   snapshot(tick) {
     return {
