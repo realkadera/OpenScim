@@ -163,8 +163,13 @@ const p2 = {
   // OBS (18 raids): all 85 ended in their bursting sequence, the last two 26 ticks after they came in. WIKI: "~15
   // seconds of movement", and one that reaches no one dies without bursting.
   nylocasLifeTicks: 26,
-  nylocasMaxHit: 46, // WIKI (Strategies); the monster page says 63
-  nylocasFarMaxHit: 8, // WIKI: "up to 8 if three tiles away"
+  // The burst is no roll: it deals by the tiles between the nylocas and the player, here under it, then 1, 2 and 3
+  // tiles off. OBS (24 third-party Normal Mode team recordings, 2026-12): with three players 40, 24 and 7 (13 of 15,
+  // 36 of 40 and 69 of 71 hits with those of four and five players, whose own are 46, 27, 8 and 54, 32, 10: WIKI's
+  // 46 and "up to 8 if three tiles away" are a party of four's). OBS (Blert, one to three players): 24 at two tiles
+  // (14 of 15), 7 at three (131 of 141), as blert.io/raids/tob/ee45b760-d107-4f8e-8ac2-b84c27c33b9c tick 146.
+  // inferred: 56 under it, in proportion; no recording shows it cleanly.
+  nylocasBlast: [56, 40, 24, 7],
   nylocasGoneTicks: 3, // OBS: gone 3 ticks after it bursts
   // WIKI (Strategies): 25 with five players, not the table's 11. OBS (third-party recording, four players): a full one
   // died to a single hitsplat of 21 (87.5% of 25), and bars of 2, 12 and 27 thirtieths fit 21. inferred: 75% for one
@@ -1069,9 +1074,8 @@ export class VerzikEncounter {
       npc.untargetable = true;
       this.clip(context, id, "explode");
       for (const player of this.players(context)) {
-        const distance = edgeDistance(npc.position, npc.size, player.position);
-        if (distance <= 1) this.hurt(player, "Nylocas explosion", [0, p2.nylocasMaxHit]);
-        else if (distance <= 3) this.hurt(player, "Nylocas explosion", [0, p2.nylocasFarMaxHit]);
+        const damage = p2.nylocasBlast[edgeDistance(npc.position, npc.size, player.position)];
+        if (damage) this.hurt(player, "Nylocas explosion", damage);
       }
     }
   }

@@ -166,6 +166,20 @@ for (const action of ["player", "thrall", "old attack", "other target", "click",
   assert.ok(pulsates > 0);
 }
 
+// OBS: a nylocas' burst deals by the tiles between its 2x2 and the player: 40, 24 and 7, nothing at four; inferred:
+// 56 under it.
+for (const [dx, damage] of [[0, 56], [2, 40], [3, 24], [4, 7], [5, undefined]]) {
+  const { fight, context, players: [a, b] } = room("p2");
+  b.alive = false;
+  fight.spawnNylocas(context);
+  const [[id, state]] = fight.nylocas;
+  const [x, y] = context.world.getNpc(id).position;
+  a.position = [x + dx, y];
+  fight.now = state.dieAt;
+  fight.tickNylocas(context);
+  assert.equal(fight.flush()[0]?.baseDamage, damage);
+}
+
 // OBS: lightning can bounce 9 tiles. The upper bound is inferred.
 for (const [distance, bounces] of [[9, true], [10, false]]) {
   const { fight, context, players: [a, b], events } = room("p2");
